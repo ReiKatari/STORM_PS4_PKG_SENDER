@@ -16,7 +16,7 @@ $cargoTxt = Get-Content (Join-Path $baseDir "Cargo.toml") -Raw
 $appVersion = "2.0.0"
 if ($cargoTxt -match '(?m)^version\s*=\s*"([^"]+)"') { $appVersion = $Matches[1] }
 
-$portableZipPath = Join-Path $filesDir "STORM_PS4_PKG_SENDER_${appVersion}.zip"
+$portableZipPath = Join-Path $filesDir "STORM_PS4_PKG_SENDER_${appVersion}_Portable.zip"
 $outputSetupExePath = Join-Path $filesDir "STORM_PS4_PKG_SENDER_${appVersion}_Setup.exe"
 $outputApkPath = Join-Path $filesDir "STORM_PS4_PKG_SENDER_${appVersion}.apk"
 

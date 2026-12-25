@@ -22,7 +22,7 @@ pub const ALL_PS4_FIRMWARES: &[&str] = &[
     "14.00", "14.02", "14.04", "14.05",
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConsoleProfile {
     pub id: String,
@@ -39,7 +39,9 @@ pub struct ConsoleProfile {
     #[serde(default = "default_payload_port")]
     pub payload_port: u16,
     #[serde(default)]
-    pub preferred_transport: String, // "auto", "storm", "pkgflow", "rpi", "payload"
+    pub custom_port: u16,
+    #[serde(default)]
+    pub preferred_transport: String, // "auto", "storm", "pkgflow", "rpi", "payload", "manual"
     #[serde(default)]
     pub model: String,
     #[serde(default)]
@@ -48,6 +50,20 @@ pub struct ConsoleProfile {
     pub hen: String,
     #[serde(default)]
     pub last_seen: String,
+    #[serde(default)]
+    pub storage_free_gb: f64,
+    #[serde(default)]
+    pub storage_total_gb: f64,
+    #[serde(default)]
+    pub storm_active: bool,
+    #[serde(default)]
+    pub pkgflow_active: bool,
+    #[serde(default)]
+    pub rpi_active: bool,
+    #[serde(default)]
+    pub ftp_active: bool,
+    #[serde(default)]
+    pub payload_active: bool,
 }
 
 fn default_storm_port() -> u16 { 12813 }
@@ -67,6 +83,11 @@ fn default_extract_profile() -> String { "turbo".to_string() }
 fn default_stall_timeout() -> u64 { 20 }
 fn default_backup_interval() -> u32 { 60 }
 fn default_bp_max_mb() -> u64 { 25 }
+fn default_one_u8() -> u8 { 1 }
+fn default_update_mirror() -> String { "github".to_string() }
+fn default_my_backport_fws() -> Vec<String> {
+    vec!["5.05".into(), "6.72".into(), "9.00".into(), "11.00".into()]
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,10 +114,36 @@ pub struct AppSettings {
     pub consoles: Vec<ConsoleProfile>,
     #[serde(default = "default_http_port")]
     pub local_http_port: u16,
+    #[serde(default)]
+    pub manual_port: u16,
+    #[serde(default = "default_ftp_port")]
+    pub manual_ftp_port: u16,
+    #[serde(default = "default_payload_port")]
+    pub manual_payload_port: u16,
     #[serde(default = "default_stall_timeout")]
     pub stall_timeout_sec: u64,
     #[serde(default)]
-    pub transport_mode: String, // "auto", "storm", "pkgflow", "rpi", "payload"
+    pub transport_mode: String, // "auto", "storm", "pkgflow", "rpi", "payload", "manual"
+    #[serde(default)]
+    pub overwrite_installed: bool,
+    #[serde(default)]
+    pub hide_pinned: bool,
+    #[serde(default = "default_one_u8")]
+    pub concurrent_installs: u8,
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    #[serde(default)]
+    pub settings_modal_w: u32,
+    #[serde(default)]
+    pub settings_modal_h: u32,
+    #[serde(default = "default_my_backport_fws")]
+    pub my_backport_firmwares: Vec<String>,
+    #[serde(default)]
+    pub hidden_columns: Vec<String>,
+    #[serde(default)]
+    pub skipped_version: String,
+    #[serde(default = "default_update_mirror")]
+    pub update_mirror: String,
     #[serde(default)]
     pub download_dir: String,
     #[serde(default)]
@@ -182,8 +229,21 @@ impl AppSettings {
             active_console_id: String::new(),
             consoles: Vec::new(),
             local_http_port: 8899,
+            manual_port: 0,
+            manual_ftp_port: 2121,
+            manual_payload_port: 9090,
             stall_timeout_sec: 20,
             transport_mode: "auto".to_string(),
+            overwrite_installed: false,
+            hide_pinned: false,
+            concurrent_installs: 1,
+            sidebar_collapsed: false,
+            settings_modal_w: 0,
+            settings_modal_h: 0,
+            my_backport_firmwares: default_my_backport_fws(),
+            hidden_columns: Vec::new(),
+            skipped_version: String::new(),
+            update_mirror: default_update_mirror(),
             download_dir,
             extract_dir,
             save_backup_dir,
@@ -231,6 +291,19 @@ impl AppSettings {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InstalledAppInfo {
+    pub title_id: String,
+    pub title: String,
+    pub version: String,
+    pub size_bytes: u64,
+    pub storage: String,
+    pub has_patch: bool,
+    #[serde(default)]
+    pub dlc_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PkgItem {
     pub id: String,
     pub path: String,
@@ -239,14 +312,46 @@ pub struct PkgItem {
     pub title_id: String,
     pub content_id: String,
     pub version: String,
+    #[serde(default)]
+    pub app_ver: String,
+    #[serde(default)]
+    pub pkg_ver: String,
+    #[serde(default)]
+    pub sdk_ver: String,
+    #[serde(default)]
+    pub creation_date: String,
     pub region: String,
     pub category: String, // GAME, UPDATE, DLC, THEME
+    #[serde(default)]
+    pub sfo_category: String,
     pub min_fw: String,
+    #[serde(default)]
+    pub languages: Vec<String>,
+    #[serde(default)]
+    pub has_rus: bool,
+    #[serde(default)]
+    pub is_fpkg: bool,
+    #[serde(default)]
+    pub parental_level: u32,
+    #[serde(default)]
+    pub vr_support: bool,
+    #[serde(default)]
+    pub installed_status: String, // none, installed, same_version, older_patch, newer_patch, missing_base
+    #[serde(default)]
+    pub installed_ver: String,
+    #[serde(default)]
+    pub latest_patch_ver: String,
+    #[serde(default)]
+    pub latest_patch_fw: String,
+    #[serde(default)]
+    pub latest_patch_size: u64,
+    #[serde(default)]
+    pub backport_hint: String, // compatible, auto_backport, needs_backport, backported, unknown
     pub size_bytes: u64,
     pub has_icon: bool,
     pub pinned: bool,
     pub alias: String,
-    pub status: String, // IDLE, QUEUED, INSTALLING, INSTALLED, PAUSED, ERROR
+    pub status: String, // IDLE, QUEUED, BACKPORTING, INSTALLING, INSTALLED, ALREADY_INSTALLED, UNCONFIRMED, PAUSED, CANCELLED, ERROR
     pub progress: f32,
     pub speed_mbps: f64,
     pub eta_sec: u64,
@@ -327,6 +432,12 @@ pub struct UpdateInfo {
     pub asset_name: String,
     pub release_notes: String,
     pub html_url: String,
+    #[serde(default)]
+    pub mirror: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub published_at: String,
 }
 
 #[derive(Debug, Clone)]

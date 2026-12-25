@@ -1,6 +1,8 @@
-//! PS4 Discovery (UDP 12814 beacon + parallel LAN scan), Smart Port Detection,
-//! 4 Transports (STORM 12813, PackageFlow 12801, RPI 12800, DirectPackageInstaller Payload 9090),
-//! Console Companion, Payload Hub, and LAN Throughput Benchmark.
+//! PS4 Discovery (UDP 12814 beacon + parallel LAN scan), Smart & Manual Port Detection,
+//! 4 Transports (STORM 12813, PackageFlow 12801, RPI 12800, DirectPackageInstaller Payload 9090,
+//! plus arbitrary manual HTTP/RPI/Payload port), Console Companion, App Launcher, Installed-Apps
+//! Scanner (HTTP + GoldHEN FTP fallback), Payload Hub, and LAN Throughput Benchmark.
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
@@ -14,9 +16,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 
-use crate::models::{ConsoleProfile, UDP_DISCOVERY_PORT};
+use crate::models::{ConsoleProfile, InstalledAppInfo, UDP_DISCOVERY_PORT};
 use crate::services::ftp_client::FtpClient;
 use crate::services::http_pkg_server::local_lan_ip_for;
+use crate::services::pkg::SfoDocument;
 use crate::storage::find_tool_exe;
 
 const PAYLOAD_MARKER: &[u8] = b"\xb4\xb4\xb4\xb4\xb4\xb4";
@@ -30,6 +33,7 @@ pub struct DiscoveredConsole {
     pub pkgflow_active: bool,
     pub ftp_active: bool,
     pub payload_active: bool,
+    pub custom_port_active: bool,
     pub best_port: u16,
     pub best_transport: String,
     pub model: String,
@@ -50,6 +54,8 @@ pub struct PortDiagnostics {
     pub rpi_12800: bool,
     pub ftp_2121: bool,
     pub payload_9090: bool,
+    pub custom_port: u16,
+    pub custom_port_open: bool,
     pub best_transport: String,
     pub best_port: u16,
     pub bench_mbps: f64,
@@ -60,6 +66,7 @@ pub struct PortDiagnostics {
 }
 
 pub async fn tcp_open(ip: &str, port: u16, timeout_ms: u64) -> bool {
+    if port == 0 { return false; }
     let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() else { return false };
     tokio::time::timeout(Duration::from_millis(timeout_ms), TcpStream::connect(addr))
         .await
@@ -74,19 +81,34 @@ fn http_client(timeout_sec: u64) -> reqwest::Client {
         .unwrap_or_default()
 }
 
-/// Probe a single PS4 IP across all 5 ports + /api/discover / /system/info / /ping.
 pub async fn probe_console(ip: &str) -> DiscoveredConsole {
+    probe_console_with_port(ip, None).await
+}
+
+/// Probe a single PS4 IP across all standard ports plus an optional manual port.
+pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> DiscoveredConsole {
+    let mp = manual_port.unwrap_or(0);
     let t0 = Instant::now();
-    let (s13, s01, s00, s21, s90) = tokio::join!(
+    let (s13, s01, s00, s21, s90, sc) = tokio::join!(
         tcp_open(ip, 12813, 600),
         tcp_open(ip, 12801, 600),
         tcp_open(ip, 12800, 600),
         tcp_open(ip, 2121, 600),
         tcp_open(ip, 9090, 600),
+        async { if mp > 0 { tcp_open(ip, mp, 600).await } else { false } },
     );
     let latency_ms = t0.elapsed().as_millis() as u64;
 
-    let (best_transport, best_port) = if s13 {
+    let (best_transport, best_port) = if mp > 0 && sc {
+        let tr = match mp {
+            12813 => "storm",
+            12801 => "pkgflow",
+            12800 => "rpi",
+            9090 => "payload",
+            _ => "manual",
+        };
+        (tr.to_string(), mp)
+    } else if s13 {
         ("storm".to_string(), 12813)
     } else if s01 {
         ("pkgflow".to_string(), 12801)
@@ -95,7 +117,7 @@ pub async fn probe_console(ip: &str) -> DiscoveredConsole {
     } else if s90 {
         ("payload".to_string(), 9090)
     } else {
-        ("none".to_string(), 12813)
+        ("none".to_string(), if mp > 0 { mp } else { 12813 })
     };
 
     let mut model = String::new();
@@ -106,8 +128,19 @@ pub async fn probe_console(ip: &str) -> DiscoveredConsole {
     let mut total_gb = 0.0;
 
     let client = http_client(3);
-    if s13 || s01 || s00 {
-        let port = if s13 { 12813 } else if s01 { 12801 } else { 12800 };
+    let info_port = if mp > 0 && sc && mp != 9090 && mp != 2121 {
+        Some(mp)
+    } else if s13 {
+        Some(12813)
+    } else if s01 {
+        Some(12801)
+    } else if s00 {
+        Some(12800)
+    } else {
+        None
+    };
+
+    if let Some(port) = info_port {
         if let Ok(resp) = client.get(format!("http://{ip}:{port}/api/discover")).send().await {
             if let Ok(v) = resp.json::<Value>().await {
                 if v.get("app").is_some() || v.get("service").is_some() {
@@ -124,8 +157,8 @@ pub async fn probe_console(ip: &str) -> DiscoveredConsole {
                 }
             }
         }
-        if firmware.is_empty() && s01 {
-            if let Ok(r) = client.get(format!("http://{ip}:12801/system/info")).send().await {
+        if firmware.is_empty() {
+            if let Ok(r) = client.get(format!("http://{ip}:{port}/system/info")).send().await {
                 if let Ok(v) = r.json::<Value>().await {
                     firmware = v.pointer("/firmware/version").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     model = v.pointer("/model/name").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -143,6 +176,7 @@ pub async fn probe_console(ip: &str) -> DiscoveredConsole {
         pkgflow_active: s01,
         ftp_active: s21,
         payload_active: s90,
+        custom_port_active: sc,
         best_port,
         best_transport,
         model,
@@ -160,7 +194,6 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
     let mut found_ips = std::collections::HashSet::<String>::new();
     let mut results = Vec::<DiscoveredConsole>::new();
 
-    // 1. UDP Broadcast Beacon (instant response from STORM PS4 PKG INSTALLER 2.0.0!)
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0").await {
         let _ = sock.set_broadcast(true);
         let msg = b"STORM_PS4_DISCOVER";
@@ -194,6 +227,7 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
                                 pkgflow_active: pf_on,
                                 ftp_active: false,
                                 payload_active: false,
+                                custom_port_active: false,
                                 best_port: if storm_on { 12813 } else if pf_on { 12801 } else { 12800 },
                                 best_transport: if storm_on { "storm" } else if pf_on { "pkgflow" } else { "rpi" }.into(),
                                 model: v.get("model").and_then(|x| x.as_str()).unwrap_or("PS4").into(),
@@ -212,14 +246,12 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
         }
     }
 
-    // Check FTP / Payload status for UDP-discovered consoles
     for c in &mut results {
         let (f, p) = tokio::join!(tcp_open(&c.ip, 2121, 350), tcp_open(&c.ip, 9090, 350));
         c.ftp_active = f;
         c.payload_active = p;
     }
 
-    // 2. Parallel /24 LAN Scan (catches legacy RPI 12800, GoldHEN FTP 2121, BinLoader 9090)
     if let Ok(local_ip) = local_ip_address::local_ip() {
         let s = local_ip.to_string();
         if let Some(pos) = s.rfind('.') {
@@ -240,7 +272,6 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
                         tcp_open(&ip, 9090, 300),
                     );
                     if !(s13 || s01 || s00 || s90) {
-                        // Only accept FTP-only if banner confirms PS4 / GoldHEN
                         if s21 {
                             let ip_c = ip.clone();
                             let banner = tokio::task::spawn_blocking(move || FtpClient::probe_banner(&ip_c, 2121))
@@ -270,8 +301,9 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
     results
 }
 
-pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>) -> PortDiagnostics {
-    let info = probe_console(ip).await;
+pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>, manual_port: Option<u16>) -> PortDiagnostics {
+    let mp = manual_port.unwrap_or(0);
+    let info = probe_console_with_port(ip, manual_port).await;
     let mut bench_mbps = 0.0;
     if let Some(u) = bench_url {
         let t0 = Instant::now();
@@ -292,6 +324,8 @@ pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>) -> PortDiagnosti
         rpi_12800: info.rpi_active,
         ftp_2121: info.ftp_active,
         payload_9090: info.payload_active,
+        custom_port: mp,
+        custom_port_open: info.custom_port_active,
         best_transport: info.best_transport,
         best_port: info.best_port,
         bench_mbps,
@@ -302,7 +336,7 @@ pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>) -> PortDiagnosti
     }
 }
 
-/// Queue a PKG URL for installation on the PS4 using the optimal transport automatically.
+/// Queue a PKG URL for installation on the PS4 using optimal or explicit manual port.
 pub async fn send_install_job(
     console: &ConsoleProfile,
     pkg_url: &str,
@@ -312,32 +346,50 @@ pub async fn send_install_job(
     size_bytes: u64,
     icon_bytes: Option<&[u8]>,
     transport_override: &str,
+    manual_port_override: u16,
 ) -> Result<(String, Option<i64>)> {
+    let mp = if manual_port_override > 0 {
+        manual_port_override
+    } else {
+        console.custom_port
+    };
+
     let mode = if !transport_override.is_empty() && transport_override != "auto" {
         transport_override.to_string()
     } else if !console.preferred_transport.is_empty() && console.preferred_transport != "auto" {
         console.preferred_transport.clone()
+    } else if mp > 0 {
+        "manual".to_string()
     } else {
         "auto".to_string()
     };
 
-    let (chosen, port) = if mode == "auto" {
-        let info = probe_console(&console.ip).await;
-        (info.best_transport, info.best_port)
+    let (chosen, port) = if mode == "manual" && mp > 0 {
+        let protocol = match mp {
+            12813 => "storm",
+            12801 => "pkgflow",
+            9090 => "payload",
+            _ => "rpi",
+        };
+        (protocol.to_string(), mp)
+    } else if mode == "auto" {
+        let info = probe_console_with_port(&console.ip, if mp > 0 { Some(mp) } else { None }).await;
+        let t = if info.best_transport == "manual" { "rpi".to_string() } else { info.best_transport };
+        (t, info.best_port)
     } else {
         let p = match mode.as_str() {
-            "storm" => console.storm_port,
-            "pkgflow" => console.pkgflow_port,
-            "rpi" => console.rpi_port,
-            "payload" => console.payload_port,
-            _ => console.storm_port,
+            "storm" => if mp > 0 { mp } else { console.storm_port },
+            "pkgflow" => if mp > 0 { mp } else { console.pkgflow_port },
+            "rpi" => if mp > 0 { mp } else { console.rpi_port },
+            "payload" => if mp > 0 { mp } else { console.payload_port },
+            _ => if mp > 0 { mp } else { console.storm_port },
         };
         (mode, p)
     };
 
     if chosen == "payload" {
         send_via_payload(&console.ip, port, pkg_url, title, content_id, category, size_bytes, icon_bytes).await?;
-        return Ok(("payload".into(), None));
+        return Ok((format!("payload:{port}"), None));
     }
     if chosen == "none" {
         return Err(anyhow!("PS4 {} is not listening on 12813, 12801, 12800, or 9090. Open STORM PS4 PKG INSTALLER on PS4!", console.ip));
@@ -385,7 +437,7 @@ pub async fn send_install_job(
     Ok((format!("{chosen}:{port}"), tid))
 }
 
-/// Binary DirectPackageInstaller payload injection (port 9090).
+/// Binary DirectPackageInstaller payload injection (port 9090 or custom payload port).
 pub async fn send_via_payload(
     ps4_ip: &str,
     port: u16,
@@ -451,7 +503,7 @@ pub async fn send_via_payload(
     Ok(())
 }
 
-/// Inject any custom .bin / .elf payload to PS4 BinLoader (port 9090).
+/// Inject any custom .bin / .elf payload (e.g. GoldHEN) to PS4 BinLoader (port 9090 or manual).
 pub async fn inject_custom_payload(ps4_ip: &str, port: u16, payload_path: &Path) -> Result<usize> {
     let data = tokio::fs::read(payload_path).await?;
     let mut sock = tokio::time::timeout(Duration::from_secs(6), TcpStream::connect(format!("{ps4_ip}:{port}"))).await??;
@@ -460,12 +512,24 @@ pub async fn inject_custom_payload(ps4_ip: &str, port: u16, payload_path: &Path)
     Ok(data.len())
 }
 
-pub async fn fetch_system_snapshot(ip: &str) -> Result<Value> {
+async fn resolve_http_port(ip: &str, manual_port: Option<u16>) -> Option<u16> {
+    if let Some(mp) = manual_port {
+        if mp > 0 && mp != 9090 && mp != 2121 && tcp_open(ip, mp, 600).await {
+            return Some(mp);
+        }
+    }
     let info = probe_console(ip).await;
+    if info.storm_active { Some(12813) }
+    else if info.pkgflow_active { Some(12801) }
+    else if info.rpi_active { Some(12800) }
+    else { None }
+}
+
+pub async fn fetch_system_snapshot(ip: &str, manual_port: Option<u16>) -> Result<Value> {
+    let info = probe_console_with_port(ip, manual_port).await;
     let client = http_client(4);
-    let port = if info.storm_active { 12813 } else if info.pkgflow_active { 12801 } else if info.rpi_active { 12800 } else {
-        return Err(anyhow!("No HTTP companion service reachable on {ip}"));
-    };
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("No HTTP companion service reachable on {ip}"))?;
     let sys = client.get(format!("http://{ip}:{port}/system/info")).send().await?.json::<Value>().await.unwrap_or(json!({}));
     let stor = client.get(format!("http://{ip}:{port}/storage")).send().await?.json::<Value>().await.unwrap_or(json!({}));
     Ok(json!({
@@ -477,28 +541,26 @@ pub async fn fetch_system_snapshot(ip: &str) -> Result<Value> {
     }))
 }
 
-pub async fn fetch_installed_apps(ip: &str) -> Result<Value> {
-    let info = probe_console(ip).await;
+pub async fn fetch_installed_apps(ip: &str, manual_port: Option<u16>) -> Result<Value> {
     let client = http_client(6);
-    let port = if info.storm_active { 12813 } else if info.pkgflow_active { 12801 } else if info.rpi_active { 12800 } else {
-        return Err(anyhow!("PS4 companion port offline"));
-    };
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
     let resp = client.get(format!("http://{ip}:{port}/apps/list")).send().await?;
     Ok(resp.json::<Value>().await?)
 }
 
-pub async fn fetch_app_details(ip: &str, title_id: &str) -> Result<Value> {
-    let info = probe_console(ip).await;
+pub async fn fetch_app_details(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
     let client = http_client(5);
-    let port = if info.storm_active { 12813 } else { 12801 };
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
     let resp = client.get(format!("http://{ip}:{port}/apps/title/{title_id}")).send().await?;
     Ok(resp.json::<Value>().await?)
 }
 
-pub async fn remove_component(ip: &str, title_id: &str, kind: &str, component_id: &str) -> Result<Value> {
-    let info = probe_console(ip).await;
+pub async fn remove_component(ip: &str, manual_port: Option<u16>, title_id: &str, kind: &str, component_id: &str) -> Result<Value> {
     let client = http_client(8);
-    let port = if info.storm_active { 12813 } else if info.pkgflow_active { 12801 } else { 12800 };
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
     let body = json!({
         "requestId": format!("rm-{}", rand::random::<u32>()),
         "titleId": title_id,
@@ -509,6 +571,162 @@ pub async fn remove_component(ip: &str, title_id: &str, kind: &str, component_id
     });
     let resp = client.post(format!("http://{ip}:{port}/apps/remove")).json(&body).send().await?;
     Ok(resp.json::<Value>().await?)
+}
+
+/// Launch an installed game on PS4 via `/api/launch`, restoring original 1.4.0 functionality.
+pub async fn launch_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
+    let client = http_client(6);
+    let mut ports = Vec::new();
+    if let Some(mp) = manual_port {
+        if mp > 0 && mp != 9090 && mp != 2121 { ports.push(mp); }
+    }
+    for p in [12813u16, 12800, 12801] {
+        if !ports.contains(&p) { ports.push(p); }
+    }
+    let mut last_err = String::from("No RPI/STORM service reachable");
+    for port in ports {
+        let url = format!("http://{ip}:{port}/api/launch");
+        match client.post(&url).json(&json!({ "title_id": title_id, "titleId": title_id })).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                let val = resp.json::<Value>().await.unwrap_or(json!({ "launched": true }));
+                return Ok(json!({ "ok": true, "port": port, "response": val }));
+            }
+            Ok(resp) => last_err = format!("HTTP {} on port {port}", resp.status()),
+            Err(e) => last_err = e.to_string(),
+        }
+    }
+    Err(anyhow!("Launch failed: {last_err}"))
+}
+
+/// Scan installed games, patch versions, and DLC folders via HTTP companion first,
+/// then GoldHEN FTP fallback/enrichment (restoring 1.4.0 SilentAppsScanner).
+pub async fn scan_installed_apps_full(
+    ip: &str,
+    http_port_override: Option<u16>,
+    ftp_port: u16,
+) -> Result<HashMap<String, InstalledAppInfo>> {
+    let mut map: HashMap<String, InstalledAppInfo> = HashMap::new();
+
+    // 1. Try HTTP companion /apps/list
+    if let Ok(v) = fetch_installed_apps(ip, http_port_override).await {
+        if let Some(arr) = v.get("apps").and_then(|x| x.as_array()) {
+            for a in arr {
+                let tid = a.get("titleId").or_else(|| a.get("title_id")).and_then(|x| x.as_str()).unwrap_or("").to_ascii_uppercase();
+                if tid.is_empty() { continue; }
+                let ver = a.get("version").and_then(|x| x.as_str()).unwrap_or("01.00").to_string();
+                let title = a.get("title").and_then(|x| x.as_str()).unwrap_or(&tid).to_string();
+                let sz = a.get("sizeBytes").or_else(|| a.get("size")).and_then(|x| x.as_u64()).unwrap_or(0);
+                let storage = a.get("storage").and_then(|x| x.as_str()).unwrap_or("internal").to_string();
+                let has_patch = a.get("hasPatch").and_then(|x| x.as_bool()).unwrap_or(false);
+                map.insert(tid.clone(), InstalledAppInfo {
+                    title_id: tid,
+                    title,
+                    version: ver,
+                    size_bytes: sz,
+                    storage,
+                    has_patch,
+                    dlc_ids: Vec::new(),
+                });
+            }
+        }
+    }
+
+    // 2. GoldHEN FTP enrichment / fallback (reads /user/app/, /mnt/ext0/user/app/, /user/patch/, /user/addcont/)
+    let ip_s = ip.to_string();
+    let fp = if ftp_port == 0 { 2121 } else { ftp_port };
+    let ftp_map = tokio::task::spawn_blocking(move || -> Result<HashMap<String, InstalledAppInfo>> {
+        let mut out: HashMap<String, InstalledAppInfo> = HashMap::new();
+        let mut ftp = FtpClient::connect(&ip_s, fp, 6)?;
+        for (root, storage_lbl) in [("/user/app/", "internal"), ("/mnt/ext0/user/app/", "external")] {
+            if let Ok(entries) = ftp.list_dir(root) {
+                for e in entries {
+                    let tid = e.name.trim().to_ascii_uppercase();
+                    if !e.is_dir || (!tid.starts_with("CUSA") && !tid.starts_with("PPSA")) {
+                        continue;
+                    }
+                    let mut title = tid.clone();
+                    let mut ver = "01.00".to_string();
+                    let mut has_patch = false;
+                    // Prefer patch param.sfo version if present
+                    let candidates = [
+                        (format!("/user/patch/{tid}/sce_sys/param.sfo"), true),
+                        (format!("/user/appmeta/{tid}/param.sfo"), false),
+                        (format!("{root}{tid}/sce_sys/param.sfo"), false),
+                    ];
+                    for (sp, is_patch) in candidates {
+                        if let Ok(raw) = ftp.read_bytes(&sp, 256 * 1024) {
+                            if let Ok(doc) = SfoDocument::parse(&raw) {
+                                let t = doc.get_str("TITLE");
+                                if !t.is_empty() && title == tid { title = t; }
+                                let av = doc.get_str("APP_VER");
+                                let v2 = doc.get_str("VERSION");
+                                if !av.is_empty() {
+                                    ver = av;
+                                    if is_patch { has_patch = true; }
+                                    break;
+                                } else if !v2.is_empty() {
+                                    ver = v2;
+                                    if is_patch { has_patch = true; }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    out.entry(tid.clone()).or_insert(InstalledAppInfo {
+                        title_id: tid,
+                        title,
+                        version: ver,
+                        size_bytes: 0,
+                        storage: storage_lbl.to_string(),
+                        has_patch,
+                        dlc_ids: Vec::new(),
+                    });
+                }
+            }
+        }
+        // Scan DLC folders
+        if let Ok(addconts) = ftp.list_dir("/user/addcont/") {
+            for e in addconts {
+                let tid = e.name.trim().to_ascii_uppercase();
+                if !e.is_dir || !map_has_prefix(&tid) { continue; }
+                let mut dlcs = Vec::new();
+                if let Ok(sub) = ftp.list_dir(&format!("/user/addcont/{tid}/")) {
+                    for d in sub {
+                        if !d.name.is_empty() { dlcs.push(d.name); }
+                    }
+                }
+                if let Some(app) = out.get_mut(&tid) {
+                    app.dlc_ids = dlcs;
+                }
+            }
+        }
+        ftp.quit();
+        Ok(out)
+    }).await;
+
+    if let Ok(Ok(fm)) = ftp_map {
+        for (tid, info) in fm {
+            map.entry(tid)
+                .and_modify(|existing| {
+                    if existing.version.is_empty() || existing.version == "00.00" {
+                        existing.version = info.version.clone();
+                    }
+                    if !info.dlc_ids.is_empty() {
+                        existing.dlc_ids = info.dlc_ids.clone();
+                    }
+                    if info.has_patch {
+                        existing.has_patch = true;
+                    }
+                })
+                .or_insert(info);
+        }
+    }
+
+    Ok(map)
+}
+
+fn map_has_prefix(tid: &str) -> bool {
+    tid.starts_with("CUSA") || tid.starts_with("PPSA")
 }
 
 pub async fn task_action(ip: &str, port: u16, action: &str, task_id: i64) -> Result<Value> {

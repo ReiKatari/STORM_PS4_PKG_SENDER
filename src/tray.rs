@@ -1,5 +1,6 @@
-//! Native Win32 system tray icon with dark MIDNIGHT custom owner-drawn popup menu
-//! (standard system font, strictly ZERO icons or emojis in menu text, Close-to-Tray support).
+//! Native Win32 system tray icon with dynamically theme-styled custom owner-drawn popup menu
+//! (standard system font, strictly ZERO icons or emojis in menu text, all 9 themes & 16 languages,
+//! clean APP_NAME tooltip with no version or counters).
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr;
@@ -31,28 +32,72 @@ use crate::models::{APP_NAME, UserEvent};
 
 const WM_TRAY_ICON: u32 = WM_APP + 70;
 const WM_EXIT_TRAY: u32 = WM_APP + 71;
-const MENU_W: i32 = 250;
+const MENU_W: i32 = 276;
 const ITEM_H: i32 = 34;
-const MENU_H: i32 = 12 + ITEM_H * 3;
+const SEP_H: i32 = 9;
+const MENU_H: i32 = 12 + ITEM_H * 3 + SEP_H;
 
 fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// Convert `#RRGGBB` hex string to Win32 BGR COLORREF.
+fn hex_to_colorref(hex: &str, fallback: u32) -> u32 {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() != 6 { return fallback; }
+    let Ok(r) = u32::from_str_radix(&h[0..2], 16) else { return fallback };
+    let Ok(g) = u32::from_str_radix(&h[2..4], 16) else { return fallback };
+    let Ok(b) = u32::from_str_radix(&h[4..6], 16) else { return fallback };
+    (b << 16) | (g << 8) | r
+}
+
+fn theme_palette(theme: &str, accent_hex: &str) -> (u32, u32, u32, u32, u32) {
+    // (bg, hover, border, separator, text)
+    let border = hex_to_colorref(accent_hex, 0x00F6_5C8B);
+    match theme {
+        "night" => (hex_to_colorref("#050508", 0), hex_to_colorref("#192030", 0), border, hex_to_colorref("#232838", 0), 0x00FF_FFFF),
+        "dark" => (hex_to_colorref("#191C22", 0), hex_to_colorref("#2B303C", 0), border, hex_to_colorref("#343A46", 0), 0x00FF_FFFF),
+        "day" => (hex_to_colorref("#FFFFFF", 0), hex_to_colorref("#DFE6F4", 0), border, hex_to_colorref("#CBD5E1", 0), hex_to_colorref("#0F172A", 0)),
+        "fantasy" => (hex_to_colorref("#19142E", 0), hex_to_colorref("#35295C", 0), border, hex_to_colorref("#43356E", 0), hex_to_colorref("#FEF9C3", 0)),
+        "cyberpunk" => (hex_to_colorref("#151026", 0), hex_to_colorref("#2A1847", 0), border, hex_to_colorref("#3A225D", 0), 0x00FF_FFFF),
+        "warhammer" => (hex_to_colorref("#191410", 0), hex_to_colorref("#382C24", 0), border, hex_to_colorref("#4D3E32", 0), hex_to_colorref("#FEF3C7", 0)),
+        "elemental" => (hex_to_colorref("#102028", 0), hex_to_colorref("#1B3846", 0), border, hex_to_colorref("#284D5F", 0), 0x00FF_FFFF),
+        "storm" => (hex_to_colorref("#0E1734", 0), hex_to_colorref("#1D3162", 0), border, hex_to_colorref("#2A427D", 0), 0x00FF_FFFF),
+        _ => (hex_to_colorref("#141026", 0), hex_to_colorref("#2E2652", 0), border, hex_to_colorref("#322D50", 0), 0x00FF_FFFF),
+    }
+}
+
 fn menu_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
     match lang {
+        "de" => ("STORM PS4 PKG SENDER öffnen", "Nach Updates suchen", "Beenden"),
+        "es" => ("Abrir STORM PS4 PKG SENDER", "Buscar actualizaciones", "Salir"),
+        "fr" => ("Ouvrir STORM PS4 PKG SENDER", "Vérifier les mises à jour", "Quitter"),
+        "it" => ("Apri STORM PS4 PKG SENDER", "Cerca aggiornamenti", "Esci"),
+        "pt-BR" => ("Abrir STORM PS4 PKG SENDER", "Verificar atualizações", "Sair"),
+        "vi" => ("Mở STORM PS4 PKG SENDER", "Kiểm tra cập nhật", "Thoát"),
+        "be" => ("Разгарнуць STORM PS4 PKG SENDER", "Праверыць абнаўленні", "Выхад"),
         "ru" => ("Развернуть STORM PS4 PKG SENDER", "Проверить обновления", "Выход"),
         "uk" => ("Розгорнути STORM PS4 PKG SENDER", "Перевірити оновлення", "Вихід"),
-        "de" => ("STORM PS4 PKG SENDER öffnen", "Nach Updates suchen", "Beenden"),
-        "fr" => ("Ouvrir STORM PS4 PKG SENDER", "Rechercher des mises à jour", "Quitter"),
-        "es" => ("Abrir STORM PS4 PKG SENDER", "Buscar actualizaciones", "Salir"),
+        "ur" => ("STORM PS4 PKG SENDER کھولیں", "اپ ڈیٹس چیک کریں", "باہر نکلیں"),
+        "ar" => ("فتح STORM PS4 PKG SENDER", "التحقق من التحديثات", "خروج"),
+        "hi" => ("STORM PS4 PKG SENDER खोलें", "अपडेट जांचें", "बाहर निकलें"),
+        "bn" => ("STORM PS4 PKG SENDER খুলুন", "আপডেট পরীক্ষা করুন", "প্রস্থান"),
+        "ja" => ("STORM PS4 PKG SENDER を開く", "アップデートを確認", "終了"),
+        "zh" => ("打开 STORM PS4 PKG SENDER", "检查更新", "退出"),
         _ => ("Open STORM PS4 PKG SENDER", "Check updates", "Exit"),
     }
 }
 
+#[derive(Clone)]
+struct TrayStyle {
+    lang: String,
+    theme: String,
+    accent: String,
+}
+
 struct TrayCtx {
     proxy: EventLoopProxy<UserEvent>,
-    lang: Arc<Mutex<String>>,
+    style: Arc<Mutex<TrayStyle>>,
     nid: NOTIFYICONDATAW,
     menu_hwnd: HWND,
     hover: i32,
@@ -60,13 +105,17 @@ struct TrayCtx {
 
 pub struct TrayHandle {
     hwnd: isize,
-    lang: Arc<Mutex<String>>,
+    style: Arc<Mutex<TrayStyle>>,
 }
 
 impl TrayHandle {
     pub fn spawn(proxy: EventLoopProxy<UserEvent>, initial_lang: String) -> Self {
-        let lang = Arc::new(Mutex::new(initial_lang));
-        let lang_bg = lang.clone();
+        let style = Arc::new(Mutex::new(TrayStyle {
+            lang: initial_lang,
+            theme: "midnight".into(),
+            accent: "#8B5CF6".into(),
+        }));
+        let style_bg = style.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || unsafe {
             let hinst = GetModuleHandleW(ptr::null());
@@ -109,7 +158,7 @@ impl TrayHandle {
             nid.szTip[..n].copy_from_slice(&tip[..n]);
             Shell_NotifyIconW(NIM_ADD, &nid);
 
-            let ctx = Box::into_raw(Box::new(TrayCtx { proxy, lang: lang_bg, nid, menu_hwnd, hover: -1 }));
+            let ctx = Box::into_raw(Box::new(TrayCtx { proxy, style: style_bg, nid, menu_hwnd, hover: -1 }));
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx as isize);
             SetWindowLongPtrW(menu_hwnd, GWLP_USERDATA, ctx as isize);
             let _ = tx.send(hwnd as isize);
@@ -122,11 +171,19 @@ impl TrayHandle {
             let b = Box::from_raw(ctx);
             Shell_NotifyIconW(NIM_DELETE, &b.nid);
         });
-        Self { hwnd: rx.recv().unwrap_or(0), lang }
+        Self { hwnd: rx.recv().unwrap_or(0), style }
     }
 
     pub fn set_language(&self, l: &str) {
-        if let Ok(mut g) = self.lang.lock() { *g = l.to_string(); }
+        if let Ok(mut g) = self.style.lock() { g.lang = l.to_string(); }
+    }
+
+    pub fn set_theme_and_lang(&self, l: &str, theme: &str, accent: &str) {
+        if let Ok(mut g) = self.style.lock() {
+            if !l.is_empty() { g.lang = l.to_string(); }
+            if !theme.is_empty() { g.theme = theme.to_string(); }
+            if !accent.is_empty() { g.accent = accent.to_string(); }
+        }
     }
 
     pub fn shutdown(&self) {
@@ -174,7 +231,15 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             if !ptr.is_null() {
                 let ctx = &mut *ptr;
                 let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
-                let idx = if y >= 6 && y < 6 + ITEM_H * 3 { (y - 6) / ITEM_H } else { -1 };
+                let idx = if y >= 6 && y < 6 + ITEM_H {
+                    0
+                } else if y >= 6 + ITEM_H && y < 6 + ITEM_H * 2 {
+                    1
+                } else if y >= 6 + ITEM_H * 2 + SEP_H && y < 6 + ITEM_H * 3 + SEP_H {
+                    2
+                } else {
+                    -1
+                };
                 if idx != ctx.hover {
                     ctx.hover = idx;
                     InvalidateRect(hwnd, ptr::null(), 0);
@@ -198,19 +263,34 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let hdc = BeginPaint(hwnd, &mut ps);
-            // MIDNIGHT dark theme (#141026 bg, #8B5CF6 accent border, #2E2652 hover, #FFFFFF text)
-            let bg = CreateSolidBrush(0x0026_1014); // BGR for #141026
-            let hov = CreateSolidBrush(0x0052_262E); // BGR for #2E2652
+
+            let (lang_s, theme_s, accent_s) = if !ptr.is_null() {
+                let ctx = &*ptr;
+                if let Ok(g) = ctx.style.lock() {
+                    (g.lang.clone(), g.theme.clone(), g.accent.clone())
+                } else { ("ru".into(), "midnight".into(), "#8B5CF6".into()) }
+            } else { ("ru".into(), "midnight".into(), "#8B5CF6".into()) };
+
+            let (bg_c, hov_c, border_c, sep_c, text_c) = theme_palette(&theme_s, &accent_s);
+            let bg = CreateSolidBrush(bg_c);
+            let hov = CreateSolidBrush(hov_c);
             let rc = RECT { left: 0, top: 0, right: MENU_W, bottom: MENU_H };
             FillRect(hdc, &rc, bg);
 
-            let pen = CreatePen(PS_SOLID, 1, 0x00F6_5C8B); // BGR for #8B5CF6
+            let pen = CreatePen(PS_SOLID, 1, border_c);
             let old_pen = SelectObject(hdc, pen as _);
             MoveToEx(hdc, 0, 0, ptr::null_mut());
             LineTo(hdc, MENU_W - 1, 0);
             LineTo(hdc, MENU_W - 1, MENU_H - 1);
             LineTo(hdc, 0, MENU_H - 1);
             LineTo(hdc, 0, 0);
+
+            // Subtle separator above Exit
+            let sep_pen = CreatePen(PS_SOLID, 1, sep_c);
+            SelectObject(hdc, sep_pen as _);
+            let sep_y = 6 + ITEM_H * 2 + SEP_H / 2;
+            MoveToEx(hdc, 10, sep_y, ptr::null_mut());
+            LineTo(hdc, MENU_W - 10, sep_y);
 
             SetBkMode(hdc, TRANSPARENT as i32);
             let font_name = wide("Segoe UI");
@@ -219,17 +299,15 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
 
             if !ptr.is_null() {
                 let ctx = &*ptr;
-                let lang_s = ctx.lang.lock().map(|s| s.clone()).unwrap_or_default();
                 let (l0, l1, l2) = menu_labels(&lang_s);
-                let items = [l0, l1, l2];
-                for (i, txt) in items.iter().enumerate() {
-                    let top = 6 + (i as i32) * ITEM_H;
+                let items = [(0, l0, 6), (1, l1, 6 + ITEM_H), (2, l2, 6 + ITEM_H * 2 + SEP_H)];
+                for (idx, txt, top) in items {
                     let mut irc = RECT { left: 2, top, right: MENU_W - 2, bottom: top + ITEM_H };
-                    if ctx.hover == i as i32 {
+                    if ctx.hover == idx {
                         FillRect(hdc, &irc, hov);
                     }
-                    SelectObject(hdc, (if i == 0 { font_bold } else { font_norm }) as _);
-                    SetTextColor(hdc, 0x00FF_FFFF);
+                    SelectObject(hdc, (if idx == 0 { font_bold } else { font_norm }) as _);
+                    SetTextColor(hdc, text_c);
                     irc.left = 14;
                     let wtxt = wide(txt);
                     DrawTextW(hdc, wtxt.as_ptr(), -1, &mut irc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
@@ -238,6 +316,7 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             SelectObject(hdc, old_pen);
             DeleteObject(font_bold as _);
             DeleteObject(font_norm as _);
+            DeleteObject(sep_pen as _);
             DeleteObject(pen as _);
             DeleteObject(bg as _);
             DeleteObject(hov as _);

@@ -6,15 +6,15 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\..\assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>STORM_PS4_PKG_SENDER_2.0.0_Setup</AssemblyName>
+    <AssemblyName>STORM_PS4_PKG_SENDER_2.1.0_Setup</AssemblyName>
     <AssemblyTitle>STORM PS4 PKG SENDER</AssemblyTitle>
     <Title>STORM PS4 PKG SENDER</Title>
     <RootNamespace>StormPs4PkgSender.Installer</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
+    <Version>2.1.0</Version>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
+    <FileVersion>2.1.0.0</FileVersion>
     <Product>STORM PS4 PKG SENDER</Product>
     <Company>STORM TEAM</Company>
     <Copyright>Copyright (c) 2026 STORM TEAM. All rights reserved.</Copyright>

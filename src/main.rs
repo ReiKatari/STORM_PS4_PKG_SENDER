@@ -263,14 +263,17 @@ fn main() {
         .build(&window)
         .expect("build webview2");
 
-    // Silent background auto-update check
+    // Silent background auto-update check (respects user's preferred mirror & skipped version)
     let ctrl_upd = ctrl.clone();
-    let auto_upd = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.auto_check_updates;
+    let (auto_upd, mirror, skipped) = {
+        let g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
+        (g.settings.auto_check_updates, g.settings.update_mirror.clone(), g.settings.skipped_version.clone())
+    };
     if auto_upd {
         rt.spawn(async move {
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let info = storm_ps4_sender_core::services::updater::check_for_updates(false).await;
-            if info.has_update {
+            let info = storm_ps4_sender_core::services::updater::check_for_updates(false, &mirror).await;
+            if info.has_update && info.latest_version != skipped {
                 ctrl_upd.host.emit_event(UserEvent::UpdateCheckDone(info));
             }
         });
@@ -285,11 +288,13 @@ fn main() {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 let is_quit = *quitting.lock().unwrap_or_else(|e| e.into_inner());
                 let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
-                if is_quit || !to_tray {
+                if is_quit {
                     tray_handle.shutdown();
                     *flow = ControlFlow::Exit;
-                } else {
+                } else if to_tray {
                     window.set_visible(false);
+                } else {
+                    let _ = events_tx.send(json!({ "event": "confirm_exit", "payload": {} }).to_string());
                 }
             }
             Event::UserEvent(ev) => match ev {
@@ -301,7 +306,8 @@ fn main() {
                 UserEvent::TrayCheckUpdates => {
                     let c = ctrl.clone();
                     rt.spawn(async move {
-                        let info = storm_ps4_sender_core::services::updater::check_for_updates(false).await;
+                        let mirror = c.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.update_mirror.clone();
+                        let info = storm_ps4_sender_core::services::updater::check_for_updates(false, &mirror).await;
                         c.host.emit_event(UserEvent::UpdateCheckDone(info));
                     });
                 }
@@ -315,12 +321,16 @@ fn main() {
                     "maximize" => window.set_maximized(!window.is_maximized()),
                     "close" => {
                         let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
-                        if to_tray { window.set_visible(false); }
-                        else {
-                            *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
-                            tray_handle.shutdown();
-                            *flow = ControlFlow::Exit;
+                        if to_tray {
+                            window.set_visible(false);
+                        } else {
+                            let _ = events_tx.send(json!({ "event": "confirm_exit", "payload": {} }).to_string());
                         }
+                    }
+                    "force_quit" => {
+                        *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                        tray_handle.shutdown();
+                        *flow = ControlFlow::Exit;
                     }
                     "drag" => { let _ = window.drag_window(); }
                     "resize_n" => { let _ = window.drag_resize_window(ResizeDirection::North); }
@@ -338,9 +348,10 @@ fn main() {
                     taskbar_ctrl.set_tooltip(hwnd, &tip);
                 }
                 UserEvent::PushState(v) => {
-                    if let Some(lang) = v.pointer("/settings/language").and_then(|x| x.as_str()) {
-                        tray_handle.set_language(lang);
-                    }
+                    let lang = v.pointer("/settings/language").and_then(|x| x.as_str()).unwrap_or("");
+                    let theme = v.pointer("/settings/theme").and_then(|x| x.as_str()).unwrap_or("");
+                    let accent = v.pointer("/settings/accent").and_then(|x| x.as_str()).unwrap_or("");
+                    tray_handle.set_theme_and_lang(lang, theme, accent);
                 }
                 UserEvent::ExternalArg(s) => {
                     let _ = events_tx.send(json!({ "event": "picked", "payload": s }).to_string());

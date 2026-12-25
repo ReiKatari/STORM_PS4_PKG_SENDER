@@ -79,7 +79,14 @@ public sealed class VolumetricButton : Button
 public sealed class InstallerForm : Form
 {
     private const string AppDisplayName = "STORM PS4 PKG SENDER";
-    private const string AppVersion = "2.0.0";
+private static readonly string AppVersion = GetNormalizedAssemblyVersion();
+
+private static string GetNormalizedAssemblyVersion()
+{
+    var v = Assembly.GetExecutingAssembly().GetName().Version;
+    if (v == null) return "0.0.0";
+    return $"{Math.Max(0, v.Major)}.{Math.Max(0, v.Minor)}.{Math.Max(0, v.Build)}";
+}
     private const string AppFolderName = "STORM PS4 PKG SENDER";
     private const string ExeName = "STORM PS4 PKG SENDER.exe";
     private const string UninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER";
@@ -390,7 +397,7 @@ public sealed class InstallerForm : Form
 
         lblSubtitle = new Label
         {
-            Text = "Мастер установки",
+            Text = $"Мастер установки - {AppVersion}",
             Font = new Font("Segoe UI", 9.2f, FontStyle.Regular),
             ForeColor = currentAccent,
             Location = new Point(90, 48),
@@ -656,7 +663,7 @@ public sealed class InstallerForm : Form
         int safe = Math.Clamp(index, 0, LangOrder.Length - 1);
         currentLang = LangOrder[safe].Code;
         var t = GetStrings(currentLang);
-        lblSubtitle.Text = t[0];
+        lblSubtitle.Text = $"{t[0]} - {AppVersion}";
         lblModeTitle.Text = t[1];
         rbStandard.Text = t[2];
         rbPortable.Text = t[3];

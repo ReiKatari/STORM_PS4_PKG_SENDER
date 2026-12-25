@@ -1,21 +1,106 @@
 //! PS4 Backport Tool supporting ALL firmware versions from 3.55 through 14.05,
-//! with optional simultaneous internal game rename in a single extract/rebuild pass.
+//! genuine Sony Orbis BCD encoding, base PKG passcode extraction, multi-firmware
+//! batch backporting, and optional simultaneous internal game rename.
+use std::cmp::Ordering;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{anyhow, Result};
+use regex::Regex;
 
 use crate::services::pkg::{hide_win, write_gp4, SfoDocument};
 use crate::storage::find_tool_exe;
 
-/// Converts firmware string like "9.00" or "14.05" into Orbis u32 hex (e.g. 0x09000000, 0x0E050000).
+#[inline]
+fn to_bcd(n: u32) -> u32 {
+    let clamped = n.min(99);
+    ((clamped / 10) << 4) | (clamped % 10)
+}
+
+/// Converts firmware string like "5.05", "9.00", "11.00", or "14.05" into genuine Sony Orbis BCD u32
+/// (e.g. 0x05050000, 0x09000000, 0x11000000, 0x14050000).
 pub fn fw_version_to_u32(fw: &str) -> u32 {
-    let parts: Vec<&str> = fw.trim().split('.').collect();
-    let major: u32 = parts.first().and_then(|s| s.parse().ok()).unwrap_or(9);
-    let minor: u32 = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-    (major << 24) | (minor << 16)
+    let (major, minor) = parse_fw_tuple(fw);
+    (to_bcd(major) << 24) | (to_bcd(minor) << 16)
+}
+
+/// Parse firmware string into numeric (major, minor) tuple.
+pub fn parse_fw_tuple(fw: &str) -> (u32, u32) {
+    let clean = fw.trim().trim_start_matches(|c: char| !c.is_ascii_digit());
+    let mut parts = clean.split('.');
+    let maj_s = parts.next().unwrap_or("0");
+    let min_s = parts.next().unwrap_or("0");
+    let major: u32 = maj_s
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0);
+    let mut min_digits: String = min_s.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if min_digits.len() == 1 {
+        min_digits.push('0');
+    } else if min_digits.len() > 2 {
+        min_digits.truncate(2);
+    }
+    let minor: u32 = min_digits.parse().unwrap_or(0);
+    (major, minor)
+}
+
+/// Numerically compare two PS4 firmware strings (e.g. "11.00" > "9.00").
+pub fn compare_fw(a: &str, b: &str) -> Ordering {
+    parse_fw_tuple(a).cmp(&parse_fw_tuple(b))
+}
+
+/// Parse app version string (e.g. "01.26", "6.05", "1.9") into numeric tuple.
+pub fn parse_ver_tuple(v: &str) -> Vec<u32> {
+    v.trim()
+        .trim_start_matches(['v', 'V'])
+        .split('.')
+        .filter_map(|p| {
+            let digits: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.is_empty() { None } else { digits.parse::<u32>().ok() }
+        })
+        .collect()
+}
+
+/// Numerically compare two PS4 app/patch version strings.
+pub fn compare_app_ver(a: &str, b: &str) -> Ordering {
+    let pa = parse_ver_tuple(a);
+    let pb = parse_ver_tuple(b);
+    let len = pa.len().max(pb.len());
+    for i in 0..len {
+        let va = pa.get(i).copied().unwrap_or(0);
+        let vb = pb.get(i).copied().unwrap_or(0);
+        if va != vb {
+            return va.cmp(&vb);
+        }
+    }
+    Ordering::Equal
+}
+
+/// Extract 32-character passcode from a base game FPKG using `orbis-pub-cmd.exe img_info`.
+pub fn extract_passcode_from_base_pkg(base_pkg: &Path) -> Result<String> {
+    if !base_pkg.is_file() {
+        return Err(anyhow!("Base PKG file not found: {}", base_pkg.display()));
+    }
+    let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
+        .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
+    let mut cmd = Command::new(&cmd_exe);
+    hide_win(&mut cmd);
+    cmd.args(["img_info"]).arg(base_pkg);
+    let out = cmd.output()?;
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let re = Regex::new(r"(?i)Passcode\s*:\s*([A-Za-z0-9]{32})")?;
+    if let Some(caps) = re.captures(&combined) {
+        return Ok(caps[1].to_string());
+    }
+    Err(anyhow!("Passcode not found in PKG info (verify this is an FPKG base game)"))
 }
 
 /// Patch ELF/SELF note firmware requirements (SDK_VER / PS4 FW note) in-place.
@@ -29,7 +114,6 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
 
     let mut hdr = [0u8; 64];
     f.read_exact(&mut hdr)?;
-    // Support ELF (7F 'E' 'L' 'F') and unencrypted FSELF/PRX
     let is_elf = &hdr[0..4] == b"\x7FELF";
     if !is_elf {
         return Ok(0);
@@ -52,13 +136,13 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
         let p_type = u32::from_le_bytes(ph[0..4].try_into()?);
         let p_offset = u64::from_le_bytes(ph[8..16].try_into()?);
         let p_filesz = u64::from_le_bytes(ph[32..40].try_into()?);
-        // PT_SCE_PROCPARAM (0x61000001) or PT_NOTE (4)
+        // PT_SCE_PROCPARAM (0x61000001)
         if p_type == 0x6100_0001 && p_filesz >= 0x18 && p_offset + p_filesz <= len {
             f.seek(SeekFrom::Start(p_offset + 0x10))?;
             let mut sdk_b = [0u8; 4];
             f.read_exact(&mut sdk_b)?;
             let cur = u32::from_le_bytes(sdk_b);
-            if cur > target_u32 && cur < 0x2000_0000 {
+            if cur > target_u32 && cur < 0x2500_0000 {
                 f.seek(SeekFrom::Start(p_offset + 0x10))?;
                 f.write_all(&target_u32.to_le_bytes())?;
                 patches += 1;
@@ -152,4 +236,26 @@ pub fn backport_pkg(
         return Err(anyhow!("Backport build failed: {}", String::from_utf8_lossy(&bout.stderr)));
     }
     Ok((out_pkg, patch_count))
+}
+
+/// Batch backport a single PKG for multiple target firmwares (e.g. user's "My List").
+pub fn backport_pkg_multi(
+    pkg_path: &Path,
+    target_fws: &[String],
+    out_dir: &Path,
+    passcode: &str,
+    optional_new_title: Option<&str>,
+    cleanup_temp: bool,
+) -> Result<Vec<(String, PathBuf, usize)>> {
+    if target_fws.is_empty() {
+        return Err(anyhow!("Target firmware list is empty"));
+    }
+    let mut results = Vec::new();
+    for fw in target_fws {
+        let trimmed = fw.trim();
+        if trimmed.is_empty() { continue; }
+        let (out_pkg, patches) = backport_pkg(pkg_path, trimmed, out_dir, passcode, optional_new_title, cleanup_temp)?;
+        results.push((trimmed.to_string(), out_pkg, patches));
+    }
+    Ok(results)
 }

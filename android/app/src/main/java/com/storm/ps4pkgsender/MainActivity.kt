@@ -132,6 +132,14 @@ class MainActivity : Activity() {
         webView.addJavascriptInterface(AndroidBridge(), "StormAndroid")
         setContentView(webView)
         applyImmersiveFullscreen()
+        enablePhoneGameBoosterIntegration()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) {
+                webView.evaluateJavascript("window.__stormBack && window.__stormBack()", null)
+            }
+        }
         window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
         webView.loadUrl("http://127.0.0.1:$serverPort/?token=$sessionToken")
 
@@ -344,8 +352,28 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun enablePhoneGameBoosterIntegration() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                display?.supportedModes?.maxByOrNull { it.refreshRate }?.let { maxMode ->
+                    window.attributes = window.attributes.apply {
+                        preferredDisplayModeId = maxMode.modeId
+                    }
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                val gameManager = getSystemService(android.app.GameManager::class.java)
+                gameManager?.setGameState(
+                    android.app.GameState(false, android.app.GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE)
+                )
+            }
+        }
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        moveTaskToBack(true)
+        webView.evaluateJavascript("window.__stormBack && window.__stormBack()", null)
     }
 }

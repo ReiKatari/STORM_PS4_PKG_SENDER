@@ -6,7 +6,7 @@
   <title>STORM PS4 PKG SENDER</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Manrope:wght@400;600;700;800&family=Outfit:wght@400;600;700;800&family=Montserrat:wght@400;600;700;800&family=Rubik:wght@400;600;700;800&family=Orbitron:wght@500;700;800&family=JetBrains+Mono:wght@400;600&family=Fira+Code:wght@400;600&display=swap"/>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Manrope:wght@400;600;700;800&family=Outfit:wght@400;600;700;800&family=Montserrat:wght@400;600;700;800&family=Rubik:wght@400;600;700;800&family=Orbitron:wght@500;700;800&family=JetBrains+Mono:wght@400;600;700&family=Fira+Code:wght@400;600&display=swap"/>
   <link rel="stylesheet" href="/styles.css"/>
 </head>
 <body class="theme-midnight">
@@ -19,11 +19,17 @@
   <div class="resize-grip se" data-resize="resize_se"></div>
   <div class="resize-grip sw" data-resize="resize_sw"></div>
 
+  <!-- Titlebar with Hamburger Sidebar Toggle (Law 58) -->
   <header class="titlebar">
-    <div class="tb-brand">
-      <img class="tb-logo" src="/assets/icon_128.png" alt="Logo"/>
-      <span>STORM PS4 PKG SENDER</span>
-      <span class="tb-ver" id="tbVersion"></span>
+    <div class="titlebar-left">
+      <button class="tb-icon-btn" id="btnToggleSidebar" data-i18n-title="toggle_sidebar" title="Меню">
+        <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="tb-brand">
+        <img class="tb-logo" src="/assets/icon_128.png" alt="Logo"/>
+        <span><span class="brand-storm">STORM</span> PS4 PKG SENDER</span>
+        <span class="tb-ver" id="tbVersion"></span>
+      </div>
     </div>
     <div class="tb-drag" id="tbDrag"></div>
     <button class="tb-pill" id="btnConsolePill">
@@ -31,13 +37,13 @@
       <span id="pillText">PS4</span>
     </button>
     <button class="tb-pill" id="btnOpenGuide" data-i18n-title="guide_btn">?</button>
-    <button class="tb-win" id="btnMin" aria-label="Minimize">
+    <button class="tb-win" id="btnMin" data-i18n-title="win_min">
       <svg viewBox="0 0 16 16"><line x1="3" y1="8.5" x2="13" y2="8.5"/></svg>
     </button>
-    <button class="tb-win" id="btnMax" aria-label="Maximize">
+    <button class="tb-win" id="btnMax" data-i18n-title="win_max">
       <svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>
     </button>
-    <button class="tb-win close" id="btnClose" aria-label="Close">
+    <button class="tb-win close" id="btnClose" data-i18n-title="close">
       <svg viewBox="0 0 16 16"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/></svg>
     </button>
   </header>
@@ -55,66 +61,65 @@
         </div>
         <div class="chart-box"><canvas id="speedChart"></canvas></div>
 
-        <!-- Bar 1: Library, Search, Grouping, Sorting -->
-        <div class="toolbar-card" id="senderLibBar">
+        <!-- Advisory Strip: Installed / Updates / Backport Check -->
+        <div class="advisory-bar" id="senderAdvisoryBar">
+          <div id="advisorySummary" class="tb-group"></div>
+          <div class="grow"></div>
           <div class="tb-group">
-            <button class="btn primary sm" id="btnAddPkg" data-i18n="add_files">Добавить PKG</button>
-            <button class="btn sm" id="btnAddFolder" data-i18n="add_folder">Добавить папку</button>
-          </div>
-          <div class="tb-div"></div>
-          <input class="input grow" id="queueSearchInput" data-i18n-ph="search_queue_ph" placeholder="Поиск по названию, коду или файлу..." style="height:28px;min-width:170px"/>
-          <div class="tb-div"></div>
-          <div class="tb-group">
-            <button class="btn sm active-toggle" id="btnToggleGroup" data-i18n="group_by_game">Группировать по играм</button>
-            <button class="btn sm" id="btnCollapseAll" data-i18n="collapse_all">Свернуть все</button>
-            <button class="btn sm" id="btnExpandAll" data-i18n="expand_all">Развернуть все</button>
-          </div>
-          <div class="tb-div"></div>
-          <div class="tb-group">
-            <div id="ddSortWrap"></div>
-            <button class="icon-btn" id="btnSortDir" data-i18n-title="sort_dir_tip" title="Направление">▲</button>
+            <button class="btn xs" id="btnSyncInstalled" data-i18n="btn_sync_installed">Проверить на PS4</button>
+            <button class="btn xs" id="btnCheckPatches" data-i18n="btn_check_patches">Проверить патчи</button>
           </div>
         </div>
 
-        <!-- Bar 2: Transport, Auto-Backport, Auto-Delete, Bulk Playback -->
+        <!-- Bar 1: Library, Search, Grouping, Sorting, Hide Pinned, Columns -->
+        <div class="toolbar-card" id="senderLibBar">
+          <div class="tb-group">
+            <button class="btn sm primary" id="btnAddPkg" data-i18n="add_files">Добавить PKG</button>
+            <button class="btn sm" id="btnAddFolder" data-i18n="add_folder">Добавить папку</button>
+          </div>
+          <div class="tb-div"></div>
+          <input class="input grow" id="queueSearchInput" data-i18n-ph="search_queue_ph" style="height:28px;min-width:160px"/>
+          <div class="tb-div"></div>
+          <div class="tb-group">
+            <button class="btn sm active-toggle" id="btnToggleGroup" data-i18n="group_by_game">Группировать</button>
+            <button class="btn sm" id="btnCollapseAll" data-i18n="collapse_all">Свернуть</button>
+            <button class="btn sm" id="btnExpandAll" data-i18n="expand_all">Развернуть</button>
+          </div>
+          <div class="tb-group" style="width:100%;justify-content:space-between;padding-top:2px;border-top:1px solid var(--grid-h)">
+            <div class="tb-group">
+              <div id="ddSortWrap"></div>
+              <button class="icon-btn" id="btnSortDir" data-i18n-title="sort_dir_tip">▲</button>
+            </div>
+            <div class="tb-group">
+              <label class="chk-pill"><input type="checkbox" id="chkHidePinned"/><span data-i18n="hide_pinned">Скрыть закрепл.</span></label>
+              <button class="btn sm" id="btnColumnsModal" data-i18n="btn_columns">Столбцы</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bar 2: Transport, Manual Port, Overwrite, Auto-Backport, Auto-Delete, Bulk Playback -->
         <div class="toolbar-card" id="senderPlayBar">
           <div class="tb-group">
             <div id="ddTransportWrap"></div>
-            <label class="chk-pill">
-              <input type="checkbox" id="chkAutoBackport" checked/>
-              <span data-i18n="auto_bp_lbl">Автобэкпорт малых файлов</span>
-            </label>
-            <label class="chk-pill">
-              <input type="checkbox" id="chkSenderDeleteAfter"/>
-              <span data-i18n="delete_after">Удалять после установки</span>
-            </label>
+            <input class="input port-input" type="number" min="1" max="65535" id="manualPortInput" data-i18n-ph="port_ph" data-i18n-title="manual_port_tip"/>
+            <label class="chk-pill"><input type="checkbox" id="chkOverwrite"/><span data-i18n="overwrite_lbl">Перезапись</span></label>
+            <label class="chk-pill"><input type="checkbox" id="chkAutoBackport" checked/><span data-i18n="auto_bp_lbl">Автобэкпорт</span></label>
+            <label class="chk-pill"><input type="checkbox" id="chkSenderDeleteAfter"/><span data-i18n="delete_after">Удалять после</span></label>
           </div>
           <div class="grow"></div>
           <div class="tb-group">
-            <button class="btn sm primary" id="btnSendSelected" data-i18n="send_selected">Отправить выбранные</button>
-            <button class="btn sm ok" id="btnSendAll" data-i18n="send_all">Запустить все</button>
-            <button class="btn sm warn" id="btnPauseAll" data-i18n="pause_all">Пауза все</button>
-            <button class="btn sm ok" id="btnResumeAll" data-i18n="resume_all">Продолжить все</button>
-            <button class="btn sm danger" id="btnCancelAll" data-i18n="cancel_all">Отменить все</button>
+            <button class="btn sm primary" id="btnSendSelected" data-i18n="send_selected">Выбранные</button>
+            <button class="btn sm ok" id="btnSendAll" data-i18n="send_all">Все</button>
+            <button class="btn sm warn" id="btnPauseAll" data-i18n="pause_all">Пауза</button>
+            <button class="btn sm ok" id="btnResumeAll" data-i18n="resume_all">Продолжить</button>
+            <button class="btn sm danger" id="btnCancelAll" data-i18n="cancel_all">Отмена</button>
             <button class="btn sm danger" id="btnClearQueue" data-i18n="clear_queue">Очистить</button>
           </div>
         </div>
 
         <div class="table-wrap" id="queueTableWrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width:36px"><input type="checkbox" id="chkQueueAll"/></th>
-                <th style="width:62px" data-i18n="col_cover">Обложка</th>
-                <th class="sortable" data-sort="title" data-i18n="col_title">Название</th>
-                <th style="width:104px" data-i18n="col_tid">Код игры</th>
-                <th class="sortable" data-sort="type" style="width:108px" data-i18n="col_cat">Тип</th>
-                <th class="sortable" data-sort="fw" style="width:68px" data-i18n="col_fw">ПО</th>
-                <th class="sortable" data-sort="size" style="width:94px" data-i18n="col_size">Размер</th>
-                <th class="sortable" data-sort="status" style="width:118px" data-i18n="col_status">Статус</th>
-                <th style="width:168px" data-i18n="col_actions">Действия</th>
-              </tr>
-            </thead>
+          <table class="data-table" id="queueTable">
+            <thead id="queueThead"></thead>
             <tbody id="queueTbody"></tbody>
           </table>
         </div>
@@ -123,17 +128,14 @@
       <!-- 2. RUTRACKER PS4 -->
       <section class="page" id="page-rutracker">
         <div class="toolbar-card">
-          <input class="input grow" id="rtSearchInput" data-i18n-ph="rt_search_ph" placeholder="Поиск только игр PS4..."/>
+          <input class="input grow" id="rtSearchInput" data-i18n-ph="rt_search_ph"/>
           <button class="btn primary" id="btnRtSearch" data-i18n="search">Поиск</button>
-          <button class="btn" id="btnRtAuth" data-i18n="btn_auth_cf">Вход / Проверка</button>
-          <label class="chk-pill">
-            <input type="checkbox" id="chkRtDeleteAfter"/>
-            <span data-i18n="delete_after">Удалять после установки</span>
-          </label>
+          <button class="btn" id="btnRtAuth" data-i18n="btn_auth_cf">Вход и проверка</button>
+          <label class="chk-pill"><input type="checkbox" id="chkRtDeleteAfter"/><span data-i18n="delete_after">Удалять после</span></label>
         </div>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th data-i18n="col_title">Название</th><th data-i18n="col_tid">Код игры</th><th data-i18n="col_fw">ПО</th><th data-i18n="col_lang">Язык</th><th data-i18n="col_actions">Действия</th></tr></thead>
+            <thead><tr><th data-i18n="col_title">Название</th><th data-i18n="col_tid_only">Код игры</th><th data-i18n="col_fw">ПО</th><th data-i18n="col_lang">Языки</th><th data-i18n="col_actions">Действия</th></tr></thead>
             <tbody id="rtTbody"></tbody>
           </table>
         </div>
@@ -149,15 +151,12 @@
           <button class="portal-tab" data-site="pshome">pshome.org</button>
         </div>
         <div class="toolbar-card">
-          <input class="input grow" id="portalSearchInput" data-i18n-ph="portal_search_ph" placeholder="Поиск игр PS4 на выбранном сайте..."/>
+          <input class="input grow" id="portalSearchInput" data-i18n-ph="portal_search_ph"/>
           <button class="btn primary" id="btnPortalSearch" data-i18n="search">Поиск</button>
           <button class="btn sm" id="btnPortalPrev">◀</button>
           <span class="badge" id="portalPageLbl">1</span>
           <button class="btn sm" id="btnPortalNext">▶</button>
-          <label class="chk-pill">
-            <input type="checkbox" id="chkPortalDeleteAfter"/>
-            <span data-i18n="delete_after">Удалять после установки</span>
-          </label>
+          <label class="chk-pill"><input type="checkbox" id="chkPortalDeleteAfter"/><span data-i18n="delete_after">Удалять после</span></label>
           <button class="btn hidden" id="btnPshomeLogout" data-i18n="btn_pshome_logout">Выйти (pshome)</button>
         </div>
         <div class="games-grid" id="portalGrid"></div>
@@ -166,7 +165,7 @@
       <!-- 4. DOWNLOADS & ARCHIVER & TORRENTS -->
       <section class="page" id="page-downloads">
         <div class="toolbar-card">
-          <input class="input grow" id="dlDirectUrl" data-i18n-ph="dl_url_ph" placeholder="Magnet / .torrent URL / прямая ссылка..."/>
+          <input class="input grow" id="dlDirectUrl" data-i18n-ph="dl_url_ph"/>
           <button class="btn primary" id="btnStartDirect" data-i18n="btn_start">Запустить</button>
           <button class="btn" id="btnFastExtract" data-i18n="btn_extract">Распаковать архив</button>
           <button class="btn" id="btnRefreshQbit">qBittorrent</button>
@@ -188,17 +187,21 @@
           <button class="btn" id="btnBackupSelSaves" data-i18n="backup_selected">Бэкап выбранных</button>
           <button class="btn" id="btnBackupAllSaves" data-i18n="backup_all">Бэкап всех</button>
           <button class="btn" id="btnRestoreSave" data-i18n="restore">Восстановить</button>
+          <div class="tb-div"></div>
+          <label class="chk-pill"><input type="checkbox" id="chkAutoBackup"/><span data-i18n="auto_bkp_lbl">Автобэкап</span></label>
+          <input class="input port-input" type="number" min="5" max="1440" id="autoBackupInterval" value="60" style="width:62px"/>
+          <span class="muted" style="font-size:11px" data-i18n="unit_min">мин</span>
           <div class="grow"></div>
-          <button class="btn primary" id="btnTransferSaves" data-i18n="transfer_ps4">Перенести на другую PS4</button>
+          <button class="btn primary" id="btnTransferSaves" data-i18n="transfer_ps4">Перенести на PS4</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th style="width:36px"><input type="checkbox" id="chkSavesAll"/></th>
-                <th style="width:62px" data-i18n="col_cover">Обложка</th>
+                <th style="width:34px"><input type="checkbox" id="chkSavesAll"/></th>
+                <th style="width:60px" data-i18n="col_cover">Обложка</th>
                 <th data-i18n="col_game">Игра</th>
-                <th data-i18n="col_tid">Код игры</th>
+                <th data-i18n="col_tid_only">Код игры</th>
                 <th data-i18n="col_user">Пользователь и Account ID</th>
                 <th data-i18n="col_files">Файлов</th>
                 <th data-i18n="col_size">Размер</th>
@@ -210,144 +213,290 @@
         </div>
       </section>
 
-      <!-- 6. CONSOLE & GAMES -->
+      <!-- 6. CONSOLE & GOLDHEN -->
       <section class="page" id="page-console">
-        <div class="toolbar-card">
-          <button class="btn primary" id="btnDiscoverPs4" data-i18n="discover_ps4">Найти PS4</button>
-          <input class="input" id="manualIpInput" data-i18n-ph="ip_ph" placeholder="IP консоли..." style="width:220px"/>
-          <button class="btn" id="btnAddConsole" data-i18n="btn_add">Добавить</button>
-          <div class="tb-div"></div>
-          <button class="btn" id="btnDiagnostics" data-i18n="diag_btn">Диагностика и скорость</button>
-          <button class="btn" id="btnSendPayload" data-i18n="send_payload">Отправить payload</button>
-          <button class="btn" id="btnRefreshApps" data-i18n="refresh">Обновить</button>
+        <div class="sub-tabs" id="consoleSubTabs">
+          <button class="sub-tab active" data-ctab="apps" data-i18n="ctab_apps">Консоль и игры</button>
+          <button class="sub-tab" data-ctab="goldhen" data-i18n="ctab_goldhen">Загрузчик GoldHEN</button>
         </div>
-        <div class="card" id="consoleInfoCard"><span class="muted" data-i18n="console_hint">Нажмите «Найти PS4» или добавьте консоль вручную.</span></div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th data-i18n="col_game">Игра</th><th data-i18n="col_tid">Код игры</th><th data-i18n="col_ver">Версия</th><th data-i18n="col_storage">Хранилище</th><th data-i18n="col_size">Размер</th><th data-i18n="col_actions">Действия</th></tr></thead>
-            <tbody id="appsTbody"></tbody>
-          </table>
+
+        <div id="ctab-apps" style="display:flex;flex-direction:column;gap:7px;flex:1;min-height:0">
+          <div class="toolbar-card">
+            <button class="btn primary" id="btnDiscoverPs4" data-i18n="discover_ps4">Найти PS4</button>
+            <input class="input" id="manualIpInput" data-i18n-ph="ip_ph" style="width:170px"/>
+            <input class="input port-input" type="number" min="1" max="65535" id="consolePortInput" data-i18n-ph="port_ph"/>
+            <button class="btn" id="btnAddConsole" data-i18n="btn_add">Добавить</button>
+            <div class="tb-div"></div>
+            <button class="btn" id="btnDiagnostics" data-i18n="diag_btn">Диагностика</button>
+            <button class="btn" id="btnSendPayload" data-i18n="send_payload">Отправить payload</button>
+            <button class="btn ok" id="btnRefreshApps" data-i18n="refresh">Обновить</button>
+          </div>
+          <div class="card" id="consoleInfoCard"><span class="muted" data-i18n="console_hint"></span></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th data-i18n="col_game">Игра</th><th data-i18n="col_tid_only">Код игры</th><th data-i18n="col_ver">Версия</th><th data-i18n="col_storage">Хранилище</th><th data-i18n="col_size">Размер</th><th data-i18n="col_actions">Действия</th></tr></thead>
+              <tbody id="appsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="ctab-goldhen" class="hidden" style="display:flex;flex-direction:column;gap:7px;flex:1;min-height:0">
+          <div class="gh-banner">
+            <div>
+              <b data-i18n="gh_official_title"></b>
+              <div class="muted" style="font-size:11px;margin-top:2px" data-i18n="gh_official_hint"></div>
+            </div>
+            <div class="tb-group">
+              <button class="btn sm primary" id="btnGhRefresh" data-i18n="refresh">Обновить</button>
+              <button class="btn sm warn" id="btnGhKofi" data-i18n="gh_open_kofi"></button>
+              <button class="btn sm" id="btnGhRepo" data-i18n="gh_open_github"></button>
+            </div>
+          </div>
+          <div class="toolbar-card">
+            <button class="btn sm active-toggle" id="btnGhFilterAll" data-i18n="gh_filter_all"></button>
+            <button class="btn sm" id="btnGhFilterMyFw" data-i18n="gh_filter_myfw"></button>
+            <div class="tb-div"></div>
+            <span class="muted" style="font-size:11.3px" data-i18n="gh_bin_port_lbl"></span>
+            <input class="input port-input" type="number" min="1" max="65535" id="ghBinPortInput" value="9090"/>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:94px" data-i18n="col_ver">Версия</th>
+                  <th style="width:90px" data-i18n="col_date">Дата</th>
+                  <th style="width:82px" data-i18n="col_cat">Тип</th>
+                  <th data-i18n="gh_col_fws">Поддержка ПО</th>
+                  <th style="width:84px" data-i18n="col_size">Размер</th>
+                  <th data-i18n="gh_col_payloads">Файлы payload</th>
+                  <th style="width:170px" data-i18n="col_actions">Действия</th>
+                </tr>
+              </thead>
+              <tbody id="ghTbody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      <!-- 7. FTP EXPLORER -->
+      <!-- 7. DUAL-PANEL FTP EXPLORER -->
       <section class="page" id="page-ftp">
-        <div class="toolbar-card">
-          <button class="btn sm" data-ftp="/user/app/">/user/app</button>
-          <button class="btn sm" data-ftp="/user/patch/">/user/patch</button>
-          <button class="btn sm" data-ftp="/user/addcont/">/user/addcont</button>
-          <button class="btn sm" data-ftp="/user/home/">/user/home</button>
-          <button class="btn sm" data-ftp="/data/">/data</button>
-          <button class="btn sm" data-ftp="/mnt/usb0/">/mnt/usb0</button>
-          <button class="btn sm" data-ftp="/mnt/ext0/">/mnt/ext0</button>
-          <input class="input grow" id="ftpPathInput" value="/user/home/"/>
-          <button class="btn primary sm" id="btnFtpGo" data-i18n="btn_open">Открыть</button>
-          <button class="btn sm" id="btnFtpMkdir" data-i18n="btn_mkdir">Создать папку</button>
-        </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead><tr><th data-i18n="col_name">Имя</th><th data-i18n="col_cat">Тип</th><th data-i18n="col_size">Размер</th><th data-i18n="col_date">Дата</th><th data-i18n="col_actions">Действия</th></tr></thead>
-            <tbody id="ftpTbody"></tbody>
-          </table>
+        <div class="dual-ftp-grid">
+          <div class="ftp-panel card">
+            <div class="ftp-head">
+              <span data-i18n="ftp_local_title">Локальный ПК</span>
+              <div class="tb-group">
+                <div id="ddLocalDriveWrap" style="min-width:80px"></div>
+                <button class="btn xs" id="btnLocalUp">⬆</button>
+                <button class="btn xs ok" id="btnLocalToQueue" data-i18n="ftp_to_queue"></button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <input class="input grow" id="localPathInput" style="height:27px"/>
+              <button class="btn sm primary" id="btnLocalGo" data-i18n="btn_open">Открыть</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th data-i18n="col_name">Имя</th><th style="width:76px" data-i18n="col_size">Размер</th><th style="width:96px" data-i18n="col_actions">Действия</th></tr></thead>
+                <tbody id="localFtpTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="ftp-panel card">
+            <div class="ftp-head">
+              <span data-i18n="ftp_remote_title">PlayStation 4 (FTP)</span>
+              <div class="tb-group">
+                <button class="btn xs" id="btnFtpUp">⬆</button>
+                <button class="btn xs" id="btnFtpMkdir" data-i18n="btn_mkdir"></button>
+              </div>
+            </div>
+            <div class="toolbar">
+              <button class="btn xs" data-ftp="/user/app/">/app</button>
+              <button class="btn xs" data-ftp="/user/patch/">/patch</button>
+              <button class="btn xs" data-ftp="/user/addcont/">/dlc</button>
+              <button class="btn xs" data-ftp="/user/home/">/home</button>
+              <button class="btn xs" data-ftp="/data/">/data</button>
+              <button class="btn xs" data-ftp="/mnt/usb0/">/usb0</button>
+              <button class="btn xs" data-ftp="/mnt/ext0/">/ext0</button>
+            </div>
+            <div class="toolbar">
+              <input class="input grow" id="ftpPathInput" value="/user/home/" style="height:27px"/>
+              <button class="btn sm primary" id="btnFtpGo" data-i18n="btn_open">Открыть</button>
+              <input class="input" id="ftpSearchInput" data-i18n-ph="search" style="width:110px;height:27px"/>
+              <button class="btn sm" id="btnFtpSearch" data-i18n="search">Поиск</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th data-i18n="col_name">Имя</th><th style="width:76px" data-i18n="col_size">Размер</th><th style="width:104px" data-i18n="col_actions">Действия</th></tr></thead>
+                <tbody id="ftpTbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </section>
 
       <!-- 8. BACKPORT & SFO -->
       <section class="page" id="page-backport">
-        <div class="card" style="display:flex;flex-direction:column;gap:10px">
+        <div class="card" style="display:flex;flex-direction:column;gap:9px">
           <div class="toolbar">
-            <input class="input grow" id="bpPkgPath" data-i18n-ph="bp_pkg_ph" placeholder="Путь к файлу .pkg..."/>
+            <input class="input grow" id="bpPkgPath" data-i18n-ph="bp_pkg_ph"/>
             <button class="btn" id="btnBpPickPkg" data-i18n="browse">Обзор</button>
+            <button class="btn" id="btnBpExtractPass" data-i18n="bp_extract_pass"></button>
           </div>
           <div class="toolbar">
-            <span class="muted" data-i18n="target_fw_lbl">Целевая прошивка (3.55 - 14.05):</span>
+            <span class="muted" data-i18n="target_fw_lbl"></span>
             <div id="ddBpFwWrap"></div>
-            <input class="input grow" id="bpNewTitle" data-i18n-ph="bp_title_ph" placeholder="Новое внутреннее имя игры"/>
+            <input class="input grow" id="bpNewTitle" data-i18n-ph="bp_title_ph"/>
           </div>
           <div class="toolbar">
-            <input class="input grow" id="bpPasscode" data-i18n-ph="bp_pass_ph" placeholder="Passcode (32 символа)"/>
-            <button class="btn primary" id="btnRunBackport" data-i18n="run_backport">Собрать бэкпорт</button>
+            <input class="input grow" id="bpPasscode" data-i18n-ph="bp_pass_ph"/>
+            <button class="btn primary" id="btnRunBackport" data-i18n="run_backport"></button>
+            <button class="btn ok" id="btnRunBackportMulti" data-i18n="bp_run_multi"></button>
           </div>
+          <div class="set-label" data-i18n="bp_my_list_lbl"></div>
+          <div class="fw-chips" id="bpMyListChips"></div>
           <div id="bpStatus" class="muted"></div>
         </div>
         <div class="card scroll-area" id="sfoInspectCard">
-          <b data-i18n="sfo_title">Инспектор param.sfo и проверка целостности PKG</b>
-          <div id="sfoOut" class="mono muted" style="font-size:11.5px;white-space:pre-wrap"></div>
+          <b data-i18n="sfo_title"></b>
+          <div id="sfoOut" class="mono muted" style="font-size:11.4px;white-space:pre-wrap"></div>
         </div>
       </section>
 
-      <!-- 9. SETTINGS -->
+      <!-- 9. CANONICAL SETTINGS (Law 57) -->
       <section class="page" id="page-settings">
+        <div class="sub-tabs" id="settingsSubTabs">
+          <button class="sub-tab active" data-stab="appearance" data-i18n="stab_appearance"></button>
+          <button class="sub-tab" data-stab="network" data-i18n="stab_network"></button>
+          <button class="sub-tab" data-stab="downloads" data-i18n="stab_downloads"></button>
+          <button class="sub-tab" data-stab="logs" data-i18n="logs_title"></button>
+          <button class="sub-tab" data-stab="about" data-i18n="stab_about"></button>
+        </div>
+
         <div class="settings-scroll">
-          <div class="card">
-            <div class="set-row"><span data-i18n="lang_lbl">Язык интерфейса</span><div id="ddLangWrap"></div></div>
-            <div class="set-row"><span data-i18n="theme_lbl">Тема оформления</span><div id="ddThemeWrap"></div></div>
-            <div class="set-row"><span data-i18n="font_lbl">Шрифт интерфейса</span><div id="ddFontWrap"></div></div>
-            <div class="set-row"><span data-i18n="accent_lbl">Цвет акцента</span><div class="swatches" id="accentSwatches"></div></div>
-            <div class="set-row">
-              <span data-i18n="scale_lbl">Масштаб интерфейса</span>
-              <div style="display:flex;align-items:center;gap:10px;width:240px">
-                <input type="range" id="rngScale" min="75" max="150" step="5" value="100" style="flex:1"/>
-                <span id="lblScaleVal" class="mono">100%</span>
+          <!-- Appearance (Law 57 identical structure) -->
+          <div class="card stab-pane" id="stab-appearance" style="display:flex;flex-direction:column;gap:14px">
+            <div class="settings-grid">
+              <div class="set-field">
+                <span class="set-label" data-i18n="lang_lbl"></span>
+                <div id="setLang"></div>
+              </div>
+              <div class="set-field">
+                <span class="set-label"><span data-i18n="scale_lbl"></span>: <b id="lblScaleVal" class="mono">100%</b></span>
+                <input type="range" id="rngScale" min="75" max="150" step="5" value="100"/>
               </div>
             </div>
+            <div class="set-field">
+              <span class="set-label" data-i18n="theme_lbl"></span>
+              <div class="theme-chips" id="themeChips"></div>
+            </div>
+            <div class="set-field">
+              <span class="set-label" data-i18n="accent_lbl"></span>
+              <div class="accent-dots" id="accentDots"></div>
+            </div>
+            <div class="set-field">
+              <span class="set-label" data-i18n="font_lbl"></span>
+              <div class="font-pills" id="fontPills"></div>
+            </div>
             <div class="set-row">
-              <label class="chk-pill">
-                <input type="checkbox" id="chkCloseToTray"/>
-                <span data-i18n="tray_lbl">Сворачивать в трей при закрытии</span>
-              </label>
-              <div style="display:flex;gap:8px">
-                <button class="btn" id="btnStartTour" data-i18n="start_tour">Запустить интерактивное обучение</button>
-                <button class="btn" id="btnOpenRefGuide" data-i18n="btn_guide_ref">Справочник</button>
-                <button class="btn" id="btnCheckUpdates" data-i18n="check_updates">Проверить обновления</button>
+              <label class="chk-pill"><input type="checkbox" id="chkCloseToTray"/><span data-i18n="tray_lbl"></span></label>
+              <div class="tb-group">
+                <button class="btn sm" id="btnStartTour" data-i18n="start_tour"></button>
+                <button class="btn sm" id="btnOpenRefGuide" data-i18n="btn_guide_ref"></button>
               </div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="set-row"><span data-i18n="fw_lbl">Прошивка моей PS4</span><div id="ddMyFwWrap"></div></div>
+          <!-- PS4 & Network -->
+          <div class="card stab-pane hidden" id="stab-network" style="display:flex;flex-direction:column;gap:11px">
+            <div class="settings-grid">
+              <div class="set-field"><span class="set-label" data-i18n="fw_lbl"></span><div id="ddMyFwWrap"></div></div>
+              <div class="set-field"><span class="set-label" data-i18n="manual_port_lbl"></span><input class="input" type="number" min="0" max="65535" id="setManualPort" data-i18n-ph="manual_port_ph"/></div>
+              <div class="set-field"><span class="set-label" data-i18n="ftp_port_lbl"></span><input class="input" type="number" min="1" max="65535" id="setFtpPort" value="2121"/></div>
+              <div class="set-field"><span class="set-label" data-i18n="payload_port_lbl"></span><input class="input" type="number" min="1" max="65535" id="setPayloadPort" value="9090"/></div>
+              <div class="set-field"><span class="set-label"><span data-i18n="concurrent_lbl"></span>: <b id="lblConcurrentVal" class="mono">1</b></span><input type="range" id="rngConcurrent" min="1" max="4" value="1"/></div>
+              <div class="set-field"><span class="set-label" data-i18n="upd_mirror_lbl"></span><div id="ddUpdMirrorWrap"></div></div>
+            </div>
             <div class="set-row">
-              <label class="chk-pill">
-                <input type="checkbox" id="chkSetAutoBp"/>
-                <span data-i18n="auto_bp_settings_lbl">Автоматический бэкпорт маленьких файлов</span>
-              </label>
+              <label class="chk-pill"><input type="checkbox" id="chkSetOverwrite"/><span data-i18n="overwrite_lbl"></span></label>
+              <button class="btn primary sm" id="btnSaveNetSettings" data-i18n="save"></button>
+            </div>
+          </div>
+
+          <!-- Downloads & Backport -->
+          <div class="card stab-pane hidden" id="stab-downloads" style="display:flex;flex-direction:column;gap:10px">
+            <div class="set-row">
+              <label class="chk-pill"><input type="checkbox" id="chkSetAutoBp"/><span data-i18n="auto_bp_settings_lbl"></span></label>
               <div style="display:flex;align-items:center;gap:10px;width:280px">
-                <span class="muted" style="font-size:11.5px" data-i18n="auto_bp_max_lbl">Порог (МБ)</span>
+                <span class="muted" style="font-size:11.3px" data-i18n="auto_bp_max_lbl"></span>
                 <input type="range" id="rngBpMaxMb" min="1" max="500" step="1" value="25" style="flex:1"/>
-                <span id="lblBpMaxMbVal" class="mono">25</span>
+                <b id="lblBpMaxMbVal" class="mono">25</b>
               </div>
             </div>
-            <div class="set-row"><span data-i18n="dl_dir_lbl">Папка загрузок</span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setDlDir"/><button class="btn" id="btnPickDlDir" data-i18n="browse">Обзор</button></div></div>
-            <div class="set-row"><span data-i18n="ex_dir_lbl">Папка распаковки</span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setExDir"/><button class="btn" id="btnPickExDir" data-i18n="browse">Обзор</button></div></div>
-            <div class="set-row"><span data-i18n="saves_dir_lbl">Папка бэкапов сохранений</span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setSavesDir"/><button class="btn" id="btnPickSavesDir" data-i18n="browse">Обзор</button></div></div>
+            <div class="set-row"><span data-i18n="dl_dir_lbl"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setDlDir"/><button class="btn sm" id="btnPickDlDir" data-i18n="browse"></button></div></div>
+            <div class="set-row"><span data-i18n="ex_dir_lbl"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setExDir"/><button class="btn sm" id="btnPickExDir" data-i18n="browse"></button></div></div>
+            <div class="set-row"><span data-i18n="saves_dir_lbl"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setSavesDir"/><button class="btn sm" id="btnPickSavesDir" data-i18n="browse"></button></div></div>
             <div class="set-row">
-              <span data-i18n="conns_lbl">Потоки HTTP-загрузки</span>
+              <span data-i18n="conns_lbl"></span>
               <div style="display:flex;align-items:center;gap:10px;width:240px">
                 <input type="range" id="rngConns" min="1" max="16" value="16" style="flex:1"/>
-                <span id="lblConnsVal" class="mono">16</span>
+                <b id="lblConnsVal" class="mono">16</b>
               </div>
             </div>
-            <div class="set-row"><span data-i18n="profile_lbl">Профиль распаковки</span><div id="ddProfileWrap"></div></div>
-            <div class="set-row"><span data-i18n="lbl_rt_mirror">Зеркало RuTracker</span><input class="input" id="setRtMirror" style="width:280px"/></div>
+            <div class="set-row"><span data-i18n="profile_lbl"></span><div id="ddProfileWrap"></div></div>
+            <div class="set-row"><span data-i18n="lbl_rt_mirror"></span><input class="input" id="setRtMirror" style="width:280px"/></div>
+            <div class="set-row"><span data-i18n="lbl_qbit_url"></span><input class="input" id="setQbitUrl" style="width:260px"/></div>
+            <div class="set-row"><span data-i18n="lbl_qbit_auth"></span><div style="display:flex;gap:8px"><input class="input" id="setQbitUser" data-i18n-ph="lbl_qbit_user_ph"/><input class="input" id="setQbitPass" type="password" data-i18n-ph="lbl_qbit_pass_ph"/></div></div>
+            <div class="set-row"><span data-i18n="lbl_torznab"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setTorznabUrl"/><input class="input" id="setTorznabKey" style="width:160px"/></div></div>
+            <div class="set-row"><div class="grow"></div><button class="btn primary sm" id="btnSaveSettings" data-i18n="save"></button></div>
           </div>
 
-          <div class="card">
-            <div class="set-row"><span data-i18n="lbl_qbit_url">qBittorrent Web UI</span><input class="input" id="setQbitUrl" style="width:260px" placeholder="http://127.0.0.1:8080"/></div>
-            <div class="set-row"><span data-i18n="lbl_qbit_auth">qBittorrent логин и пароль</span><div style="display:flex;gap:8px"><input class="input" id="setQbitUser" data-i18n-ph="lbl_qbit_user_ph" placeholder="Логин"/><input class="input" id="setQbitPass" type="password" data-i18n-ph="lbl_qbit_pass_ph" placeholder="Пароль"/></div></div>
-            <div class="set-row"><span data-i18n="lbl_torznab">Torznab URL и API ключ</span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setTorznabUrl"/><input class="input" id="setTorznabKey" style="width:160px"/></div></div>
-            <div class="set-row"><div class="grow"></div><button class="btn primary" id="btnSaveSettings" data-i18n="save">Сохранить</button></div>
+          <!-- Logs -->
+          <div class="card stab-pane hidden" id="stab-logs" style="display:flex;flex-direction:column;gap:8px">
+            <b data-i18n="logs_title"></b>
+            <pre id="logsPre" class="mono muted" style="font-size:11px;max-height:420px;overflow:auto"></pre>
           </div>
 
-          <div class="card">
-            <b data-i18n="logs_title">Журнал событий</b>
-            <pre id="logsPre" class="mono muted" style="font-size:11px;max-height:180px;overflow:auto;margin-top:8px"></pre>
+          <!-- About (Law 57 exact structure) -->
+          <div class="card stab-pane hidden" id="stab-about" style="display:flex;flex-direction:column;gap:14px">
+            <div class="about-hero">
+              <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER"/>
+              <div>
+                <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
+                <div class="muted mono" id="aboutVer"></div>
+                <div class="muted" style="margin-top:4px;font-size:12px" data-i18n="about_desc"></div>
+              </div>
+              <div class="grow"></div>
+              <button class="btn primary" id="btnCheckUpdates" data-i18n="check_updates"></button>
+            </div>
+            <div class="about-grid" id="aboutSysGrid"></div>
+            <div class="card" style="background:var(--bg-2)">
+              <b data-i18n="about_credits_title"></b>
+              <div class="muted" style="font-size:11.6px;margin-top:5px" data-i18n="about_credits_body"></div>
+            </div>
+            <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+              <button class="btn" id="btnOpenSgw">STORM GAMES WORLD</button>
+              <button class="btn" id="btnOpenGithub">GitHub</button>
+            </div>
           </div>
         </div>
       </section>
     </main>
   </div>
 
-  <!-- Centered Modal (NO X in header, click-outside & Escape close) -->
+  <!-- Unified 3-Zone Footer Statusbar (Law 58) -->
+  <footer class="statusbar" id="statusBar">
+    <div class="sb-left">
+      <span class="dot" id="sbDot"></span>
+      <span class="sb-brand" id="sbBrand">STORM PS4 PKG SENDER</span>
+      <span class="sb-sep">|</span>
+      <span id="sbEngine">HTTP</span>
+    </div>
+    <div class="sb-center" id="sbCenter"></div>
+    <div class="sb-right" id="sbRight"></div>
+  </footer>
+
+  <!-- Centered Modal (NO X in header, click-outside & Escape close, Law 51/55) -->
   <div class="modal-backdrop hidden" id="modalBackdrop">
     <div class="modal-card" id="modalCard">
       <div class="modal-head" id="modalTitle"></div>

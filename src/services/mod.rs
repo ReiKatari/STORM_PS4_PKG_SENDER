@@ -1,6 +1,8 @@
 pub mod backport;
 pub mod ftp_client;
+pub mod goldhen;
 pub mod http_pkg_server;
+pub mod patches;
 pub mod pipeline;
 pub mod pkg;
 pub mod portals;

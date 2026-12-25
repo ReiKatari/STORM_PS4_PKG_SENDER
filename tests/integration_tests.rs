@@ -149,10 +149,21 @@ fn test_real_installer_pkg_metadata() {
 
 #[test]
 fn test_backport_fw_and_elf_patcher() {
+    use std::cmp::Ordering;
+    use storm_ps4_sender_core::services::backport::{compare_app_ver, compare_fw};
+
+    // Genuine Sony Orbis BCD encoding
     assert_eq!(fw_version_to_u32("5.05"), 0x0505_0000);
     assert_eq!(fw_version_to_u32("9.00"), 0x0900_0000);
-    assert_eq!(fw_version_to_u32("11.00"), 0x0B00_0000);
-    assert_eq!(fw_version_to_u32("14.05"), 0x0E05_0000);
+    assert_eq!(fw_version_to_u32("11.00"), 0x1100_0000);
+    assert_eq!(fw_version_to_u32("12.50"), 0x1250_0000);
+    assert_eq!(fw_version_to_u32("14.05"), 0x1405_0000);
+
+    assert_eq!(compare_fw("11.00", "9.00"), Ordering::Greater);
+    assert_eq!(compare_fw("9.00", "11.00"), Ordering::Less);
+    assert_eq!(compare_fw("9.0", "9.00"), Ordering::Equal);
+    assert_eq!(compare_app_ver("01.26", "01.9"), Ordering::Greater);
+    assert_eq!(compare_app_ver("6.05", "6.05"), Ordering::Equal);
 
     let dir = std::env::temp_dir().join(format!("storm_elf_test_{}", rand::random::<u32>()));
     fs::create_dir_all(&dir).unwrap();
@@ -170,8 +181,8 @@ fn test_backport_fw_and_elf_patcher() {
     elf[72..80].copy_from_slice(&0x100u64.to_le_bytes());       // p_offset
     elf[96..104].copy_from_slice(&0x20u64.to_le_bytes());       // p_filesz
 
-    // SDK version at p_offset + 0x10 = 14.05
-    elf[0x110..0x114].copy_from_slice(&0x0E05_0000u32.to_le_bytes());
+    // SDK version at p_offset + 0x10 = 14.05 (BCD)
+    elf[0x110..0x114].copy_from_slice(&0x1405_0000u32.to_le_bytes());
     fs::write(&elf_path, &elf).unwrap();
 
     let patched = patch_elf_firmware(&elf_path, "9.00").unwrap();
@@ -186,6 +197,135 @@ fn test_backport_fw_and_elf_patcher() {
     assert_eq!(u32::from_le_bytes(after2[0x110..0x114].try_into().unwrap()), 0x0505_0000);
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_pkg_languages_pubtool_and_advisories_and_goldhen_allowlist() {
+    use std::collections::{HashMap, HashSet};
+    use storm_ps4_sender_core::models::{InstalledAppInfo, PkgItem};
+    use storm_ps4_sender_core::services::goldhen::is_official_goldhen_url;
+    use storm_ps4_sender_core::services::patches::{compute_item_advisories, OfficialPatchInfo};
+
+    // 1. Official GoldHEN URL allowlist MUST block unofficial hosts
+    assert!(is_official_goldhen_url("https://github.com/GoldHEN/GoldHEN/releases/download/2.4b18/GoldHEN_v2.4b18.7z"));
+    assert!(is_official_goldhen_url("https://objects.githubusercontent.com/some/file.7z"));
+    assert!(is_official_goldhen_url("https://release-assets.githubusercontent.com/some/file.7z"));
+    assert!(!is_official_goldhen_url("https://evil.example.com/GoldHEN_v2.4b18.7z"));
+    assert!(!is_official_goldhen_url("https://github.com/FakeUser/GoldHEN/releases/download/2.4/gh.7z"));
+
+    // 2. SFO languages (TITLE_00=JA, TITLE_01=EN, TITLE_08=RU) + PUBTOOLINFO c_date/sdk_ver
+    let mut keys = Vec::new();
+    let mut data = Vec::new();
+    let mut entries = Vec::new();
+    let items: Vec<(&str, u16, Vec<u8>, usize)> = vec![
+        ("APP_VER", 0x0204, b"05.05".to_vec(), 8),
+        ("CATEGORY", 0x0204, b"gp".to_vec(), 4),
+        ("PUBTOOLINFO", 0x0204, b"c_date=20241120,sdk_ver=1100,img_type=0".to_vec(), 64),
+        ("SYSTEM_VER", 0x0404, 0x0900_0000u32.to_le_bytes().to_vec(), 4),
+        ("TITLE", 0x0204, b"Test Game".to_vec(), 64),
+        ("TITLE_00", 0x0204, b"Test JP".to_vec(), 64),
+        ("TITLE_01", 0x0204, b"Test EN".to_vec(), 64),
+        ("TITLE_08", 0x0204, b"Test RU".to_vec(), 64),
+        ("TITLE_ID", 0x0204, b"CUSA34384".to_vec(), 12),
+    ];
+    for (k, fmt, val, max_len) in &items {
+        let key_off = keys.len() as u16;
+        keys.extend_from_slice(k.as_bytes());
+        keys.push(0);
+        let data_off = data.len() as u32;
+        let mut slot = vec![0u8; *max_len];
+        let copy_len = val.len().min(*max_len - (*fmt == 0x0204) as usize);
+        slot[..copy_len].copy_from_slice(&val[..copy_len]);
+        data.extend_from_slice(&slot);
+        let dlen = if *fmt == 0x0404 { 4 } else { (copy_len + 1) as u32 };
+        entries.push((key_off, *fmt, dlen, *max_len as u32, data_off));
+    }
+    while keys.len() % 4 != 0 { keys.push(0); }
+    let key_off_base = 20u32 + (entries.len() as u32) * 16;
+    let data_off_base = key_off_base + keys.len() as u32;
+    let mut sfo = Vec::new();
+    sfo.extend_from_slice(b"\x00PSF");
+    sfo.extend_from_slice(&0x0000_0101u32.to_le_bytes());
+    sfo.extend_from_slice(&key_off_base.to_le_bytes());
+    sfo.extend_from_slice(&data_off_base.to_le_bytes());
+    sfo.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (k, f, l, m, d) in entries {
+        sfo.extend_from_slice(&k.to_le_bytes());
+        sfo.extend_from_slice(&f.to_le_bytes());
+        sfo.extend_from_slice(&l.to_le_bytes());
+        sfo.extend_from_slice(&m.to_le_bytes());
+        sfo.extend_from_slice(&d.to_le_bytes());
+    }
+    sfo.extend_from_slice(&keys);
+    sfo.extend_from_slice(&data);
+
+    let dir = std::env::temp_dir().join(format!("storm_lang_test_{}", rand::random::<u32>()));
+    fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("game_patch.pkg");
+    build_synthetic_pkg(&p, &sfo);
+    let meta = parse_pkg_metadata(&p).unwrap();
+    assert!(meta.has_rus);
+    assert_eq!(meta.languages.first().map(|s| s.as_str()), Some("RU"));
+    assert!(meta.languages.contains(&"JA".to_string()));
+    assert!(meta.languages.contains(&"EN".to_string()));
+    assert_eq!(meta.creation_date, "20.11.2024");
+    assert_eq!(meta.sdk_ver, "11.00");
+    assert_eq!(meta.min_fw, "9.00");
+    assert!(meta.is_fpkg);
+    let _ = fs::remove_dir_all(&dir);
+
+    // 3. Advisories computation
+    let mut item = PkgItem {
+        id: "1".into(), path: String::new(), file_name: "patch.pkg".into(), title: "GOW".into(),
+        title_id: "CUSA34384".into(), content_id: String::new(), version: "05.05".into(),
+        app_ver: "05.05".into(), pkg_ver: "01.00".into(), sdk_ver: "11.00".into(),
+        creation_date: "20.11.2024".into(), region: "US".into(), category: "UPDATE".into(),
+        sfo_category: "gp".into(), min_fw: "9.00".into(), languages: vec!["RU".into()],
+        has_rus: true, is_fpkg: true, parental_level: 0, vr_support: false,
+        installed_status: String::new(), installed_ver: String::new(),
+        latest_patch_ver: String::new(), latest_patch_fw: String::new(), latest_patch_size: 0,
+        backport_hint: String::new(), size_bytes: 500 * 1024 * 1024, has_icon: false,
+        pinned: false, alias: String::new(), status: "IDLE".into(), progress: 0.0,
+        speed_mbps: 0.0, eta_sec: 0, task_id: None, message: String::new(), valid: true,
+    };
+    let mut installed = HashMap::new();
+    installed.insert("CUSA34384".into(), InstalledAppInfo {
+        title_id: "CUSA34384".into(), title: "GOW".into(), version: "05.00".into(),
+        size_bytes: 1, storage: "internal".into(), has_patch: true, dlc_ids: vec![],
+    });
+    let patch = OfficialPatchInfo {
+        title_id: "CUSA34384".into(), official_title: "GOW".into(), latest_version: "06.05".into(),
+        latest_fw: "12.50".into(), latest_size_bytes: 24_000_000_000, fetched_at: 0,
+    };
+    compute_item_advisories(&mut item, &HashSet::new(), &installed, Some(&patch), "6.72", true, 25 * 1024 * 1024);
+    assert_eq!(item.installed_status, "newer_patch");
+    assert_eq!(item.backport_hint, "needs_backport");
+    assert_eq!(item.latest_patch_ver, "06.05");
+
+    compute_item_advisories(&mut item, &HashSet::new(), &installed, Some(&patch), "9.00", true, 25 * 1024 * 1024);
+    assert_eq!(item.backport_hint, "backported"); // sdk_ver 11.00 > min_fw 9.00
+}
+
+#[tokio::test]
+async fn test_live_goldhen_and_sony_patch_xml() {
+    use storm_ps4_sender_core::services::goldhen::list_official_releases;
+    use storm_ps4_sender_core::services::patches::fetch_official_patch;
+
+    let tmp = std::env::temp_dir().join(format!("storm_live_test_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp).unwrap();
+
+    let gh = list_official_releases(&tmp).await.unwrap();
+    println!("GoldHEN official releases: {} (latest={})", gh.len(), gh.first().map(|r| &r.version).unwrap_or(&String::new()));
+    assert!(gh.len() >= 15, "Expected >= 15 official GoldHEN releases");
+
+    let patch = fetch_official_patch("CUSA34384", &tmp.join("patches.json")).await.unwrap();
+    println!("Sony patch CUSA34384: {:?}", patch);
+    assert!(patch.is_some());
+    let p = patch.unwrap();
+    assert!(!p.latest_version.is_empty());
+    assert!(p.latest_size_bytes > 0);
+
+    let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]
@@ -328,7 +468,10 @@ async fn test_mock_sender_installer_range_and_udp_and_split_post() {
             if let Some(pos) = text.find("\r\n\r\n") {
                 let body = &text[pos + 4..];
                 if body.contains("\"packages\"") && body.ends_with('}') {
-                    sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}").await.unwrap();
+                    sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}").await.unwrap();
+                    sock.flush().await.unwrap();
+                    let _ = sock.shutdown().await;
+                    let _ = sock.read(&mut tmp).await;
                     break;
                 }
             }
@@ -341,9 +484,10 @@ async fn test_mock_sender_installer_range_and_udp_and_split_post() {
     cli.flush().await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     cli.write_all(payload.as_bytes()).await.unwrap();
-    let mut resp_buf = [0u8; 256];
-    let n = cli.read(&mut resp_buf).await.unwrap();
-    assert!(std::str::from_utf8(&resp_buf[..n]).unwrap().contains("200 OK"));
+    cli.flush().await.unwrap();
+    let mut resp_buf = Vec::new();
+    let _ = cli.read_to_end(&mut resp_buf).await;
+    assert!(String::from_utf8_lossy(&resp_buf).contains("200 OK"));
 
     let _ = fs::remove_dir_all(&dir);
 }

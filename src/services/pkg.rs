@@ -111,7 +111,7 @@ impl SfoDocument {
         false
     }
 
-    /// Rename TITLE and ALL localized TITLE_00..TITLE_29 keys cleanly.
+    /// Rename TITLE and ALL localized TITLE_00..TITLE_30 keys cleanly.
     pub fn rename_all_titles(&mut self, new_title: &str, preserve_max_len: bool) -> usize {
         let mut changed = 0usize;
         for e in &mut self.entries {
@@ -209,15 +209,125 @@ pub struct PkgMetadata {
     pub title_id: String,
     pub content_id: String,
     pub version: String,
+    pub app_ver: String,
+    pub pkg_ver: String,
+    pub sdk_ver: String,
+    pub creation_date: String,
     pub region: String,
     pub category: String,
+    pub sfo_category: String,
     pub min_fw: String,
+    pub languages: Vec<String>,
+    pub has_rus: bool,
+    pub is_fpkg: bool,
+    pub parental_level: u32,
+    pub vr_support: bool,
     pub size_bytes: u64,
     pub pkg_declared_size: u64,
     pub has_icon: bool,
     pub valid: bool,
     pub validation_error: String,
     pub sfo_entries: Vec<SfoEntry>,
+}
+
+const SONY_PS4_LANGS: &[(usize, &str)] = &[
+    (0, "JA"), (1, "EN"), (2, "FR"), (3, "ES"), (4, "DE"), (5, "IT"),
+    (6, "NL"), (7, "PT"), (8, "RU"), (9, "KO"), (10, "ZH-TW"), (11, "ZH-CN"),
+    (12, "FI"), (13, "SV"), (14, "DA"), (15, "NO"), (16, "PL"), (17, "PT-BR"),
+    (18, "EN-GB"), (19, "TR"), (20, "ES-LA"), (21, "AR"), (22, "FR-CA"),
+    (23, "CS"), (24, "HU"), (25, "EL"), (26, "RO"), (27, "TH"), (28, "VI"),
+    (29, "ID"), (30, "UK"),
+];
+
+fn sony_lang_code(idx: usize) -> Option<&'static str> {
+    SONY_PS4_LANGS.iter().find(|(i, _)| *i == idx).map(|(_, c)| *c)
+}
+
+fn push_unique_lang(langs: &mut Vec<String>, code: &str) {
+    if !code.is_empty() && !langs.iter().any(|x| x.eq_ignore_ascii_case(code)) {
+        langs.push(code.to_string());
+    }
+}
+
+fn parse_playgo_lang_mask(buf: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    if buf.len() < 0x38 || &buf[0..4] != b"plgo" {
+        return out;
+    }
+    let mask_a = u64::from_le_bytes(buf[0x28..0x30].try_into().unwrap_or([0; 8]));
+    let mask_b = u64::from_le_bytes(buf[0x30..0x38].try_into().unwrap_or([0; 8]));
+    let mask = if mask_a != 0 && mask_a < (1u64 << 32) { mask_a } else { mask_b };
+    if mask != 0 && mask < (1u64 << 32) {
+        for bit in 0..=30 {
+            if (mask & (1u64 << bit)) != 0 {
+                if let Some(code) = sony_lang_code(bit) {
+                    push_unique_lang(&mut out, code);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn parse_pubtoolinfo(pti: &str) -> (String, String, bool) {
+    let mut sdk_ver = String::new();
+    let mut c_date = String::new();
+    let low = pti.to_ascii_lowercase();
+    let is_fpkg = low.contains("fake") || low.contains("fpkg") || low.contains("img_type=0");
+
+    for part in pti.split(',') {
+        let p = part.trim();
+        if let Some(val) = p.strip_prefix("sdk_ver=") {
+            let clean = val.trim();
+            if clean.len() >= 4 && clean.chars().all(|c| c.is_ascii_hexdigit()) {
+                if let Ok(raw) = u32::from_str_radix(&clean[..clean.len().min(8)], 16) {
+                    sdk_ver = format_fw_u32(if clean.len() <= 4 { raw << 16 } else { raw });
+                }
+            } else if !clean.is_empty() {
+                sdk_ver = clean.to_string();
+            }
+        } else if let Some(val) = p.strip_prefix("c_date=") {
+            let digits: String = val.chars().filter(|c| c.is_ascii_digit()).collect();
+            if digits.len() >= 8 {
+                let y = &digits[0..4];
+                let m = &digits[4..6];
+                let d = &digits[6..8];
+                c_date = format!("{d}.{m}.{y}");
+            }
+        }
+    }
+    (sdk_ver, c_date, is_fpkg)
+}
+
+fn fallback_langs_from_name_and_region(file_name: &str, region: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let up = file_name.to_ascii_uppercase();
+    let tokens: &[(&str, &str)] = &[
+        ("RUS", "RU"), ("_RU_", "RU"), ("[RU]", "RU"), ("(RU)", "RU"), ("-RU-", "RU"),
+        ("ENG", "EN"), ("_EN_", "EN"), ("[EN]", "EN"),
+        ("MULTI", "MULTI"),
+        ("DEU", "DE"), ("GER", "DE"),
+        ("FRA", "FR"), ("FRE", "FR"),
+        ("ESP", "ES"), ("SPA", "ES"),
+        ("ITA", "IT"), ("JPN", "JA"), ("KOR", "KO"), ("POL", "PL"),
+        ("UKR", "UK"), ("CHI", "ZH-CN"), ("POR", "PT-BR"),
+    ];
+    for (needle, code) in tokens {
+        if up.contains(needle) {
+            push_unique_lang(&mut out, code);
+        }
+    }
+    if out.is_empty() {
+        match region {
+            "US" => push_unique_lang(&mut out, "EN"),
+            "JP" => push_unique_lang(&mut out, "JA"),
+            "KR" => push_unique_lang(&mut out, "KO"),
+            "HK" => push_unique_lang(&mut out, "ZH-TW"),
+            "EU" => push_unique_lang(&mut out, "EN"),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn map_region(cid: &str) -> String {
@@ -230,12 +340,12 @@ fn map_region(cid: &str) -> String {
     else { "-".into() }
 }
 
-fn format_fw_u32(v: u32) -> String {
+/// Decode Sony Orbis BCD firmware version (e.g. 0x09000000 -> "9.00", 0x11000000 -> "11.00", 0x14050000 -> "14.05").
+pub fn format_fw_u32(v: u32) -> String {
     if v == 0 { return String::new(); }
     let maj = (v >> 24) & 0xFF;
     let min = (v >> 16) & 0xFF;
-    // Handle both BCD (0x09000000) and binary hex (0x0E000000)
-    if (maj >> 4) <= 9 && (maj & 0xF) <= 9 && (min >> 4) <= 9 && (min & 0xF) <= 9 && maj <= 0x20 {
+    if (maj >> 4) <= 9 && (maj & 0xF) <= 9 && (min >> 4) <= 9 && (min & 0xF) <= 9 {
         format!("{}.{:02}", (maj >> 4) * 10 + (maj & 0xF), (min >> 4) * 10 + (min & 0xF))
     } else {
         format!("{maj}.{min:02}")
@@ -257,9 +367,19 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
             title_id: "Unknown".into(),
             content_id: String::new(),
             version: "-".into(),
+            app_ver: String::new(),
+            pkg_ver: String::new(),
+            sdk_ver: String::new(),
+            creation_date: String::new(),
             region: "-".into(),
             category: "GAME".into(),
+            sfo_category: String::new(),
             min_fw: String::new(),
+            languages: Vec::new(),
+            has_rus: false,
+            is_fpkg: false,
+            parental_level: 0,
+            vr_support: false,
             size_bytes,
             pkg_declared_size: 0,
             has_icon: false,
@@ -269,6 +389,7 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
         });
     }
 
+    let pkg_flags = u32::from_be_bytes(hdr[0x04..0x08].try_into().unwrap_or([0; 4]));
     let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
     let body_offset = u64::from_be_bytes(hdr[0x20..0x28].try_into().unwrap_or([0; 8]));
@@ -288,7 +409,9 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
     }
 
     let mut sfo_bytes: Option<Vec<u8>> = None;
+    let mut playgo_bytes: Option<Vec<u8>> = None;
     let mut has_icon = false;
+    let mut sfo_unencrypted = false;
 
     if entry_count > 0 && entry_count < 4096 && table_offset < size_bytes {
         f.seek(SeekFrom::Start(table_offset))?;
@@ -297,9 +420,11 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
             for i in 0..entry_count {
                 let row = &table[i * 32..(i + 1) * 32];
                 let id = u32::from_be_bytes(row[0..4].try_into()?);
+                let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
                 let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
                 let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
                 if id == 0x1000 && sz > 0 && sz < 512 * 1024 && off + sz as u64 <= size_bytes {
+                    sfo_unencrypted = (flags1 & 0x8000_0000) == 0;
                     let mut buf = vec![0u8; sz];
                     f.seek(SeekFrom::Start(off))?;
                     if f.read_exact(&mut buf).is_ok() {
@@ -307,6 +432,13 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
                     }
                 } else if id == 0x1200 && sz > 0 && off + sz as u64 <= size_bytes {
                     has_icon = true;
+                } else if id == 0x1260 && (flags1 & 0x8000_0000) == 0 && sz >= 0x38 && sz < 4 * 1024 * 1024 && off + sz as u64 <= size_bytes {
+                    let read_len = sz.min(1024);
+                    let mut buf = vec![0u8; read_len];
+                    f.seek(SeekFrom::Start(off))?;
+                    if f.read_exact(&mut buf).is_ok() {
+                        playgo_bytes = Some(buf);
+                    }
                 }
             }
         }
@@ -314,8 +446,17 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
 
     let mut title = file_name.trim_end_matches(".pkg").to_string();
     let mut version = "1.00".to_string();
+    let mut app_ver = String::new();
+    let mut pkg_ver = String::new();
+    let mut sdk_ver = String::new();
+    let mut creation_date = String::new();
     let mut category = "GAME".to_string();
+    let mut sfo_category = String::new();
     let mut min_fw = String::new();
+    let mut languages: Vec<String> = Vec::new();
+    let mut is_fpkg = (pkg_flags & 0x8000_0000) != 0 || sfo_unencrypted;
+    let mut parental_level = 0u32;
+    let mut vr_support = false;
     let mut sfo_entries = Vec::new();
 
     if let Some(sb) = sfo_bytes {
@@ -326,12 +467,12 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
             if !tid.is_empty() { title_id = tid.to_ascii_uppercase(); }
             let cid = doc.get_str("CONTENT_ID");
             if !cid.is_empty() { content_id = cid; }
-            let v = doc.get_str("APP_VER");
-            let v2 = doc.get_str("VERSION");
-            if !v.is_empty() { version = v; }
-            else if !v2.is_empty() { version = v2; }
-            let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
-            category = match cat.as_str() {
+            app_ver = doc.get_str("APP_VER");
+            pkg_ver = doc.get_str("VERSION");
+            if !app_ver.is_empty() { version = app_ver.clone(); }
+            else if !pkg_ver.is_empty() { version = pkg_ver.clone(); }
+            sfo_category = doc.get_str("CATEGORY").to_ascii_lowercase();
+            category = match sfo_category.as_str() {
                 "gd" => "GAME",
                 "gp" => "UPDATE",
                 "ac" => "DLC",
@@ -342,9 +483,57 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
             if let Some(sv) = doc.get_int("SYSTEM_VER") {
                 min_fw = format_fw_u32(sv);
             }
+            if let Some(sk) = doc.get_int("SDK_VER") {
+                let s = format_fw_u32(sk);
+                if !s.is_empty() { sdk_ver = s; }
+            }
+            if let Some(pl) = doc.get_int("PARENTAL_LEVEL") {
+                parental_level = pl;
+            }
+            if let Some(attr) = doc.get_int("ATTRIBUTE") {
+                vr_support = (attr & 0x0400_0000) != 0 || (attr & 0x4000) != 0;
+            }
+            // Extract Sony language codes from TITLE_00..TITLE_30
+            for e in &doc.entries {
+                if e.key.starts_with("TITLE_") && e.key.len() == 8 && e.fmt != 0x0404 && !e.value_str.trim().is_empty() {
+                    if let Ok(idx) = e.key[6..].parse::<usize>() {
+                        if let Some(code) = sony_lang_code(idx) {
+                            push_unique_lang(&mut languages, code);
+                        }
+                    }
+                }
+            }
+            let pti = doc.get_str("PUBTOOLINFO");
+            if !pti.is_empty() {
+                let (pti_sdk, pti_date, pti_fpkg) = parse_pubtoolinfo(&pti);
+                if sdk_ver.is_empty() && !pti_sdk.is_empty() { sdk_ver = pti_sdk; }
+                if !pti_date.is_empty() { creation_date = pti_date; }
+                if pti_fpkg { is_fpkg = true; }
+            }
             sfo_entries = doc.entries;
         }
     }
+
+    if let Some(pb) = playgo_bytes {
+        for code in parse_playgo_lang_mask(&pb) {
+            push_unique_lang(&mut languages, &code);
+        }
+    }
+
+    if languages.is_empty() {
+        languages = fallback_langs_from_name_and_region(&file_name, &region);
+    }
+    // Check explicit filename RUS tag even when SFO only declares TITLE_01
+    let fn_up = file_name.to_ascii_uppercase();
+    if (fn_up.contains("RUS") || fn_up.contains("[RU]") || fn_up.contains("(RU)")) && !languages.iter().any(|l| l == "RU") {
+        languages.push("RU".into());
+    }
+    // Promote RU to the front if present
+    if let Some(pos) = languages.iter().position(|l| l == "RU") {
+        let ru = languages.remove(pos);
+        languages.insert(0, ru);
+    }
+    let has_rus = languages.iter().any(|l| l == "RU");
 
     let (valid, validation_error) = if pkg_declared_size > size_bytes {
         (false, format!("Truncated PKG: {} < {} bytes", size_bytes, pkg_declared_size))
@@ -359,9 +548,19 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
         title_id: if title_id.is_empty() { "Unknown".into() } else { title_id },
         content_id,
         version,
+        app_ver,
+        pkg_ver,
+        sdk_ver,
+        creation_date,
         region,
         category,
+        sfo_category,
         min_fw,
+        languages,
+        has_rus,
+        is_fpkg,
+        parental_level,
+        vr_support,
         size_bytes,
         pkg_declared_size,
         has_icon,
@@ -369,6 +568,31 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
         validation_error,
         sfo_entries,
     })
+}
+
+/// Rename a PKG file on disk (preserving .pkg extension), restoring original 1.4.0 functionality.
+pub fn rename_pkg_file_on_disk(path: &Path, new_name: &str) -> Result<PathBuf> {
+    if !path.is_file() {
+        return Err(anyhow!("PKG file not found: {}", path.display()));
+    }
+    let mut clean: String = new_name
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    if clean.is_empty() {
+        return Err(anyhow!("New filename cannot be empty"));
+    }
+    if !clean.to_ascii_lowercase().ends_with(".pkg") {
+        clean.push_str(".pkg");
+    }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let target = parent.join(&clean);
+    if target.exists() && target != path {
+        return Err(anyhow!("File already exists: {}", target.display()));
+    }
+    fs::rename(path, &target)?;
+    Ok(target)
 }
 
 fn is_valid_img_magic(buf: &[u8]) -> bool {
