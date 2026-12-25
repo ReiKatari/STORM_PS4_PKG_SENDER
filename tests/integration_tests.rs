@@ -974,3 +974,167 @@ fn test_230_real_pkg_e2e_backport_and_sfo_inplace() {
     }
     let _ = fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn test_231_storm_torrent_ps4_only_isolation() {
+    use storm_ps4_sender_core::services::torrent_engine::is_ps4_torrent;
+
+    // Must ACCEPT PS4 / PS4 Pro torrents
+    assert!(is_ps4_torrent("God of War [CUSA07412]", "", &[], &[]));
+    assert!(is_ps4_torrent("Elden Ring PS4 Pro 60FPS", "", &[], &[]));
+    assert!(is_ps4_torrent("MyDump", "PS4", &[], &[]));
+    assert!(is_ps4_torrent("Bundle", "", &["storm-ps4".into()], &[]));
+    assert!(is_ps4_torrent("Game", "", &[], &["EP0001-CUSA12345_00-TEST.pkg".into()]));
+    assert!(is_ps4_torrent("Homebrew", "", &[], &["folder/app.pkg".into()]));
+
+    // Must REJECT non-PS4 torrents from shared STORM TORRENT instance
+    assert!(!is_ps4_torrent("MAME 0.270 ROMs", "MAME", &["Minerva".into()], &[]));
+    assert!(!is_ps4_torrent("Super Mario World", "No-Intro", &[], &["smw.sfc".into()]));
+    assert!(!is_ps4_torrent("PS2 Redump Pack", "Redump", &[], &["game.chd".into()]));
+    assert!(!is_ps4_torrent("RetroAchievements Set", "RetroAchievements", &[], &["rom.nds".into()]));
+    assert!(!is_ps4_torrent("TeknoParrot Arcade", "TeknoParrot", &[], &[]));
+    assert!(!is_ps4_torrent("Zelda TOTK", "Switch", &[], &["totk.nsp".into()]));
+    assert!(!is_ps4_torrent("Demon Souls [BLUS30443]", "PS3", &[], &["update.pkg".into()]));
+    assert!(!is_ps4_torrent("PS5 Game Release", "PS5", &[], &[]));
+}
+
+#[test]
+fn test_231_backport_pt_note_and_elf_patching() {
+    use storm_ps4_sender_core::services::backport::patch_elf_bytes_in_memory;
+
+    // Build ELF64 with PT_NOTE (p_type = 4) containing Orbis SCE note (n_type = 1, sdk_ver = 0x1202_0000)
+    let mut elf = vec![0u8; 0x200];
+    elf[0..4].copy_from_slice(b"\x7FELF");
+    elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+    elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+    elf[56..58].copy_from_slice(&1u16.to_le_bytes());
+    // Phdr 0: PT_NOTE
+    elf[64..68].copy_from_slice(&4u32.to_le_bytes());
+    elf[72..80].copy_from_slice(&0x100u64.to_le_bytes());
+    elf[96..104].copy_from_slice(&0x30u64.to_le_bytes());
+    // Note header at 0x100: namesz=4 ("SCE\0"), descsz=0x10, n_type=1
+    elf[0x100..0x104].copy_from_slice(&4u32.to_le_bytes());
+    elf[0x104..0x108].copy_from_slice(&16u32.to_le_bytes());
+    elf[0x108..0x10C].copy_from_slice(&1u32.to_le_bytes());
+    elf[0x10C..0x110].copy_from_slice(b"SCE\0");
+    // Descriptor starts at 0x110: put valid BCD SDK version at 0x110
+    elf[0x110..0x114].copy_from_slice(&0x1202_0000u32.to_le_bytes());
+    elf[0x114..0x118].copy_from_slice(&0x1202_0000u32.to_le_bytes());
+
+    let patched = patch_elf_bytes_in_memory(&mut elf, 0x0900_0000);
+    assert!(patched >= 1, "expected PT_NOTE sdk_ver patch, got {patched}");
+    assert_eq!(u32::from_le_bytes(elf[0x110..0x114].try_into().unwrap()), 0x0900_0000);
+
+    // Non-ELF buffer must safely return 0
+    let mut retail = vec![0u8; 0x100];
+    retail[0..4].copy_from_slice(b"SCE\0");
+    assert_eq!(patch_elf_bytes_in_memory(&mut retail, 0x0505_0000), 0);
+}
+
+#[test]
+fn test_231_portal_multisource_and_multiarchive_pipeline() {
+    use std::path::Path;
+    use storm_ps4_sender_core::archive::entropy::is_archive_file;
+    use storm_ps4_sender_core::services::pipeline::{is_ps4_pkg_magic, process_downloaded_files};
+    use storm_ps4_sender_core::services::portals::{
+        extract_structured_portal_links, parse_content_disposition_filename, sniff_magic_extension,
+    };
+
+    // 1. Multi-source HTML with archive parts + direct PKG + torrent
+    let html = r#"
+      <div class="post">
+        <h3>Google Drive</h3>
+        <a href="https://drive.google.com/file/d/abc123/view">Game_Base.part1.rar (10.5 GB)</a>
+        <a href="https://drive.google.com/file/d/def456/view">Game_Base.part2.rar (8.2 GB)</a>
+        <h3>PixelDrain</h3>
+        <a href="https://pixeldrain.com/u/xyz999">Update v1.05.pkg (2.1 GB)</a>
+        <a href="https://pshome.org/index.php?do=download&amp;id=42">Download torrent</a>
+      </div>
+    "#;
+    let (links, _) = extract_structured_portal_links(html, "https://pshome.org/for-ps4/game.html", "pshome");
+    assert!(links.len() >= 3, "expected multi-source links, got {}", links.len());
+    assert!(links.iter().any(|l| l.url.contains("abc123") && (l.part_role == "part" || l.part_index == 1)));
+    assert!(links.iter().any(|l| l.url.contains("def456") && (l.part_role == "part" || l.part_index == 2)));
+    assert!(links.iter().any(|l| l.url.contains("xyz999") && l.part_role == "update"));
+
+    // 2. Content-Disposition parsing
+    assert_eq!(
+        parse_content_disposition_filename(r#"attachment; filename="CUSA12345_Game.part1.rar""#).as_deref(),
+        Some("CUSA12345_Game.part1.rar")
+    );
+    assert_eq!(
+        parse_content_disposition_filename("attachment; filename*=UTF-8''My%20Game.pkg").as_deref(),
+        Some("My Game.pkg")
+    );
+
+    // 3. Archive primary vs secondary split detection
+    assert!(is_archive_file(Path::new("game.part1.rar")));
+    assert!(is_archive_file(Path::new("game.7z.001")));
+    assert!(!is_archive_file(Path::new("game.7z.002")));
+
+    // 4. Magic sniffing + multi-archive extraction yielding multiple PKGs (and ignoring bogus file)
+    let dir = std::env::temp_dir().join(format!("storm_231_multi_{}", rand::random::<u32>()));
+    let ex_dir = dir.join("ex");
+    fs::create_dir_all(&dir).unwrap();
+
+    let pkg_blob = |tag: u8| {
+        let mut b = vec![tag; 128];
+        b[0..4].copy_from_slice(b"\x7FCNT");
+        b
+    };
+    let z1 = dir.join("source_base.zip");
+    let z2 = dir.join("source_update.zip");
+    for (zp, pname, ptag) in [(&z1, "base.pkg", 1u8), (&z2, "update.pkg", 2u8)] {
+        let f = File::create(zp).unwrap();
+        let mut zw = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zw.start_file(pname, opts).unwrap();
+        zw.write_all(&pkg_blob(ptag)).unwrap();
+        zw.start_file("readme.txt", opts).unwrap();
+        zw.write_all(b"notes").unwrap();
+        zw.start_file("fake.pkg", opts).unwrap();
+        zw.write_all(b"NOT_A_PS4_PKG").unwrap();
+        zw.finish().unwrap();
+    }
+    assert_eq!(sniff_magic_extension(&z1), Some("zip"));
+    let loose_pkg = dir.join("dlc.bin");
+    fs::write(&loose_pkg, pkg_blob(3)).unwrap();
+    assert_eq!(sniff_magic_extension(&loose_pkg), Some("pkg"));
+    assert!(is_ps4_pkg_magic(&loose_pkg));
+
+    let out_pkgs = process_downloaded_files(
+        &[z1.clone(), z2.clone()],
+        &ex_dir,
+        "balanced",
+        true,
+        false,
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    )
+    .unwrap();
+    assert_eq!(out_pkgs.len(), 2, "expected 2 valid PS4 PKGs from 2 archives, got {:?}", out_pkgs);
+    assert!(out_pkgs.iter().all(|p| is_ps4_pkg_magic(p)));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_231_century_gothic_upgrade_migration() {
+    use storm_ps4_sender_core::storage;
+
+    let tmp_root = std::env::temp_dir().join(format!("storm_231_mig_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp_root).unwrap();
+    let paths = storage::StoragePaths::resolve(Some(&tmp_root));
+
+    // Legacy 2.2.0 with Inter -> MUST migrate to Century Gothic
+    fs::write(&paths.settings_file, r#"{"version":"2.2.0","font":"Inter","language":"ru"}"#).unwrap();
+    let s1 = storage::load_settings(&paths, None);
+    assert_eq!(s1.font, "Century Gothic", "2.2.0 Inter must migrate to Century Gothic");
+    assert_eq!(s1.version, "2.3.1");
+
+    // 2.3.0 with user's custom JetBrains Mono -> MUST be preserved
+    fs::write(&paths.settings_file, r#"{"version":"2.3.0","font":"JetBrains Mono","language":"ru"}"#).unwrap();
+    let s2 = storage::load_settings(&paths, None);
+    assert_eq!(s2.font, "JetBrains Mono", "Explicit 2.3.0 custom font choice must be preserved");
+
+    let _ = fs::remove_dir_all(&tmp_root);
+}

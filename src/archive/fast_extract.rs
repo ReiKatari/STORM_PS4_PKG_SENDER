@@ -46,8 +46,28 @@ pub fn extract_archive_fast(
     cancel: Arc<AtomicBool>,
     on_progress: Option<ProgressCallback>,
 ) -> Result<Vec<PathBuf>> {
+    let mut visited = std::collections::HashSet::new();
+    extract_archive_fast_inner(archive_path, dest_dir, password, profile, delete_source, cancel, on_progress, 0, &mut visited)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn extract_archive_fast_inner(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: &str,
+    profile: ResourceProfile,
+    delete_source: bool,
+    cancel: Arc<AtomicBool>,
+    on_progress: Option<ProgressCallback>,
+    depth: u8,
+    visited: &mut std::collections::HashSet<PathBuf>,
+) -> Result<Vec<PathBuf>> {
     if !archive_path.exists() {
         return Err(anyhow!("Archive not found: {}", archive_path.display()));
+    }
+    let canon = fs::canonicalize(archive_path).unwrap_or_else(|_| archive_path.to_path_buf());
+    if !visited.insert(canon) {
+        return Ok(Vec::new());
     }
     fs::create_dir_all(dest_dir)?;
 
@@ -80,8 +100,8 @@ pub fn extract_archive_fast(
         }
         ArchiveFormat::SplitVolume => {
             let merged = merge_split_volumes(archive_path, dest_dir, &cancel)?;
-            let inner_res = if is_archive_file(&merged) && detect_format(&merged) != ArchiveFormat::SplitVolume {
-                extract_archive_fast(&merged, dest_dir, password, profile, true, cancel.clone(), on_progress.clone())?
+            let inner_res = if depth < 3 && is_archive_file(&merged) && detect_format(&merged) != ArchiveFormat::SplitVolume {
+                extract_archive_fast_inner(&merged, dest_dir, password, profile, true, cancel.clone(), on_progress.clone(), depth + 1, visited)?
             } else {
                 vec![merged]
             };
@@ -98,19 +118,19 @@ pub fn extract_archive_fast(
         delete_companion_rar_volumes(archive_path);
     }
 
-    // Collect newly produced PKGs (or recursively unwrap nested archives once)
-    let mut nested = Vec::new();
-    for p in &created_files {
-        if p.is_file() && is_archive_file(p) && p != archive_path {
-            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-            if matches!(ext.as_str(), "zip" | "7z" | "rar" | "001") {
+    // ALWAYS unwrap nested archives (even when a Base .pkg is already present alongside DLC.zip/Backport.rar),
+    // guarded by depth <= 3 and visited set to prevent cycles.
+    if depth < 3 {
+        let mut nested = Vec::new();
+        for p in &created_files {
+            if p.is_file() && is_archive_file(p) && p != archive_path {
                 nested.push(p.clone());
             }
         }
-    }
-    if !nested.is_empty() && !created_files.iter().any(|p| p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("pkg")).unwrap_or(false)) {
-        for na in nested {
-            if let Ok(sub) = extract_archive_fast(&na, dest_dir, password, profile, delete_source, cancel.clone(), on_progress.clone()) {
+        for (i, na) in nested.into_iter().enumerate() {
+            let stem = na.file_stem().and_then(|s| s.to_str()).unwrap_or("nested");
+            let sub_dest = dest_dir.join(format!("_nested_{i:02}_{stem}"));
+            if let Ok(sub) = extract_archive_fast_inner(&na, &sub_dest, password, profile, delete_source, cancel.clone(), on_progress.clone(), depth + 1, visited) {
                 created_files.extend(sub);
             }
         }

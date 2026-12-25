@@ -115,7 +115,7 @@ fn default_bp_max_mb() -> u64 { 25 }
 fn default_one_u8() -> u8 { 1 }
 fn default_update_mirror() -> String { "github".to_string() }
 fn default_my_backport_fws() -> Vec<String> {
-    vec!["5.05".into(), "6.72".into(), "9.00".into(), "11.00".into()]
+    vec!["5.05".into(), "6.72".into(), "7.55".into(), "9.00".into(), "11.00".into(), "12.02".into(), "12.52".into()]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -493,9 +493,15 @@ pub struct PortalGame {
 pub struct PortalLink {
     pub label: String,
     pub url: String,
-    pub kind: String, // "torrent", "magnet", "cloud", "direct", "page"
+    pub kind: String, // "torrent", "magnet", "cloud", "direct", "page", "pkg", "archive", "multipart"
     pub provider: String,
     pub group: String,
+    #[serde(default)]
+    pub part_role: String, // "base", "update", "dlc", "backport", "part", "bundle"
+    #[serde(default)]
+    pub part_index: u32,
+    #[serde(default)]
+    pub size_hint: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

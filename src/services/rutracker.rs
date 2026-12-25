@@ -240,7 +240,7 @@ pub fn search_ps4_instant(query: &str, rus_only: bool, limit: usize) -> Vec<RuTr
         .cloned()
         .collect();
     hits.sort_by(|a, b| b.seeds.cmp(&a.seeds).then(b.reg_time.cmp(&a.reg_time)));
-    hits.truncate(limit.clamp(1, 200));
+    hits.truncate(limit.clamp(1, 5000));
     hits
 }
 
@@ -725,49 +725,157 @@ pub fn extract_cloud_links(text: &str) -> Vec<CloudLink> {
     out
 }
 
-pub async fn resolve_cloud_direct_url(client: &reqwest::Client, url: &str) -> Result<String> {
-    let low = url.to_ascii_lowercase();
-    if low.contains("pixeldrain.com/u/") {
-        let id = url.split("/u/").nth(1).unwrap_or("").split(['?', '#']).next().unwrap_or("");
-        return Ok(format!("https://pixeldrain.com/api/file/{id}?download"));
+fn is_ps4_downloadable_name(name: &str) -> bool {
+    let low = name.trim().to_ascii_lowercase();
+    if matches!(
+        low.rsplit('.').next(),
+        Some("pkg" | "zip" | "rar" | "7z" | "torrent" | "tar" | "zst" | "gz" | "bz2" | "xz" | "lz4")
+    ) {
+        return true;
     }
-    if low.contains("disk.yandex.") {
-        let api = format!(
-            "https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key={}",
-            url::form_urlencoded::byte_serialize(url.as_bytes()).collect::<String>()
-        );
-        let val: Value = client.get(api).send().await?.json().await?;
-        if let Some(href) = val.get("href").and_then(|v| v.as_str()) {
-            return Ok(href.to_string());
+    if low.len() >= 4 {
+        let suf = &low[low.len() - 4..];
+        if suf.starts_with('.') && suf[1..].bytes().all(|b| b.is_ascii_digit()) {
+            return true;
         }
     }
+    false
+}
+
+/// Resolves single files AND multi-file cloud folders (GoFile, Yandex.Disk, PixelDrain lists)
+/// into `(suggested_filename, direct_download_url)` pairs.
+pub async fn resolve_cloud_direct_urls(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<Vec<(String, String)>> {
+    let low = url.to_ascii_lowercase();
+
+    if low.contains("pixeldrain.com/l/") {
+        let id = url.split("/l/").nth(1).unwrap_or("").split(['?', '#', '/']).next().unwrap_or("");
+        if let Ok(val) = client
+            .get(format!("https://pixeldrain.com/api/list/{id}"))
+            .send()
+            .await?
+            .json::<Value>()
+            .await
+        {
+            let mut out = Vec::new();
+            if let Some(files) = val.get("files").and_then(|v| v.as_array()) {
+                for f in files {
+                    let fid = f.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    let fname = f.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    if !fid.is_empty() {
+                        out.push((fname, format!("https://pixeldrain.com/api/file/{fid}?download")));
+                    }
+                }
+            }
+            if !out.is_empty() {
+                return Ok(out);
+            }
+        }
+    }
+
+    if low.contains("pixeldrain.com/u/") {
+        let id = url.split("/u/").nth(1).unwrap_or("").split(['?', '#']).next().unwrap_or("");
+        let mut fname = String::new();
+        if let Ok(resp) = client.get(format!("https://pixeldrain.com/api/file/{id}/info")).send().await {
+            if let Ok(info) = resp.json::<Value>().await {
+                if let Some(n) = info.get("name").and_then(|v| v.as_str()) {
+                    fname = n.to_string();
+                }
+            }
+        }
+        return Ok(vec![(fname, format!("https://pixeldrain.com/api/file/{id}?download"))]);
+    }
+
+    if low.contains("disk.yandex.") {
+        let enc: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
+        let meta_api = format!("https://cloud-api.yandex.net/v1/disk/public/resources?public_key={enc}&limit=100");
+        if let Ok(resp) = client.get(&meta_api).send().await {
+            if let Ok(val) = resp.json::<Value>().await {
+                let rtype = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if rtype == "dir" {
+                    let mut out = Vec::new();
+                    if let Some(items) = val.pointer("/_embedded/items").and_then(|v| v.as_array()) {
+                        for it in items {
+                            if it.get("type").and_then(|v| v.as_str()) != Some("file") {
+                                continue;
+                            }
+                            let name = it.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            if !is_ps4_downloadable_name(&name) {
+                                continue;
+                            }
+                            if let Some(href) = it.get("file").and_then(|v| v.as_str()) {
+                                out.push((name, href.to_string()));
+                            } else if let Some(rpath) = it.get("path").and_then(|v| v.as_str()) {
+                                let ep: String = url::form_urlencoded::byte_serialize(rpath.as_bytes()).collect();
+                                let dl_api = format!("https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key={enc}&path={ep}");
+                                if let Ok(dr) = client.get(&dl_api).send().await {
+                                    if let Ok(dv) = dr.json::<Value>().await {
+                                        if let Some(href) = dv.get("href").and_then(|v| v.as_str()) {
+                                            out.push((name, href.to_string()));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !out.is_empty() {
+                        return Ok(out);
+                    }
+                } else if rtype == "file" {
+                    let name = val.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    if let Some(href) = val.get("file").and_then(|v| v.as_str()) {
+                        return Ok(vec![(name, href.to_string())]);
+                    }
+                }
+            }
+        }
+        let api = format!("https://cloud-api.yandex.net/v1/disk/public/resources/download?public_key={enc}");
+        let val: Value = client.get(api).send().await?.json().await?;
+        if let Some(href) = val.get("href").and_then(|v| v.as_str()) {
+            return Ok(vec![(String::new(), href.to_string())]);
+        }
+    }
+
     if low.contains("drive.google.com/file/d/") {
         let id = url.split("/file/d/").nth(1).unwrap_or("").split(['/', '?']).next().unwrap_or("");
-        return Ok(format!("https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t"));
+        return Ok(vec![(String::new(), format!("https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t"))]);
     }
+
     if low.contains("dropbox.com") {
         let sep = if url.contains('?') { "&" } else { "?" };
-        return Ok(format!("{}{sep}dl=1", url.replace("dl=0", "dl=1")));
+        return Ok(vec![(String::new(), format!("{}{sep}dl=1", url.replace("dl=0", "dl=1")))]);
     }
+
     if low.contains("mediafire.com") {
         let html = client.get(url).send().await?.text().await?;
         let re = Regex::new(r#"https://download\d*\.mediafire\.com/[^"'\s<>]+"#)?;
-        if let Some(m) = re.find(&html) { return Ok(m.as_str().to_string()); }
+        if let Some(m) = re.find(&html) {
+            let direct = m.as_str().to_string();
+            let fname = direct.rsplit('/').next().unwrap_or("").split('?').next().unwrap_or("").to_string();
+            return Ok(vec![(fname, direct)]);
+        }
     }
+
     if low.contains("workupload.com/file/") {
         let id = url.split("/file/").nth(1).unwrap_or("").split(['?', '#']).next().unwrap_or("");
         let api = format!("https://workupload.com/api/file/getDownloadServer/{id}");
         if let Ok(val) = client.get(api).send().await?.json::<Value>().await {
             if let Some(u) = val.pointer("/data/url").and_then(|v| v.as_str()) {
-                return Ok(u.to_string());
+                return Ok(vec![(String::new(), u.to_string())]);
             }
         }
     }
+
     if low.contains("wdfiles.ru") {
         let html = client.get(url).send().await?.text().await?;
         let re = Regex::new(r#"https?://wdfiles\.ru/[^\s"'<>]*/download/[^\s"'<>]+"#)?;
-        if let Some(m) = re.find(&html) { return Ok(m.as_str().to_string()); }
+        if let Some(m) = re.find(&html) {
+            return Ok(vec![(String::new(), m.as_str().to_string())]);
+        }
     }
+
     if low.contains("gofile.io/d/") {
         let id = url.split("/d/").nth(1).unwrap_or("").split(['?', '#', '/']).next().unwrap_or("");
         if let Ok(tok_val) = client.post("https://api.gofile.io/accounts").send().await?.json::<Value>().await {
@@ -775,18 +883,37 @@ pub async fn resolve_cloud_direct_url(client: &reqwest::Client, url: &str) -> Re
                 if let Ok(cnt) = client
                     .get(format!("https://api.gofile.io/contents/{id}?wt=4fd6sg89d7s6"))
                     .header("Authorization", format!("Bearer {tok}"))
-                    .send().await?.json::<Value>().await
+                    .send()
+                    .await?
+                    .json::<Value>()
+                    .await
                 {
+                    let mut out = Vec::new();
                     if let Some(children) = cnt.pointer("/data/children").and_then(|v| v.as_object()) {
                         for (_, child) in children {
                             if let Some(link) = child.get("link").and_then(|v| v.as_str()) {
-                                return Ok(link.to_string());
+                                let name = child.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                out.push((name, link.to_string()));
                             }
                         }
+                    }
+                    out.sort_by(|a, b| a.0.to_ascii_lowercase().cmp(&b.0.to_ascii_lowercase()));
+                    if !out.is_empty() {
+                        return Ok(out);
                     }
                 }
             }
         }
     }
+
     Err(anyhow!("Direct resolver needs browser or external download for: {url}"))
+}
+
+pub async fn resolve_cloud_direct_url(client: &reqwest::Client, url: &str) -> Result<String> {
+    let items = resolve_cloud_direct_urls(client, url).await?;
+    items
+        .into_iter()
+        .next()
+        .map(|(_, u)| u)
+        .ok_or_else(|| anyhow!("No downloadable files found for: {url}"))
 }

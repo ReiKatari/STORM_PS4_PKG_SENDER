@@ -52,6 +52,25 @@ pub fn is_archive_file(path: &Path) -> bool {
     {
         return true;
     }
+    if fname.ends_with(".001") {
+        return true;
+    }
+    // Reject secondary split volumes (.002..999)
+    if fname.len() >= 4 {
+        let suf = &fname[fname.len() - 4..];
+        if suf.starts_with('.') && suf[1..].bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    // Reject secondary legacy RAR volumes (.r00..r99) when a companion .rar exists
+    if fname.len() >= 4 {
+        let ext = fname.rsplit('.').next().unwrap_or("");
+        if ext.len() == 3 && ext.starts_with('r') && ext[1..].bytes().all(|b| b.is_ascii_digit()) {
+            if path.with_extension("rar").is_file() {
+                return false;
+            }
+        }
+    }
     if fname.contains(".part") && fname.ends_with(".rar") {
         // Only treat first volume as primary entry
         return false;

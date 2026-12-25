@@ -103,7 +103,65 @@ pub fn extract_passcode_from_base_pkg(base_pkg: &Path) -> Result<String> {
     Err(anyhow!("Passcode not found in PKG info (verify this is an FPKG base game)"))
 }
 
-/// Patch ELF64 bytes in memory for both PT_SCE_PROCPARAM (0x61000001) and PT_SCE_MODULE_PARAM (0x61000002).
+fn is_valid_orbis_bcd_sdk(val: u32) -> bool {
+    if val < 0x0100_0000 || val >= 0x2500_0000 {
+        return false;
+    }
+    let b3 = (val >> 24) & 0xFF;
+    let b2 = (val >> 16) & 0xFF;
+    let b1 = (val >> 8) & 0xFF;
+    let b0 = val & 0xFF;
+    (b3 >> 4) <= 9
+        && (b3 & 0xF) <= 9
+        && (b2 >> 4) <= 9
+        && (b2 & 0xF) <= 9
+        && (b1 == 0 || ((b1 >> 4) <= 9 && (b1 & 0xF) <= 9))
+        && (b0 == 0 || ((b0 >> 4) <= 9 && (b0 & 0xF) <= 9))
+}
+
+/// Scans an ELF PT_NOTE (p_type == 4) slice for "PlayStation 4" / "SCE" notes (n_type == 1)
+/// and downgrades any Orbis BCD SDK version > target_u32 down to target_u32.
+fn patch_pt_note_slice(buf: &mut [u8], p_offset: usize, p_filesz: usize, target_u32: u32) -> usize {
+    let end = p_offset.saturating_add(p_filesz).min(buf.len());
+    let mut cur = p_offset;
+    let mut patches = 0usize;
+    while cur.saturating_add(12) <= end {
+        let n_namesz = u32::from_le_bytes(buf[cur..cur + 4].try_into().unwrap_or([0; 4])) as usize;
+        let n_descsz = u32::from_le_bytes(buf[cur + 4..cur + 8].try_into().unwrap_or([0; 4])) as usize;
+        let n_type = u32::from_le_bytes(buf[cur + 8..cur + 12].try_into().unwrap_or([0; 4]));
+        let name_start = cur + 12;
+        let name_end = name_start.saturating_add(n_namesz);
+        let desc_start = (name_end + 3) & !3;
+        let desc_end = desc_start.saturating_add(n_descsz);
+        if desc_end > end {
+            break;
+        }
+        let name_str = String::from_utf8_lossy(&buf[name_start..name_end]);
+        let name_clean = name_str.trim_matches('\0');
+        if (name_clean.contains("PlayStation 4") || name_clean.eq_ignore_ascii_case("SCE"))
+            && n_type == 1
+        {
+            let mut off = desc_start;
+            while off.saturating_add(4) <= desc_end {
+                let word = u32::from_le_bytes(buf[off..off + 4].try_into().unwrap_or([0; 4]));
+                if word > target_u32 && is_valid_orbis_bcd_sdk(word) {
+                    buf[off..off + 4].copy_from_slice(&target_u32.to_le_bytes());
+                    patches += 1;
+                }
+                off += 4;
+            }
+        }
+        let next = (desc_end + 3) & !3;
+        if next <= cur {
+            break;
+        }
+        cur = next;
+    }
+    patches
+}
+
+/// Patch ELF64 bytes in memory for PT_SCE_PROCPARAM (0x61000001), PT_SCE_MODULE_PARAM (0x61000002),
+/// and PT_NOTE (p_type == 4).
 pub fn patch_elf_bytes_in_memory(buf: &mut [u8], target_u32: u32) -> usize {
     if buf.len() < 64 || &buf[0..4] != b"\x7FELF" {
         return 0;
@@ -134,12 +192,15 @@ pub fn patch_elf_bytes_in_memory(buf: &mut [u8], target_u32: u32) -> usize {
                 buf[p_offset + 0x0C..p_offset + 0x10].copy_from_slice(&target_u32.to_le_bytes());
                 patches += 1;
             }
+        } else if p_type == 4 && p_filesz >= 12 && p_offset.saturating_add(p_filesz) <= len {
+            patches += patch_pt_note_slice(buf, p_offset, p_filesz, target_u32);
         }
     }
     patches
 }
 
-/// Patch ELF or PS4 Fake SELF (`4F 15 3D 1D`) firmware requirements (SDK_VER / PROCPARAM / MODULE_PARAM).
+/// Patch ELF, Retail SELF (`SCE\0`), or PS4 Fake SELF (`4F 15 3D 1D`) firmware requirements
+/// (SDK_VER / PROCPARAM / MODULE_PARAM / PT_NOTE).
 pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
     let target_u32 = fw_version_to_u32(target_fw);
     let len = fs::metadata(file_path)?.len();
@@ -155,49 +216,16 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
 
     let is_elf = &hdr[0..4] == b"\x7FELF";
     let is_fself = &hdr[0..4] == &[0x4F, 0x15, 0x3D, 0x1D];
-    if !is_elf && !is_fself {
+    let is_retail_self = &hdr[0..4] == b"SCE\0";
+    if !is_elf && !is_fself && !is_retail_self {
         return Ok(0);
     }
 
     if is_elf {
-        let mut f = OpenOptions::new().read(true).write(true).open(file_path)?;
-        let phoff = u64::from_le_bytes(hdr[32..40].try_into().unwrap_or([0; 8]));
-        let phentsize = u16::from_le_bytes(hdr[54..56].try_into().unwrap_or([0; 2])) as u64;
-        let phnum = u16::from_le_bytes(hdr[56..58].try_into().unwrap_or([0; 2])) as usize;
-        if phentsize < 56 || phnum == 0 || phnum > 128 {
-            return Ok(0);
-        }
-        let mut patches = 0usize;
-        for i in 0..phnum {
-            let off = phoff + (i as u64) * phentsize;
-            if off + 56 > len { break; }
-            f.seek(SeekFrom::Start(off))?;
-            let mut ph = [0u8; 56];
-            f.read_exact(&mut ph)?;
-            let p_type = u32::from_le_bytes(ph[0..4].try_into()?);
-            let p_offset = u64::from_le_bytes(ph[8..16].try_into()?);
-            let p_filesz = u64::from_le_bytes(ph[32..40].try_into()?);
-            if p_type == 0x6100_0001 && p_filesz >= 0x18 && p_offset + p_filesz <= len {
-                f.seek(SeekFrom::Start(p_offset + 0x10))?;
-                let mut sdk_b = [0u8; 4];
-                f.read_exact(&mut sdk_b)?;
-                let cur = u32::from_le_bytes(sdk_b);
-                if cur > target_u32 && cur < 0x2500_0000 {
-                    f.seek(SeekFrom::Start(p_offset + 0x10))?;
-                    f.write_all(&target_u32.to_le_bytes())?;
-                    patches += 1;
-                }
-            } else if p_type == 0x6100_0002 && p_filesz >= 0x14 && p_offset + p_filesz <= len {
-                f.seek(SeekFrom::Start(p_offset + 0x0C))?;
-                let mut sdk_b = [0u8; 4];
-                f.read_exact(&mut sdk_b)?;
-                let cur = u32::from_le_bytes(sdk_b);
-                if cur > target_u32 && cur < 0x2500_0000 {
-                    f.seek(SeekFrom::Start(p_offset + 0x0C))?;
-                    f.write_all(&target_u32.to_le_bytes())?;
-                    patches += 1;
-                }
-            }
+        let mut buf = fs::read(file_path)?;
+        let patches = patch_elf_bytes_in_memory(&mut buf, target_u32);
+        if patches > 0 {
+            fs::write(file_path, &buf)?;
         }
         return Ok(patches);
     }
@@ -205,7 +233,8 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
     // Fake SELF (4F 15 3D 1D) container handling:
     // 1. Try direct in-place patching of uncompressed segment entries + embedded ELF headers
     let mut patches = 0usize;
-    {
+    let mut needs_unfself = is_retail_self;
+    if is_fself {
         let mut f = OpenOptions::new().read(true).write(true).open(file_path)?;
         let num_segs = u16::from_le_bytes(hdr[0x18..0x1A].try_into().unwrap_or([0; 2])) as usize;
         if num_segs > 0 && num_segs <= 64 {
@@ -228,8 +257,10 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
                             f.seek(SeekFrom::Start(ph_abs))?;
                             if f.read_exact(&mut ph).is_err() { break; }
                             let p_type = u32::from_le_bytes(ph[0..4].try_into().unwrap_or([0; 4]));
-                            let sdk_rel = if p_type == 0x6100_0001 { 0x10u64 } else if p_type == 0x6100_0002 { 0x0Cu64 } else { continue; };
-                            // Find SELF segment referencing ph index `i` (segment id = (i << 20) in flags bits 20..31)
+                            if p_type != 0x6100_0001 && p_type != 0x6100_0002 && p_type != 4 {
+                                continue;
+                            }
+                            let sdk_rel = if p_type == 0x6100_0001 { 0x10u64 } else if p_type == 0x6100_0002 { 0x0Cu64 } else { 0u64 };
                             for s in 0..num_segs {
                                 let row = &seg_tbl[s * 32..(s + 1) * 32];
                                 let s_flags = u64::from_le_bytes(row[0..8].try_into().unwrap_or([0; 8]));
@@ -239,15 +270,33 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
                                 let seg_id = ((s_flags >> 20) & 0xFFF) as usize;
                                 let s_off = u64::from_le_bytes(row[8..16].try_into().unwrap_or([0; 8]));
                                 let s_filesz = u64::from_le_bytes(row[16..24].try_into().unwrap_or([0; 8]));
-                                if is_blocked && !is_encrypted && !is_compressed && seg_id == i && s_filesz >= sdk_rel + 4 && s_off + sdk_rel + 4 <= len {
-                                    f.seek(SeekFrom::Start(s_off + sdk_rel))?;
-                                    let mut cur_b = [0u8; 4];
-                                    if f.read_exact(&mut cur_b).is_ok() {
-                                        let cur = u32::from_le_bytes(cur_b);
-                                        if cur > target_u32 && cur < 0x2500_0000 {
-                                            f.seek(SeekFrom::Start(s_off + sdk_rel))?;
-                                            f.write_all(&target_u32.to_le_bytes())?;
-                                            patches += 1;
+                                if seg_id == i && is_blocked {
+                                    if is_encrypted || is_compressed {
+                                        needs_unfself = true;
+                                        continue;
+                                    }
+                                    if p_type == 4 && s_filesz >= 12 && s_filesz <= 1024 * 1024 && s_off + s_filesz <= len {
+                                        let mut note_buf = vec![0u8; s_filesz as usize];
+                                        f.seek(SeekFrom::Start(s_off))?;
+                                        if f.read_exact(&mut note_buf).is_ok() {
+                                            let note_len = note_buf.len();
+                                            let np = patch_pt_note_slice(&mut note_buf, 0, note_len, target_u32);
+                                            if np > 0 {
+                                                f.seek(SeekFrom::Start(s_off))?;
+                                                f.write_all(&note_buf)?;
+                                                patches += np;
+                                            }
+                                        }
+                                    } else if (p_type == 0x6100_0001 || p_type == 0x6100_0002) && s_filesz >= sdk_rel + 4 && s_off + sdk_rel + 4 <= len {
+                                        f.seek(SeekFrom::Start(s_off + sdk_rel))?;
+                                        let mut cur_b = [0u8; 4];
+                                        if f.read_exact(&mut cur_b).is_ok() {
+                                            let cur = u32::from_le_bytes(cur_b);
+                                            if cur > target_u32 && cur < 0x2500_0000 {
+                                                f.seek(SeekFrom::Start(s_off + sdk_rel))?;
+                                                f.write_all(&target_u32.to_le_bytes())?;
+                                                patches += 1;
+                                            }
                                         }
                                     }
                                 }
@@ -259,8 +308,8 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
         }
     }
 
-    // 2. Fallback: unwrap Fake SELF using tools/unfself.exe, patch ELF cleanly, and replace file
-    if patches == 0 {
+    // 2. Fallback: unwrap Retail/Fake SELF using tools/unfself.exe, patch ELF cleanly, and replace file
+    if needs_unfself || patches == 0 {
         if let Some(unfself_exe) = find_tool_exe("unfself.exe") {
             let tmp_elf = file_path.with_extension("storm_unfself.elf");
             let mut cmd = Command::new(&unfself_exe);
@@ -457,7 +506,7 @@ where
     for entry in walkdir::WalkDir::new(&work_dir).into_iter().filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() { continue; }
         let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if fname == "eboot.bin" || fname.ends_with(".prx") || fname.ends_with(".sprx") || fname.ends_with(".self") {
+        if fname == "eboot.bin" || fname.ends_with(".prx") || fname.ends_with(".sprx") || fname.ends_with(".self") || fname.ends_with(".elf") {
             patch_count += patch_elf_firmware(entry.path(), target_fw).unwrap_or(0);
         }
     }
@@ -555,7 +604,7 @@ where
     for entry in walkdir::WalkDir::new(&work_dir).into_iter().filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() { continue; }
         let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        if fname == "eboot.bin" || fname.ends_with(".prx") || fname.ends_with(".sprx") || fname.ends_with(".self") {
+        if fname == "eboot.bin" || fname.ends_with(".prx") || fname.ends_with(".sprx") || fname.ends_with(".self") || fname.ends_with(".elf") {
             if let Ok(bytes) = fs::read(entry.path()) {
                 orig_bins.push((entry.path().to_path_buf(), bytes));
             }

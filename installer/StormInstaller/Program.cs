@@ -1279,6 +1279,8 @@ namespace StormPs4PkgSender.Installer
         string OptFirewall,
         string OptCert,
         string OptRunAfter,
+        string OptLongPaths,
+        string OptAssocPkg,
         string Cancel,
         string CloseBtn,
         string Install,
@@ -1296,7 +1298,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM PS4 PKG SENDER";
-        private const string AppVersion = "2.3.0";
+        private const string AppVersion = "2.3.1";
         private const string AppFolderName = "STORM PS4 PKG SENDER";
         private const string ExeName = "STORM PS4 PKG SENDER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1323,6 +1325,8 @@ namespace StormPs4PkgSender.Installer
         private StormCheckBox chkFirewall = null!;
         private StormCheckBox chkInstallCert = null!;
         private StormCheckBox chkRunAfter = null!;
+        private StormCheckBox chkLongPaths = null!;
+        private StormCheckBox chkAssocPkg = null!;
 
         private StormComboBox cmbLang = null!;
         private StormComboBox cmbTheme = null!;
@@ -1402,6 +1406,8 @@ namespace StormPs4PkgSender.Installer
                 "Windows-Firewall-Ausnahmen hinzufügen (TCP/UDP)",
                 "Zertifikat STORM SERTIFICATE (SIGNATURE) registrieren",
                 $"{AppDisplayName} nach der Installation starten",
+                "Lange Dateipfade aktivieren (Windows LongPathsEnabled)",
+                ".pkg-Dateien mit STORM PS4 PKG SENDER verknüpfen",
                 "Abbrechen", "Schließen", "Installieren", "Fertig",
                 "Laufende Prozesse werden beendet...",
                 "Zertifikat STORM SERTIFICATE (SIGNATURE) wird registriert...",
@@ -1427,6 +1433,8 @@ namespace StormPs4PkgSender.Installer
                 "Add Windows Firewall Inbound and Outbound Exceptions",
                 "Register Unified Certificate STORM SERTIFICATE (SIGNATURE)",
                 $"Launch {AppDisplayName} after installation",
+                "Enable long file paths (Windows LongPathsEnabled)",
+                "Associate .pkg files with STORM PS4 PKG SENDER",
                 "Cancel", "Close", "Install", "Done",
                 "Stopping running processes...",
                 "Registering STORM SERTIFICATE (SIGNATURE)...",
@@ -1452,6 +1460,8 @@ namespace StormPs4PkgSender.Installer
                 "Añadir excepciones al Firewall de Windows (TCP/UDP)",
                 "Registrar certificado STORM SERTIFICATE (SIGNATURE)",
                 $"Iniciar {AppDisplayName} al finalizar",
+                "Habilitar rutas largas (Windows LongPathsEnabled)",
+                "Asociar archivos .pkg con STORM PS4 PKG SENDER",
                 "Cancelar", "Cerrar", "Instalar", "Listo",
                 "Deteniendo procesos en ejecución...",
                 "Registrando STORM SERTIFICATE (SIGNATURE)...",
@@ -1477,6 +1487,8 @@ namespace StormPs4PkgSender.Installer
                 "Ajouter les exceptions du Pare-feu Windows (TCP/UDP)",
                 "Enregistrer le certificat STORM SERTIFICATE (SIGNATURE)",
                 $"Lancer {AppDisplayName} après l'installation",
+                "Activer les chemins longs (Windows LongPathsEnabled)",
+                "Associer les fichiers .pkg à STORM PS4 PKG SENDER",
                 "Annuler", "Fermer", "Installer", "Terminé",
                 "Arrêt des processus en cours...",
                 "Enregistrement de STORM SERTIFICATE (SIGNATURE)...",
@@ -1502,6 +1514,8 @@ namespace StormPs4PkgSender.Installer
                 "Aggiungi eccezioni a Windows Firewall (TCP/UDP)",
                 "Registra certificato STORM SERTIFICATE (SIGNATURE)",
                 $"Avvia {AppDisplayName} dopo l'installazione",
+                "Abilita percorsi lunghi (Windows LongPathsEnabled)",
+                "Associa i file .pkg a STORM PS4 PKG SENDER",
                 "Annulla", "Chiudi", "Installa", "Fatto",
                 "Arresto dei processi in esecuzione...",
                 "Registrazione di STORM SERTIFICATE (SIGNATURE)...",
@@ -1527,6 +1541,8 @@ namespace StormPs4PkgSender.Installer
                 "Adicionar exceções no Firewall do Windows (TCP/UDP)",
                 "Registrar certificado STORM SERTIFICATE (SIGNATURE)",
                 $"Iniciar {AppDisplayName} após a instalação",
+                "Ativar caminhos longos (Windows LongPathsEnabled)",
+                "Associar arquivos .pkg ao STORM PS4 PKG SENDER",
                 "Cancelar", "Fechar", "Instalar", "Concluído",
                 "Encerrando processos em execução...",
                 "Registrando STORM SERTIFICATE (SIGNATURE)...",
@@ -1552,6 +1568,8 @@ namespace StormPs4PkgSender.Installer
                 "Thêm ngoại lệ Tường lửa Windows (TCP/UDP)",
                 "Đăng ký chứng chỉ STORM SERTIFICATE (SIGNATURE)",
                 $"Mở {AppDisplayName} sau khi cài đặt",
+                "Bật đường dẫn dài (Windows LongPathsEnabled)",
+                "Liên kết tệp .pkg với STORM PS4 PKG SENDER",
                 "Hủy", "Đóng", "Cài đặt", "Hoàn tất",
                 "Đang dừng các tiến trình đang chạy...",
                 "Đang đăng ký STORM SERTIFICATE (SIGNATURE)...",
@@ -1577,6 +1595,8 @@ namespace StormPs4PkgSender.Installer
                 "Дадаць выключэнні Брандмаўэра Windows (TCP/UDP)",
                 "Зарэгістраваць сертыфікат STORM SERTIFICATE (SIGNATURE)",
                 $"Запусціць {AppDisplayName} пасля ўсталёўкі",
+                "Уключыць доўгія шляхі (Windows LongPathsEnabled)",
+                "Асацыяваць файлы .pkg са STORM PS4 PKG SENDER",
                 "Адмена", "Закрыць", "Усталяваць", "Гатова",
                 "Спыненне запушчаных працэсаў...",
                 "Рэгістрацыя сертыфіката STORM SERTIFICATE (SIGNATURE)...",
@@ -1602,6 +1622,8 @@ namespace StormPs4PkgSender.Installer
                 "Добавить в исключения Брандмауэра Windows (TCP/UDP)",
                 "Зарегистрировать единый сертификат STORM SERTIFICATE (SIGNATURE)",
                 $"Запустить {AppDisplayName} сразу после завершения установки",
+                "Включить длинные пути (Windows LongPathsEnabled)",
+                "Ассоциировать файлы .pkg со STORM PS4 PKG SENDER",
                 "Отмена", "Закрыть", "Установить", "Готово",
                 "Остановка запущенных процессов...",
                 "Регистрация сертификата STORM SERTIFICATE (SIGNATURE)...",
@@ -1627,6 +1649,8 @@ namespace StormPs4PkgSender.Installer
                 "Додати виключення Брандмауера Windows (TCP/UDP)",
                 "Зареєструвати сертифікат STORM SERTIFICATE (SIGNATURE)",
                 $"Запустити {AppDisplayName} після встановлення",
+                "Увімкнути довгі шляхи (Windows LongPathsEnabled)",
+                "Асоціювати файли .pkg зі STORM PS4 PKG SENDER",
                 "Скасувати", "Закрити", "Встановити", "Готово",
                 "Зупинка запущених процесів...",
                 "Реєстрація сертифіката STORM SERTIFICATE (SIGNATURE)...",
@@ -1652,6 +1676,8 @@ namespace StormPs4PkgSender.Installer
                 "ونڈوز فائر وال استثناء شامل کریں (TCP/UDP)",
                 "سرٹیفکیٹ STORM SERTIFICATE (SIGNATURE) رجسٹر کریں",
                 $"تنصیب کے بعد {AppDisplayName} چلائیں",
+                "طویل فائل پاتھ فعال کریں (Windows LongPathsEnabled)",
+                ".pkg فائلوں کو STORM PS4 PKG SENDER سے منسلک کریں",
                 "منسوخ", "بند کریں", "انسٹال کریں", "مکمل",
                 "چلنے والے عمل روکے جا رہے ہیں...",
                 "STORM SERTIFICATE (SIGNATURE) رجسٹر کیا جا رہا ہے...",
@@ -1677,6 +1703,8 @@ namespace StormPs4PkgSender.Installer
                 "إضافة استثناءات جدار حماية Windows (TCP/UDP)",
                 "تسجيل شهادة STORM SERTIFICATE (SIGNATURE)",
                 $"تشغيل {AppDisplayName} بعد التثبيت",
+                "تمكين المسارات الطويلة (Windows LongPathsEnabled)",
+                "ربط ملفات .pkg ببرنامج STORM PS4 PKG SENDER",
                 "إلغاء", "إغلاق", "تثبيت", "تم",
                 "جارٍ إيقاف العمليات قيد التشغيل...",
                 "جارٍ تسجيل STORM SERTIFICATE (SIGNATURE)...",
@@ -1702,6 +1730,8 @@ namespace StormPs4PkgSender.Installer
                 "Windows फ़ायरवॉल अपवाद जोड़ें (TCP/UDP)",
                 "प्रमाणपत्र STORM SERTIFICATE (SIGNATURE) पंजीकृत करें",
                 $"इंस्टॉलेशन के बाद {AppDisplayName} चलाएँ",
+                "लंबे फ़ाइल पथ सक्षम करें (Windows LongPathsEnabled)",
+                ".pkg फ़ाइलों को STORM PS4 PKG SENDER से संबद्ध करें",
                 "रद्द करें", "बंद करें", "इंस्टॉल करें", "पूर्ण",
                 "चल रही प्रक्रियाएँ रोकी जा रही हैं...",
                 "STORM SERTIFICATE (SIGNATURE) पंजीकृत हो रहा है...",
@@ -1727,6 +1757,8 @@ namespace StormPs4PkgSender.Installer
                 "Windows ফায়ারওয়াল ব্যতিক্রম যোগ করুন (TCP/UDP)",
                 "STORM SERTIFICATE (SIGNATURE) সার্টিফিকেট নিবন্ধন করুন",
                 $"ইনস্টল শেষে {AppDisplayName} চালু করুন",
+                "দীর্ঘ ফাইল পাথ সক্রিয় করুন (Windows LongPathsEnabled)",
+                ".pkg ফাইলগুলো STORM PS4 PKG SENDER এর সাথে যুক্ত করুন",
                 "বাতিল", "বন্ধ করুন", "ইনস্টল করুন", "সম্পন্ন",
                 "চলমান প্রসেস বন্ধ করা হচ্ছে...",
                 "STORM SERTIFICATE (SIGNATURE) নিবন্ধন করা হচ্ছে...",
@@ -1752,6 +1784,8 @@ namespace StormPs4PkgSender.Installer
                 "Windows ファイアウォール例外を追加 (TCP/UDP)",
                 "証明書 STORM SERTIFICATE (SIGNATURE) を登録",
                 $"完了後に {AppDisplayName} を起動",
+                "長いファイルパスを有効にする (Windows LongPathsEnabled)",
+                ".pkg ファイルを STORM PS4 PKG SENDER に関連付ける",
                 "キャンセル", "閉じる", "インストール", "完了",
                 "実行中のプロセスを終了しています...",
                 "STORM SERTIFICATE (SIGNATURE) を登録しています...",
@@ -1777,6 +1811,8 @@ namespace StormPs4PkgSender.Installer
                 "添加 Windows 防火墙例外规则 (TCP/UDP)",
                 "注册统一证书 STORM SERTIFICATE (SIGNATURE)",
                 $"安装完成后启动 {AppDisplayName}",
+                "启用长文件路径支持 (Windows LongPathsEnabled)",
+                "将 .pkg 文件关联到 STORM PS4 PKG SENDER",
                 "取消", "关闭", "安装", "完成",
                 "正在停止运行中的进程...",
                 "正在注册 STORM SERTIFICATE (SIGNATURE)...",
@@ -2096,7 +2132,7 @@ namespace StormPs4PkgSender.Installer
             const int OptionStartY = 192;
             const int OptionHeight = 26;
             const int OptionStepY = 28;
-            const int OptionCount = 5;
+            const int OptionCount = 7;
             int extraH = Math.Max(0, OptionCount - BaseOptionCount) * OptionStepY;
             this.ClientSize = new Size(840, 580 + extraH);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -2284,9 +2320,11 @@ namespace StormPs4PkgSender.Installer
             chkFirewall = new StormCheckBox { Checked = true };
             chkInstallCert = new StormCheckBox { Checked = true };
             chkRunAfter = new StormCheckBox { Checked = true };
+            chkLongPaths = new StormCheckBox { Checked = true };
+            chkAssocPkg = new StormCheckBox { Checked = true };
             StormCheckBox[] allOptions = new[]
             {
-                chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter
+                chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg
             };
             for (int i = 0; i < allOptions.Length; i++)
             {
@@ -2365,13 +2403,15 @@ namespace StormPs4PkgSender.Installer
             chkFirewall.Text = lp.OptFirewall;
             chkInstallCert.Text = lp.OptCert;
             chkRunAfter.Text = lp.OptRunAfter;
+            chkLongPaths.Text = lp.OptLongPaths;
+            chkAssocPkg.Text = lp.OptAssocPkg;
             btnCancel.Text = isCompleted ? lp.CloseBtn : lp.Cancel;
             btnInstall.Text = isCompleted ? lp.DoneBtn : lp.Install;
 
             foreach (Control c in new Control[]
             {
                 lblModeTitle, rbStandard, rbPortable, lblPathTitle, lblDropHint, lblOptionsTitle,
-                chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, lblStatus,
+                chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg, lblStatus,
                 lblPercent, progressBar, btnBrowse, btnCancel, btnInstall
             })
             {
@@ -2384,7 +2424,7 @@ namespace StormPs4PkgSender.Installer
             if (lblSubtitle.RightToLeft != rtl) lblSubtitle.RightToLeft = rtl;
             btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
             rbStandard.Invalidate(); rbPortable.Invalidate();
-            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg })
                 cb.Invalidate();
         }
 
@@ -2441,7 +2481,7 @@ namespace StormPs4PkgSender.Installer
                 rb.ForeColor = fg;
                 rb.Invalidate();
             }
-            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg })
             {
                 cb.BackColor = bg;
                 cb.InputBackColor = inputBg;
@@ -2499,7 +2539,7 @@ namespace StormPs4PkgSender.Installer
             var optFont = CreateOwnedFont(nextContent, spec, 9.1f, FontStyle.Regular);
             rbStandard.Font = optFont;
             rbPortable.Font = optFont;
-            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg })
                 cb.Font = optFont;
             txtInstallPath.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
             txtInstallPath.CenterInnerTextBox();
@@ -2561,7 +2601,7 @@ namespace StormPs4PkgSender.Installer
                 rb.AccentColor = currentAccent;
                 rb.Invalidate();
             }
-            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter })
+            foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg })
             {
                 cb.AccentColor = currentAccent;
                 cb.Invalidate();
@@ -2583,12 +2623,14 @@ namespace StormPs4PkgSender.Installer
                 txtInstallPath.Text = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, AppFolderName);
                 chkDesktop.Checked = false;
                 chkStartMenu.Checked = false;
+                chkAssocPkg.Checked = false;
             }
             else
             {
                 txtInstallPath.Text = GetDefaultStandardPath(detectedInstallLocation);
                 chkDesktop.Checked = true;
                 chkStartMenu.Checked = true;
+                chkAssocPkg.Checked = true;
             }
         }
 
@@ -2634,7 +2676,9 @@ namespace StormPs4PkgSender.Installer
                     chkDesktop.Checked,
                     chkStartMenu.Checked,
                     chkFirewall.Checked,
-                    chkInstallCert.Checked);
+                    chkInstallCert.Checked,
+                    chkLongPaths.Checked,
+                    chkAssocPkg.Checked);
 
                 await Task.Run(() => PerformInstall(opts, (pct, stepKey) =>
                 {
@@ -2664,16 +2708,23 @@ namespace StormPs4PkgSender.Installer
                 lblStatus.Text = currentPack.StepDone;
                 isCompleted = true;
                 btnInstall.Text = currentPack.DoneBtn;
-                btnInstall.Enabled = true;
                 btnCancel.Text = currentPack.CloseBtn;
-                btnInstall.Invalidate();
-                btnCancel.Invalidate();
-
                 if (chkRunAfter.Checked && File.Exists(targetExe))
                 {
+                    btnInstall.Enabled = false;
+                    btnCancel.Enabled = false;
+                    btnInstall.Invalidate();
+                    btnCancel.Invalidate();
                     Process.Start(new ProcessStartInfo { FileName = targetExe, WorkingDirectory = targetDir, UseShellExecute = true });
                     await Task.Delay(350);
                     this.Close();
+                }
+                else
+                {
+                    btnInstall.Enabled = true;
+                    btnCancel.Enabled = true;
+                    btnInstall.Invalidate();
+                    btnCancel.Invalidate();
                 }
             }
             catch (Exception ex)
@@ -2691,7 +2742,9 @@ namespace StormPs4PkgSender.Installer
             bool DesktopShortcut,
             bool StartMenuShortcut,
             bool FirewallRules,
-            bool InstallCert);
+            bool InstallCert,
+            bool EnableLongPaths = true,
+            bool AssocPkg = true);
 
         internal static void PerformInstall(InstallOptions opts, Action<int, string>? onProgress = null)
         {
@@ -2813,6 +2866,32 @@ namespace StormPs4PkgSender.Installer
                 key?.SetValue("UninstallString", $"\"{uninstExe}\" --uninstall");
             }
 
+            if (opts.EnableLongPaths)
+            {
+                try
+                {
+                    using var fsKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\FileSystem", writable: true);
+                    fsKey?.SetValue("LongPathsEnabled", 1, RegistryValueKind.DWord);
+                }
+                catch { }
+            }
+
+            if (!opts.Portable && opts.AssocPkg)
+            {
+                try
+                {
+                    using var extKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.pkg");
+                    extKey?.SetValue("", "STORM.PS4.PKG");
+                    using var progKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\STORM.PS4.PKG");
+                    progKey?.SetValue("", "PlayStation 4 Package (PKG)");
+                    using var iconKey = progKey?.CreateSubKey("DefaultIcon");
+                    iconKey?.SetValue("", File.Exists(targetIco) ? $"{targetIco},0" : $"{targetExe},0");
+                    using var cmdKey = progKey?.CreateSubKey(@"shell\open\command");
+                    cmdKey?.SetValue("", $"\"{targetExe}\" \"%1\"");
+                }
+                catch { }
+            }
+
             if (opts.FirewallRules)
             {
                 onProgress?.Invoke(95, "firewall");
@@ -2854,6 +2933,16 @@ namespace StormPs4PkgSender.Installer
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER", throwOnMissingSubKey: false);
+            }
+            catch { }
+            try
+            {
+                using var extKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes\.pkg", writable: true);
+                if (string.Equals(extKey?.GetValue("") as string, "STORM.PS4.PKG", StringComparison.OrdinalIgnoreCase))
+                {
+                    extKey?.DeleteValue("", throwOnMissingValue: false);
+                }
+                Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\STORM.PS4.PKG", throwOnMissingSubKey: false);
             }
             catch { }
 
@@ -2995,7 +3084,7 @@ namespace StormPs4PkgSender.Installer
             if (silent || autoRun)
             {
                 string target = InstallerForm.GetDefaultStandardPath(null);
-                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(target, false, true, true, true, true));
+                InstallerForm.PerformInstall(new InstallerForm.InstallOptions(target, false, true, true, true, true, true, true));
                 if (autoRun)
                 {
                     string exePath = Path.Combine(target, "STORM PS4 PKG SENDER.exe");

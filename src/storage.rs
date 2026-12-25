@@ -265,8 +265,21 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
         if let Ok(txt) = fs::read_to_string(cand) {
             let clean = txt.trim_start_matches('\u{feff}');
             if let Ok(mut s) = serde_json::from_str::<AppSettings>(clean) {
+                let prev_ver = s.version.clone();
                 s.version = crate::models::APP_VERSION.to_string();
                 s.language = normalize_setting_lang(&s.language);
+                let is_legacy_ver = prev_ver.is_empty()
+                    || prev_ver.starts_with("1.")
+                    || prev_ver.starts_with("2.0")
+                    || prev_ver.starts_with("2.1")
+                    || prev_ver.starts_with("2.2");
+                if s.font.trim().is_empty()
+                    || (is_legacy_ver
+                        && (s.font.eq_ignore_ascii_case("Inter")
+                            || s.font.eq_ignore_ascii_case("Inter Variable")))
+                {
+                    s.font = "Century Gothic".to_string();
+                }
                 if s.download_dir.is_empty() {
                     s.download_dir = paths.downloads_dir.to_string_lossy().to_string();
                 }

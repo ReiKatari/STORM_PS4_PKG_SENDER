@@ -274,6 +274,412 @@ async fn browse_catorrent(query: &str, page: u32) -> Result<Vec<PortalGame>> {
     Ok(out)
 }
 
+fn parse_part_role_and_index(text: &str, url: &str) -> (String, u32) {
+    let hay = format!("{text} {url}");
+    let low = hay.to_lowercase();
+    let part_index = {
+        static RE_PART: OnceLock<Regex> = OnceLock::new();
+        static RE_DOT: OnceLock<Regex> = OnceLock::new();
+        let p_re = RE_PART.get_or_init(|| Regex::new(r"(?i)(?:part|часть|vol(?:ume)?|том)[\s._-]*(\d{1,3})").unwrap());
+        let d_re = RE_DOT.get_or_init(|| Regex::new(r"(?i)\.(\d{3})(?:$|[?#])").unwrap());
+        p_re.captures(&hay)
+            .and_then(|c| c[1].parse::<u32>().ok())
+            .or_else(|| d_re.captures(url).and_then(|c| c[1].parse::<u32>().ok()))
+            .unwrap_or(0)
+    };
+    let role = if low.contains("backport") || low.contains("бэкпорт") || low.contains("фикс") || low.contains("fix ") || low.contains("[fix") {
+        "backport"
+    } else if low.contains("dlc") || low.contains("дополнен") {
+        "dlc"
+    } else if low.contains("update") || low.contains("patch") || low.contains("обновлен") || low.contains("патч") {
+        "update"
+    } else if part_index > 0 {
+        "part"
+    } else if low.contains("base") || low.contains("основн") || low.contains("игра") || low.contains("game") {
+        "base"
+    } else {
+        "bundle"
+    };
+    (role.to_string(), part_index)
+}
+
+fn extract_size_hint(text: &str) -> String {
+    static SZ_RE: OnceLock<Regex> = OnceLock::new();
+    SZ_RE.get_or_init(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?\s*(?:GB|MB|ГБ|МБ|TB|ТБ))").unwrap())
+        .captures(text)
+        .map(|c| c[1].replace(',', "."))
+        .unwrap_or_default()
+}
+
+fn detect_cloud_provider(url: &str) -> Option<(&'static str, bool)> {
+    let low = url.to_ascii_lowercase();
+    let table: &[(&str, &str, bool)] = &[
+        ("disk.yandex.", "Yandex.Disk", false),
+        ("cloud.mail.ru", "Mail.ru Cloud", false),
+        ("drive.google.com", "Google Drive", false),
+        ("mega.nz", "MEGA", false),
+        ("mediafire.com", "MediaFire", false),
+        ("dropbox.com", "Dropbox", false),
+        ("pixeldrain.com", "PixelDrain", false),
+        ("gofile.io", "GoFile", false),
+        ("vikingfile.com", "VikingFile", false),
+        ("buzzheavier.com", "BuzzHeavier", false),
+        ("1fichier.com", "1Fichier", false),
+        ("wdfiles.ru", "WDfiles", false),
+        ("workupload.com", "WorkUpload", false),
+        ("terabox", "Terabox", false),
+        ("qiwi.gg", "Qiwi.gg", false),
+        ("send.cm", "Send.cm", false),
+        ("github.com/", "GitHub Releases", false),
+        ("filecrypt.", "Filecrypt", true),
+        ("downloadgameps3.net", "DLPS Mirror (Browser Check)", true),
+        ("ouo.", "Ouo Mirror (Browser Check)", true),
+    ];
+    for &(needle, name, browser_check) in table {
+        if low.contains(needle) {
+            if needle == "github.com/" && !low.contains("/releases/") {
+                continue;
+            }
+            return Some((name, browser_check));
+        }
+    }
+    None
+}
+
+fn classify_link_kind(url: &str, label: &str, is_browser_page: bool) -> &'static str {
+    let u_low = url.to_ascii_lowercase();
+    let l_low = label.to_lowercase();
+    let u_path = u_low.split(['?', '#']).next().unwrap_or(&u_low);
+    if is_browser_page {
+        return "page";
+    }
+    if u_low.starts_with("magnet:") {
+        return "magnet";
+    }
+    if u_path.ends_with(".torrent") || l_low.contains(".torrent") || l_low.contains("торрент") || l_low.contains("torrent") {
+        return "torrent";
+    }
+    let has_part_ext = u_path.contains(".part") && u_path.ends_with(".rar")
+        || (u_path.len() >= 4
+            && u_path[u_path.len() - 4..].starts_with('.')
+            && u_path[u_path.len() - 3..].bytes().all(|b| b.is_ascii_digit()));
+    if has_part_ext || l_low.contains(".part") || l_low.contains("part ") || l_low.contains("часть ") {
+        return "multipart";
+    }
+    if u_path.ends_with(".pkg") || l_low.contains(".pkg") {
+        return "pkg";
+    }
+    if matches!(u_path.rsplit('.').next(), Some("zip" | "rar" | "7z" | "tar" | "zst" | "gz" | "bz2" | "xz" | "lz4"))
+        || l_low.contains(".zip")
+        || l_low.contains(".rar")
+        || l_low.contains(".7z")
+        || l_low.contains("архив")
+        || l_low.contains("archive")
+    {
+        return "archive";
+    }
+    if detect_cloud_provider(url).is_some() {
+        return "cloud";
+    }
+    "direct"
+}
+
+fn nearest_section_context(html: &str, byte_pos: usize) -> String {
+    let start = byte_pos.saturating_sub(420);
+    let slice = &html[start..byte_pos];
+    static SEC_RE: OnceLock<Regex> = OnceLock::new();
+    let re = SEC_RE.get_or_init(|| {
+        Regex::new(r#"(?is)<(?:h[1-5]|strong|b|summary|caption)[^>]*>(.*?)</(?:h[1-5]|strong|b|summary|caption)>|class=["'][^"']*(?:title_spoiler|spoiler_title)[^"']*["'][^>]*>([^<]+)"#).unwrap()
+    });
+    let mut best = String::new();
+    for cap in re.captures_iter(slice) {
+        let raw = cap.get(1).or_else(|| cap.get(2)).map(|m| m.as_str()).unwrap_or("");
+        let clean = strip_tags(raw);
+        if clean.len() >= 2 && clean.len() <= 140 {
+            best = clean;
+        }
+    }
+    best
+}
+
+/// Unified structured link extractor supporting multi-source, multi-archive, multi-part,
+/// multi-PKG, DLE attachments, Torfiles downloads, magnets, and 18+ cloud hosters.
+pub fn extract_structured_portal_links(html: &str, base_url: &str, site: &str) -> (Vec<PortalLink>, bool) {
+    static A_RE: OnceLock<Regex> = OnceLock::new();
+    static DLE_DL_RE: OnceLock<Regex> = OnceLock::new();
+    static GO_RE: OnceLock<Regex> = OnceLock::new();
+    static MAG_RE: OnceLock<Regex> = OnceLock::new();
+    static TORF_RE: OnceLock<Regex> = OnceLock::new();
+
+    let a_re = A_RE.get_or_init(|| Regex::new(r#"(?is)<a[^>]+href=["']([^"'#]+)["'][^>]*>(.*?)</a>"#).unwrap());
+    let dle_re = DLE_DL_RE.get_or_init(|| Regex::new(r"(?i)/index\.php\?do=download&(?:amp;)?id=(\d+)").unwrap());
+    let go_re = GO_RE.get_or_init(|| Regex::new(r"do=go&(?:amp;)?url=([A-Za-z0-9%+/=_-]+)").unwrap());
+    let mag_re = MAG_RE.get_or_init(|| Regex::new(r#"magnet:\?xt=urn:btih:[A-Za-z0-9]+[^"'<\s]*"#).unwrap());
+    let torf_re = TORF_RE.get_or_init(|| Regex::new(r"(?i)/load/0-0-0-\d+-20").unwrap());
+
+    let mut links: Vec<PortalLink> = Vec::new();
+    let mut needs_browser = false;
+    let mut seen = HashSet::<String>::new();
+
+    let push_link = |links: &mut Vec<PortalLink>, seen: &mut HashSet<String>, mut link: PortalLink| {
+        link.url = link.url.replace("&amp;", "&").trim().to_string();
+        if link.url.is_empty() || !seen.insert(link.url.clone()) {
+            return;
+        }
+        links.push(link);
+    };
+
+    for m_cap in a_re.captures_iter(html) {
+        let full = m_cap.get(0).unwrap();
+        let raw_href = m_cap[1].replace("&amp;", "&");
+        let label_clean = strip_tags(&m_cap[2]);
+        let sec_ctx = nearest_section_context(html, full.start());
+        let ctx_combined = if sec_ctx.is_empty() { label_clean.clone() } else { format!("{sec_ctx} {label_clean}") };
+
+        // Decode DLE redirector `do=go&url=<base64>`
+        let resolved_url = if let Some(gc) = go_re.captures(&raw_href) {
+            let enc = url::form_urlencoded::parse(format!("u={}", &gc[1]).as_bytes())
+                .next()
+                .map(|(_, v)| v.to_string())
+                .unwrap_or_default();
+            if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(enc.trim()) {
+                let dec = String::from_utf8_lossy(&raw).trim().to_string();
+                if dec.starts_with("http") { dec } else { abs_url(base_url, &raw_href) }
+            } else {
+                abs_url(base_url, &raw_href)
+            }
+        } else if raw_href.starts_with("magnet:") {
+            raw_href.clone()
+        } else {
+            abs_url(base_url, &raw_href)
+        };
+
+        let low = resolved_url.to_ascii_lowercase();
+        if low.contains("guide-download") || low.contains("jdownload") || low.contains("blogger.googleusercontent") {
+            continue;
+        }
+
+        if let Some(dc) = dle_re.captures(&resolved_url) {
+            let id = &dc[1];
+            let clean_url = format!("{}/index.php?do=download&id={id}", base_url.trim_end_matches('/'));
+            let lbl = if label_clean.len() >= 2 { label_clean.clone() } else { format!("File #{id}") };
+            let raw_kind = classify_link_kind(&clean_url, &ctx_combined, false);
+            let kind = if raw_kind == "direct" { "torrent" } else { raw_kind };
+            let (role, idx) = parse_part_role_and_index(&ctx_combined, &clean_url);
+            let size_hint = extract_size_hint(&ctx_combined);
+            let group = if kind == "torrent" {
+                format!("{site} (Torrent)")
+            } else {
+                format!("{site} (Files)")
+            };
+            push_link(&mut links, &mut seen, PortalLink {
+                label: lbl,
+                url: clean_url,
+                kind: kind.into(),
+                provider: site.into(),
+                group,
+                part_role: role,
+                part_index: idx,
+                size_hint,
+            });
+            continue;
+        }
+
+        if torf_re.is_match(&resolved_url) {
+            let lbl = if label_clean.len() >= 2 { label_clean.clone() } else { "Torrent File".into() };
+            let (role, idx) = parse_part_role_and_index(&ctx_combined, &resolved_url);
+            push_link(&mut links, &mut seen, PortalLink {
+                label: lbl,
+                url: resolved_url,
+                kind: "torrent".into(),
+                provider: "torfiles.ru".into(),
+                group: "torfiles.ru (Torrent)".into(),
+                part_role: role,
+                part_index: idx,
+                size_hint: extract_size_hint(&ctx_combined),
+            });
+            continue;
+        }
+
+        if low.starts_with("magnet:") {
+            let (role, idx) = parse_part_role_and_index(&ctx_combined, &resolved_url);
+            push_link(&mut links, &mut seen, PortalLink {
+                label: if label_clean.len() >= 2 { label_clean } else { "Magnet".into() },
+                url: resolved_url,
+                kind: "magnet".into(),
+                provider: "Magnet".into(),
+                group: "Torrent / Magnet".into(),
+                part_role: role,
+                part_index: idx,
+                size_hint: extract_size_hint(&ctx_combined),
+            });
+            continue;
+        }
+
+        let cloud_hit = detect_cloud_provider(&resolved_url);
+        let u_path = low.split(['?', '#']).next().unwrap_or(&low);
+        let is_direct_file = u_path.ends_with(".pkg")
+            || u_path.ends_with(".torrent")
+            || u_path.ends_with(".zip")
+            || u_path.ends_with(".rar")
+            || u_path.ends_with(".7z")
+            || u_path.ends_with(".tar.gz")
+            || u_path.ends_with(".tar.zst")
+            || (u_path.len() >= 4
+                && u_path[u_path.len() - 4..].starts_with('.')
+                && u_path[u_path.len() - 3..].bytes().all(|b| b.is_ascii_digit()));
+
+        if let Some((provider, browser_check)) = cloud_hit {
+            if browser_check {
+                needs_browser = true;
+            }
+            let kind = classify_link_kind(&resolved_url, &ctx_combined, browser_check);
+            let (role, idx) = parse_part_role_and_index(&ctx_combined, &resolved_url);
+            let lbl = if label_clean.len() >= 2 { label_clean } else { provider.into() };
+            push_link(&mut links, &mut seen, PortalLink {
+                label: lbl,
+                url: resolved_url,
+                kind: kind.into(),
+                provider: provider.into(),
+                group: provider.into(),
+                part_role: role,
+                part_index: idx,
+                size_hint: extract_size_hint(&ctx_combined),
+            });
+        } else if is_direct_file {
+            let kind = classify_link_kind(&resolved_url, &ctx_combined, false);
+            let (role, idx) = parse_part_role_and_index(&ctx_combined, &resolved_url);
+            let host = url::Url::parse(&resolved_url)
+                .ok()
+                .and_then(|u| u.host_str().map(String::from))
+                .unwrap_or_else(|| site.to_string());
+            let fallback_name = resolved_url
+                .rsplit('/')
+                .next()
+                .unwrap_or("file")
+                .split(['?', '#'])
+                .next()
+                .unwrap_or("file")
+                .to_string();
+            let lbl = if label_clean.len() >= 2 { label_clean } else { fallback_name };
+            push_link(&mut links, &mut seen, PortalLink {
+                label: lbl,
+                url: resolved_url,
+                kind: kind.into(),
+                provider: host.clone(),
+                group: host,
+                part_role: role,
+                part_index: idx,
+                size_hint: extract_size_hint(&ctx_combined),
+            });
+        }
+    }
+
+    // Standalone magnet URLs not wrapped in <a>
+    for m in mag_re.find_iter(html) {
+        let u = m.as_str().replace("&amp;", "&");
+        push_link(&mut links, &mut seen, PortalLink {
+            label: "Magnet".into(),
+            url: u,
+            kind: "magnet".into(),
+            provider: "Magnet".into(),
+            group: "Torrent / Magnet".into(),
+            part_role: "bundle".into(),
+            part_index: 0,
+            size_hint: String::new(),
+        });
+    }
+
+    // Standalone cloud links not wrapped in <a>
+    for c in extract_cloud_links(html) {
+        let kind = classify_link_kind(&c.url, &c.provider, false);
+        let (role, idx) = parse_part_role_and_index(&c.provider, &c.url);
+        push_link(&mut links, &mut seen, PortalLink {
+            label: c.provider.clone(),
+            url: c.url,
+            kind: kind.into(),
+            provider: c.provider.clone(),
+            group: c.provider,
+            part_role: role,
+            part_index: idx,
+            size_hint: String::new(),
+        });
+    }
+
+    // Sort multi-part items numerically within each group while preserving group order
+    links.sort_by(|a, b| {
+        a.group
+            .cmp(&b.group)
+            .then_with(|| a.part_index.cmp(&b.part_index))
+    });
+
+    (links, needs_browser)
+}
+
+pub fn parse_content_disposition_filename(header_val: &str) -> Option<String> {
+    let clean = |s: &str| -> Option<String> {
+        let base = s.trim().trim_matches('"').trim_matches('\'');
+        let last = base.rsplit(['/', '\\']).next().unwrap_or(base);
+        let safe: String = last
+            .chars()
+            .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control())
+            .collect();
+        let trimmed = safe.trim().trim_matches('.').to_string();
+        if trimmed.len() >= 3 { Some(trimmed) } else { None }
+    };
+    static RE_STAR: OnceLock<Regex> = OnceLock::new();
+    static RE_PLAIN: OnceLock<Regex> = OnceLock::new();
+    if let Some(c) = RE_STAR
+        .get_or_init(|| Regex::new(r#"(?i)filename\*\s*=\s*(?:UTF-8|utf-8)''([^;\s]+)"#).unwrap())
+        .captures(header_val)
+    {
+        let decoded = url::form_urlencoded::parse(format!("f={}", &c[1]).as_bytes())
+            .next()
+            .map(|(_, v)| v.to_string())
+            .unwrap_or_else(|| c[1].to_string());
+        if let Some(name) = clean(&decoded) {
+            return Some(name);
+        }
+    }
+    if let Some(c) = RE_PLAIN
+        .get_or_init(|| Regex::new(r#"(?i)filename\s*=\s*(?:"([^"]+)"|([^;\s]+))"#).unwrap())
+        .captures(header_val)
+    {
+        let raw = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("");
+        if let Some(name) = clean(raw) {
+            return Some(name);
+        }
+    }
+    None
+}
+
+pub fn sniff_magic_extension(path: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut f = File::open(path).ok()?;
+    let mut buf = [0u8; 4096];
+    let n = f.read(&mut buf).ok()?;
+    let b = &buf[..n];
+    if b.len() >= 4 && &b[..4] == b"\x7FCNT" {
+        return Some("pkg");
+    }
+    if b.len() >= 4 && (&b[..4] == b"PK\x03\x04" || &b[..4] == b"PK\x05\x06") {
+        return Some("zip");
+    }
+    if b.len() >= 6 && &b[..6] == b"7z\xBC\xAF\x27\x1C" {
+        return Some("7z");
+    }
+    if b.len() >= 7 && &b[..7] == b"Rar!\x1A\x07\x00" {
+        return Some("rar");
+    }
+    if b.len() >= 8 && &b[..8] == b"Rar!\x1A\x07\x01\x00" {
+        return Some("rar");
+    }
+    if b.len() >= 20 && b[0] == b'd' && b.windows(6).any(|w| w == b"4:info") {
+        return Some("torrent");
+    }
+    None
+}
+
 async fn detail_catorrent(url: &str) -> Result<PortalDetail> {
     let (_, html) = cf_bypass::smart_fetch_text(
         url,
@@ -285,30 +691,7 @@ async fn detail_catorrent(url: &str) -> Result<PortalDetail> {
     let h1 = Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>")?.captures(&html).map(|c| strip_tags(&c[1])).unwrap_or_default();
     let cover = Regex::new(r#"(?:data-src|src)=["']((?:https://catorrent\.net)?/uploads/posts/[^"']+)["']"#)?
         .captures(&html).map(|c| abs_url("https://catorrent.net", &c[1])).unwrap_or_default();
-    let mut links = Vec::new();
-    let dl_re = Regex::new(r#"(?:https://catorrent\.net)?/index\.php\?do=download&(?:amp;)?id=(\d+)"#)?;
-    for cap in dl_re.captures_iter(&html) {
-        let id = &cap[1];
-        let u = format!("https://catorrent.net/index.php?do=download&id={id}");
-        if !links.iter().any(|l: &PortalLink| l.url == u) {
-            links.push(PortalLink { label: format!("Torrent #{id}"), url: u, kind: "torrent".into(), provider: "catorrent.net".into(), group: "Torrent".into() });
-        }
-    }
-    let go_re = Regex::new(r#"do=go&(?:amp;)?url=([A-Za-z0-9%+/=_-]+)"#)?;
-    for cap in go_re.captures_iter(&html) {
-        let enc = url::form_urlencoded::parse(format!("u={}", &cap[1]).as_bytes()).next().map(|(_, v)| v.to_string()).unwrap_or_default();
-        if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(enc.trim()) {
-            let dec = String::from_utf8_lossy(&raw).to_string();
-            if dec.starts_with("http") && !links.iter().any(|l| l.url == dec) {
-                links.push(PortalLink { label: "Cloud Mirror".into(), url: dec, kind: "cloud".into(), provider: "Mirror".into(), group: "Cloud".into() });
-            }
-        }
-    }
-    for c in extract_cloud_links(&html) {
-        if !links.iter().any(|l| l.url == c.url) {
-            links.push(PortalLink { label: c.provider.clone(), url: c.url, kind: "cloud".into(), provider: c.provider, group: "Cloud".into() });
-        }
-    }
+    let (links, needs_browser) = extract_structured_portal_links(&html, "https://catorrent.net", "catorrent.net");
     Ok(PortalDetail {
         site: "catorrent".into(),
         title_id: extract_cusa(&html),
@@ -322,7 +705,7 @@ async fn detail_catorrent(url: &str) -> Result<PortalDetail> {
         size_text: String::new(),
         links,
         needs_auth: false,
-        needs_browser_check: false,
+        needs_browser_check: needs_browser,
     })
 }
 
@@ -410,15 +793,7 @@ async fn detail_ps4torrent(url: &str) -> Result<PortalDetail> {
     let h1 = Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>")?.captures(&html).map(|c| strip_tags(&c[1])).unwrap_or_default();
     let cover = Regex::new(r#"(?:data-src|src)=["']((?:https://ps4torrent\.net)?/uploads/posts/[^"']+)["']"#)?
         .captures(&html).map(|c| abs_url("https://ps4torrent.net", &c[1])).unwrap_or_default();
-    let mut links = Vec::new();
-    let dl_re = Regex::new(r#"(?:https://ps4torrent\.net)?/index\.php\?do=download&(?:amp;)?id=(\d+)"#)?;
-    for cap in dl_re.captures_iter(&html) {
-        let id = &cap[1];
-        let u = format!("https://ps4torrent.net/index.php?do=download&id={id}");
-        if !links.iter().any(|l: &PortalLink| l.url == u) {
-            links.push(PortalLink { label: format!("Torrent #{id}"), url: u, kind: "torrent".into(), provider: "ps4torrent.net".into(), group: "Torrent".into() });
-        }
-    }
+    let (links, needs_browser) = extract_structured_portal_links(&html, "https://ps4torrent.net", "ps4torrent.net");
     Ok(PortalDetail {
         site: "ps4torrent".into(),
         title_id: extract_cusa(&html),
@@ -432,7 +807,7 @@ async fn detail_ps4torrent(url: &str) -> Result<PortalDetail> {
         size_text: String::new(),
         links,
         needs_auth: false,
-        needs_browser_check: false,
+        needs_browser_check: needs_browser,
     })
 }
 
@@ -519,14 +894,7 @@ async fn detail_torfiles(url: &str) -> Result<PortalDetail> {
     let h1 = Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>")?.captures(&html).map(|c| strip_tags(&c[1])).unwrap_or_default();
     let cover = Regex::new(r#"src="(/_ld/\d+/[^"]+)""#)?
         .captures(&html).map(|c| abs_url("https://torfiles.ru", &c[1])).unwrap_or_default();
-    let mut links = Vec::new();
-    let dl_re = Regex::new(r#"/load/0-0-0-\d+-20"#)?;
-    for m in dl_re.find_iter(&html) {
-        let u = abs_url("https://torfiles.ru", m.as_str());
-        if !links.iter().any(|l: &PortalLink| l.url == u) {
-            links.push(PortalLink { label: "Torrent File".into(), url: u, kind: "torrent".into(), provider: "torfiles.ru".into(), group: "Torrent".into() });
-        }
-    }
+    let (links, needs_browser) = extract_structured_portal_links(&html, "https://torfiles.ru", "torfiles.ru");
     Ok(PortalDetail {
         site: "torfiles".into(),
         title_id: extract_cusa(&html),
@@ -540,7 +908,7 @@ async fn detail_torfiles(url: &str) -> Result<PortalDetail> {
         size_text: String::new(),
         links,
         needs_auth: false,
-        needs_browser_check: false,
+        needs_browser_check: needs_browser,
     })
 }
 
@@ -756,27 +1124,7 @@ async fn detail_pshome(url: &str, cookie: &str) -> Result<PortalDetail> {
     let h1 = Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>")?.captures(&html).map(|c| strip_tags(&c[1])).unwrap_or_default();
     let cover = Regex::new(r#"(?:data-src|src)="((?:https://pshome\.org)?/uploads/posts/[^"]+)""#)?
         .captures(&html).map(|c| abs_url("https://pshome.org", &c[1])).unwrap_or_default();
-    let mut links = Vec::new();
-    let dl_re = Regex::new(r#"(?:https://pshome\.org)?/index\.php\?do=download&(?:amp;)?id=(\d+)"#)?;
-    for cap in dl_re.captures_iter(&html) {
-        let id = &cap[1];
-        let u = format!("https://pshome.org/index.php?do=download&id={id}");
-        if !links.iter().any(|l: &PortalLink| l.url == u) {
-            links.push(PortalLink { label: format!("Torrent #{id}"), url: u, kind: "torrent".into(), provider: "pshome.org".into(), group: "Torrent".into() });
-        }
-    }
-    let mag_re = Regex::new(r#"magnet:\?xt=urn:btih:[A-Za-z0-9]+[^"'<\s]*"#)?;
-    for m in mag_re.find_iter(&html) {
-        let u = m.as_str().replace("&amp;", "&");
-        if !links.iter().any(|l| l.url == u) {
-            links.push(PortalLink { label: "Magnet".into(), url: u, kind: "magnet".into(), provider: "Magnet".into(), group: "Torrent".into() });
-        }
-    }
-    for c in extract_cloud_links(&html) {
-        if !links.iter().any(|l| l.url == c.url) {
-            links.push(PortalLink { label: c.provider.clone(), url: c.url, kind: "cloud".into(), provider: c.provider, group: "Cloud".into() });
-        }
-    }
+    let (links, needs_browser) = extract_structured_portal_links(&html, "https://pshome.org", "pshome.org");
     Ok(PortalDetail {
         site: "pshome".into(),
         title_id: extract_cusa(&html),
@@ -790,7 +1138,7 @@ async fn detail_pshome(url: &str, cookie: &str) -> Result<PortalDetail> {
         size_text: String::new(),
         links,
         needs_auth: false,
-        needs_browser_check: false,
+        needs_browser_check: needs_browser,
     })
 }
 
@@ -952,30 +1300,7 @@ async fn detail_dlpsgame(url: &str, dlps_cookie: &str) -> Result<PortalDetail> {
     } else {
         Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>")?.captures(&body).map(|c| strip_tags(&c[1])).unwrap_or_else(|| slug.replace('-', " "))
     };
-    let href_re = Regex::new(r#"<a[^>]+href="(https?://[^"]+)"[^>]*>(.*?)</a>"#)?;
-
-    let mut links = Vec::new();
-    let mut needs_browser = false;
-    for cap in href_re.captures_iter(&source) {
-        let u = cap[1].replace("&amp;", "&");
-        let label = strip_tags(&cap[2]);
-        if u.contains("guide-download") || u.contains("jdownload") || u.contains("blogger.googleusercontent") { continue; }
-        let kind = if u.contains("downloadgameps3.net") || u.contains("filecrypt") || u.contains("ouo.") {
-            needs_browser = true;
-            "page"
-        } else {
-            "cloud"
-        };
-        if !links.iter().any(|l: &PortalLink| l.url == u) {
-            links.push(PortalLink {
-                label: if label.is_empty() { "Download Mirror".into() } else { label },
-                url: u.clone(),
-                kind: kind.into(),
-                provider: if u.contains("downloadgameps3.net") { "DLPS Mirror (Browser Check)".into() } else { "Cloud".into() },
-                group: "Mirrors".into(),
-            });
-        }
-    }
+    let (links, needs_browser) = extract_structured_portal_links(&source, "https://dlpsgame.com", "dlpsgame.com");
 
     Ok(PortalDetail {
         site: "dlpsgame".into(),
@@ -995,6 +1320,29 @@ async fn detail_dlpsgame(url: &str, dlps_cookie: &str) -> Result<PortalDetail> {
 }
 
 // ---------- 16-Connection Segmented HTTP Downloader (Maximum Speed!) ----------
+fn is_generic_dl_name(name: &str) -> bool {
+    let low = name.trim().to_ascii_lowercase();
+    low.is_empty()
+        || low == "download.bin"
+        || low == "index.php"
+        || low == "download"
+        || low == "file"
+        || low.ends_with(".php")
+}
+
+fn has_known_ps4_ext(path: &Path) -> bool {
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    if matches!(
+        fname.rsplit('.').next(),
+        Some("pkg" | "zip" | "rar" | "7z" | "torrent" | "tar" | "zst" | "gz" | "bz2" | "xz" | "lz4")
+    ) {
+        return true;
+    }
+    fname.len() >= 4
+        && fname[fname.len() - 4..].starts_with('.')
+        && fname[fname.len() - 3..].bytes().all(|b| b.is_ascii_digit())
+}
+
 pub async fn download_segmented_http(
     url: &str,
     dest_path: &Path,
@@ -1005,9 +1353,13 @@ pub async fn download_segmented_http(
 ) -> Result<PathBuf> {
     let client = portal_client(cookie)?;
     let conns = connections.clamp(1, 16);
-    if let Some(parent) = dest_path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
+    let treat_as_dir = dest_path.is_dir() || dest_path.extension().is_none();
+    let parent_dir = if treat_as_dir {
+        dest_path.to_path_buf()
+    } else {
+        dest_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf()
+    };
+    tokio::fs::create_dir_all(&parent_dir).await?;
 
     let head = client.head(url).send().await.ok();
     let total = head.as_ref().and_then(|r| r.content_length()).unwrap_or(0);
@@ -1017,14 +1369,64 @@ pub async fn download_segmented_http(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.eq_ignore_ascii_case("bytes"))
         .unwrap_or(false);
+    let head_cd_name = head
+        .as_ref()
+        .and_then(|r| r.headers().get(reqwest::header::CONTENT_DISPOSITION))
+        .and_then(|v| v.to_str().ok())
+        .and_then(parse_content_disposition_filename);
+
+    let mut actual_dest = if treat_as_dir {
+        let fallback = url.rsplit('/').next().unwrap_or("download.bin").split(['?', '#']).next().unwrap_or("download.bin");
+        parent_dir.join(head_cd_name.clone().unwrap_or_else(|| {
+            if is_generic_dl_name(fallback) { "download.bin".into() } else { fallback.into() }
+        }))
+    } else {
+        let cur_name = dest_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if is_generic_dl_name(cur_name) {
+            if let Some(ref real_n) = head_cd_name {
+                parent_dir.join(real_n)
+            } else {
+                dest_path.to_path_buf()
+            }
+        } else {
+            dest_path.to_path_buf()
+        }
+    };
+
+    let finalize_magic_name = |p: PathBuf| -> PathBuf {
+        if has_known_ps4_ext(&p) {
+            return p;
+        }
+        if let Some(ext) = sniff_magic_extension(&p) {
+            let renamed = p.with_extension(ext);
+            if renamed != p && fs::rename(&p, &renamed).is_ok() {
+                return renamed;
+            }
+        }
+        p
+    };
 
     if !supports_range || total < 4 * 1024 * 1024 || conns <= 1 {
         let resp = client.get(url).send().await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP download failed: {}", resp.status()));
         }
+        let get_cd_name = resp
+            .headers()
+            .get(reqwest::header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_disposition_filename);
+        if treat_as_dir || is_generic_dl_name(actual_dest.file_name().and_then(|n| n.to_str()).unwrap_or("")) {
+            if let Some(real_n) = get_cd_name {
+                actual_dest = parent_dir.join(real_n);
+            } else if let Some(seg) = resp.url().path_segments().and_then(|s| s.last()) {
+                if !is_generic_dl_name(seg) {
+                    actual_dest = parent_dir.join(seg);
+                }
+            }
+        }
         let len = resp.content_length().unwrap_or(total);
-        let mut out = File::create(dest_path)?;
+        let mut out = File::create(&actual_dest)?;
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
         while let Some(chunk) = stream.next().await {
@@ -1035,11 +1437,12 @@ pub async fn download_segmented_http(
             on_progress(done, len);
         }
         out.flush()?;
-        return Ok(dest_path.to_path_buf());
+        drop(out);
+        return Ok(finalize_magic_name(actual_dest));
     }
 
     {
-        let f = File::create(dest_path)?;
+        let f = File::create(&actual_dest)?;
         f.set_len(total)?;
     }
 
@@ -1055,7 +1458,7 @@ pub async fn download_segmented_http(
         let end = ((i as u64 + 1) * chunk_sz - 1).min(total - 1);
         let client_c = client.clone();
         let url_c = url.to_string();
-        let dest_c = dest_path.to_path_buf();
+        let dest_c = actual_dest.clone();
         let done_c = done_counter.clone();
         let prog_c = on_prog.clone();
         let cancel_c = cancel.clone();
@@ -1089,5 +1492,5 @@ pub async fn download_segmented_http(
     for h in handles {
         h.await??;
     }
-    Ok(dest_path.to_path_buf())
+    Ok(finalize_magic_name(actual_dest))
 }

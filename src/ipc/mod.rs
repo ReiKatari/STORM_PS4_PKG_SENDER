@@ -1,0 +1,608 @@
+//! Unified IPC controller shared identically by Windows WebView2 and Android JNI shells.
+mod ftp_saves;
+mod goldhen_tools;
+mod portals;
+mod queue;
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::models::{
+    ALL_PS4_FIRMWARES, APP_NAME, APP_VERSION, AppSettings, ConsoleProfile, InstalledAppInfo,
+    PipelineJob, PkgItem, UserEvent,
+};
+use crate::services::http_pkg_server::HttpPkgServer;
+use crate::services::{patches, rutracker, saves, updater};
+use crate::storage::{self, StoragePaths};
+
+pub(super) fn str_arg(payload: &Value, k: &str) -> String {
+    payload.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string()
+}
+
+pub(super) fn bool_arg(payload: &Value, k: &str, def: bool) -> bool {
+    payload.get(k).and_then(|v| v.as_bool()).unwrap_or(def)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IpcResponse {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+impl IpcResponse {
+    pub fn ok(data: Value) -> Self { Self { ok: true, data: Some(data), error: None } }
+    pub fn err(msg: impl ToString) -> Self { Self { ok: false, data: None, error: Some(msg.to_string()) } }
+}
+
+pub trait HostBridge: Send + Sync {
+    fn platform(&self) -> &'static str;
+    fn emit_event(&self, event: UserEvent);
+    fn pick_files(&self, ctrl: AppController, mode: String);
+    fn pick_folder(&self, ctrl: AppController, target: String);
+    fn open_external(&self, url: String);
+    fn open_auth_browser(&self, site: String, url: String);
+    fn open_kofi_goldhen(&self, _tag: String, url: String) {
+        self.open_external(url);
+    }
+    fn window_cmd(&self, cmd: String);
+    fn install_update_file(&self, path: String);
+    fn set_clipboard(&self, text: String);
+    fn show_in_folder(&self, path: String);
+}
+
+pub struct AppInner {
+    pub paths: StoragePaths,
+    pub settings: AppSettings,
+    pub queue: Vec<PkgItem>,
+    pub pkg_icons: HashMap<String, Vec<u8>>,
+    pub installed_apps: HashMap<String, InstalledAppInfo>,
+    pub patches_cache: HashMap<String, patches::OfficialPatchInfo>,
+    pub pipeline_jobs: Vec<PipelineJob>,
+    pub job_cancels: HashMap<String, Arc<AtomicBool>>,
+    pub queue_paused: Arc<AtomicBool>,
+    pub queue_cancelled: Arc<AtomicBool>,
+    pub item_controls: HashMap<String, (Arc<AtomicBool>, Arc<AtomicBool>)>,
+    pub klog_stop: Option<Arc<AtomicBool>>,
+    pub imported_torrent_hashes: HashSet<String>,
+    pub logs: Vec<String>,
+    pub http_server: Option<Arc<HttpPkgServer>>,
+}
+
+#[derive(Clone)]
+pub struct AppController {
+    pub inner: Arc<Mutex<AppInner>>,
+    pub host: Arc<dyn HostBridge>,
+    pub rt: Arc<tokio::runtime::Runtime>,
+}
+
+impl AppController {
+    pub fn new(paths: StoragePaths, os_lang: Option<&str>, host: Arc<dyn HostBridge>, rt: Arc<tokio::runtime::Runtime>) -> Self {
+        let settings = storage::load_settings(&paths, os_lang);
+        let patches_cache = patches::load_patches_cache(&paths.root_dir.join("patches_cache.json"));
+        let preferred_port = if settings.local_http_port == 0 { 8899 } else { settings.local_http_port };
+        let http_server = rt.block_on(async move {
+            HttpPkgServer::start(preferred_port).await.ok().map(Arc::new)
+        });
+        let ctrl = Self {
+            inner: Arc::new(Mutex::new(AppInner {
+                paths,
+                settings,
+                queue: Vec::new(),
+                pkg_icons: HashMap::new(),
+                installed_apps: HashMap::new(),
+                patches_cache,
+                pipeline_jobs: Vec::new(),
+                job_cancels: HashMap::new(),
+                queue_paused: Arc::new(AtomicBool::new(false)),
+                queue_cancelled: Arc::new(AtomicBool::new(false)),
+                item_controls: HashMap::new(),
+                klog_stop: None,
+                imported_torrent_hashes: HashSet::new(),
+                logs: Vec::new(),
+                http_server,
+            })),
+            host,
+            rt,
+        };
+        ctrl.log("INFO", &format!("{APP_NAME} {APP_VERSION} started ({})", ctrl.host.platform()));
+        // Spawn background scheduled auto-backup loop (restoring 1.4.0 BackupThread)
+        let bg = ctrl.clone();
+        ctrl.rt.spawn(async move {
+            let mut last_run = std::time::Instant::now();
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                let (enabled, interval_min, ip, ftp_port, dest, cache_dir) = {
+                    let g = bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let c = g.settings.active_console();
+                    (
+                        g.settings.auto_backup_enabled,
+                        g.settings.auto_backup_interval_min.max(5),
+                        c.map(|x| x.ip.clone()).unwrap_or_default(),
+                        c.map(|x| x.ftp_port).unwrap_or(2121),
+                        PathBuf::from(&g.settings.save_backup_dir),
+                        g.paths.icons_cache_dir.clone(),
+                    )
+                };
+                if !enabled || ip.is_empty() { continue; }
+                if last_run.elapsed().as_secs() < (interval_min as u64) * 60 { continue; }
+                last_run = std::time::Instant::now();
+                if let Ok(list) = saves::list_console_saves(&ip, ftp_port, &cache_dir).await {
+                    if !list.is_empty() {
+                        if let Ok(out) = saves::backup_saves(&ip, ftp_port, list, &dest, true, false).await {
+                            bg.log("INFO", &format!("Auto-backup saves completed: {}", out.display()));
+                        }
+                    }
+                }
+            }
+        });
+        // Spawn background STORM TORRENT PS4 / PS4 Pro auto-import poller
+        let st_bg = ctrl.clone();
+        ctrl.rt.spawn(async move {
+            let mut seeded = false;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                let (enabled, st_url, st_usr, st_pwd, st_pin, ex_dir, profile, auto_del) = {
+                    let g = st_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.settings.storm_torrent_auto_import,
+                        g.settings.storm_torrent_url.clone(),
+                        g.settings.storm_torrent_user.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pass),
+                        g.settings.storm_torrent_pin.clone(),
+                        PathBuf::from(&g.settings.extract_dir),
+                        g.settings.extract_profile.clone(),
+                        g.settings.auto_delete_after_install,
+                    )
+                };
+                if !enabled {
+                    continue;
+                }
+                let Ok(summary) = crate::services::torrent_engine::storm_torrent_state(&st_url, &st_usr, &st_pwd, &st_pin, true).await else {
+                    continue;
+                };
+                let is_done = |t: &crate::services::torrent_engine::StormTorrentItem| {
+                    let st = t.state.to_ascii_lowercase();
+                    t.progress >= 99.9 || matches!(st.as_str(), "seeding" | "pausedup" | "completed" | "finished" | "uploading" | "stalledup")
+                };
+                if !seeded {
+                    let mut g = st_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    for t in &summary.torrents {
+                        if t.is_ps4 && is_done(t) && !t.hash.is_empty() {
+                            g.imported_torrent_hashes.insert(t.hash.clone());
+                        }
+                    }
+                    seeded = true;
+                    continue;
+                }
+                for t in summary.torrents {
+                    if !t.is_ps4 || !is_done(&t) || t.hash.is_empty() {
+                        continue;
+                    }
+                    let already = st_bg
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .imported_torrent_hashes
+                        .contains(&t.hash);
+                    if already {
+                        continue;
+                    }
+                    st_bg
+                        .inner
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .imported_torrent_hashes
+                        .insert(t.hash.clone());
+                    let detail_files = crate::services::torrent_engine::storm_torrent_get_files(&st_url, &st_usr, &st_pwd, &st_pin, &t.hash)
+                        .await
+                        .unwrap_or_default();
+                    let found = crate::services::torrent_engine::storm_torrent_resolve_torrent_files(
+                        &t.save_path,
+                        &t.name,
+                        &t.content_path,
+                        &detail_files,
+                    );
+                    if found.is_empty() {
+                        continue;
+                    }
+                    let job_ex = ex_dir.join(format!("st_{}", t.hash.chars().take(8).collect::<String>()));
+                    let prof = profile.clone();
+                    if let Ok(Ok(pkgs)) = tokio::task::spawn_blocking(move || {
+                        crate::services::pipeline::process_downloaded_files(
+                            &found,
+                            &job_ex,
+                            &prof,
+                            true,
+                            auto_del,
+                            Arc::new(AtomicBool::new(false)),
+                        )
+                    })
+                    .await
+                    {
+                        if !pkgs.is_empty() {
+                            let strs: Vec<String> = pkgs.iter().map(|p| p.to_string_lossy().to_string()).collect();
+                            let added = st_bg.add_paths_to_queue(strs);
+                            if added > 0 {
+                                st_bg.log("INFO", &format!("STORM TORRENT auto-imported {added} PS4 PKG(s) from {}", t.name));
+                                st_bg.toast("ok", &format!("STORM TORRENT -> +{added} PS4 PKG: {}", t.name));
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        ctrl
+    }
+
+    pub fn log(&self, level: &str, msg: &str) {
+        let ts = chrono::Local::now().format("%H:%M:%S");
+        let line = format!("[{ts}] [{level}] {msg}");
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        storage::append_log(&g.paths, level, msg);
+        g.logs.push(line);
+        if g.logs.len() > 500 {
+            let drain = g.logs.len() - 500;
+            g.logs.drain(0..drain);
+        }
+    }
+
+    fn read_telemetry_json(&self) -> Value {
+        let mut sys = sysinfo::System::new();
+        let ram_mb = if let Ok(pid) = sysinfo::get_current_pid() {
+            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+            sys.process(pid).map(|p| p.memory() / (1024 * 1024)).unwrap_or(0)
+        } else { 0 };
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        json!({
+            "ramMb": ram_mb,
+            "cpuThreads": threads,
+            "isPortable": g.paths.is_portable,
+            "httpServerPort": g.http_server.as_ref().map(|s| s.port).unwrap_or(0),
+            "installedCount": g.installed_apps.len(),
+        })
+    }
+
+
+    pub fn snapshot(&self) -> Value {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let http_port = g.http_server.as_ref().map(|s| s.port).unwrap_or(0);
+        let mut safe_settings = g.settings.clone();
+        let resolved_lang = storage::resolve_effective_lang(&safe_settings.language);
+        let pshome_logged_in = !safe_settings.pshome_cookie.trim().is_empty();
+        let rutracker_has_auth = !safe_settings.rutracker_cookie.trim().is_empty() || !safe_settings.rutracker_cf_clearance.trim().is_empty();
+        safe_settings.qbit_password = if safe_settings.qbit_password.is_empty() { String::new() } else { "********".into() };
+        safe_settings.storm_torrent_pass = if safe_settings.storm_torrent_pass.is_empty() { String::new() } else { "********".into() };
+        safe_settings.pshome_cookie = String::new();
+        safe_settings.rutracker_cookie = String::new();
+        safe_settings.rutracker_cf_clearance = String::new();
+        safe_settings.dlps_cookie = String::new();
+        let installed_list: Vec<InstalledAppInfo> = g.installed_apps.values().cloned().collect();
+        let is_portable = g.paths.is_portable;
+        let data_dir = g.paths.root_dir.to_string_lossy().to_string();
+        let os_lang = storage::detect_os_language();
+        let queue_c = g.queue.clone();
+        let pipe_c = g.pipeline_jobs.clone();
+        let logs_c: Vec<String> = g.logs.iter().rev().take(120).cloned().collect();
+        let patches_c = g.patches_cache.clone();
+        let rt_idx_count = rutracker::cached_offline_index_len();
+        drop(g);
+
+        json!({
+            "appName": APP_NAME,
+            "version": APP_VERSION,
+            "platform": self.host.platform(),
+            "httpServerPort": http_port,
+            "isPortable": is_portable,
+            "dataDir": data_dir,
+            "osLanguage": os_lang,
+            "resolvedLanguage": resolved_lang,
+            "firmwares": ALL_PS4_FIRMWARES,
+            "rutrackerIndexCount": rt_idx_count,
+            "settings": safe_settings,
+            "pshomeLoggedIn": pshome_logged_in,
+            "rutrackerHasAuth": rutracker_has_auth,
+            "installedApps": installed_list,
+            "patchesCache": patches_c,
+            "queue": queue_c,
+            "pipelineJobs": pipe_c,
+            "logs": logs_c,
+        })
+    }
+
+    pub fn push_state(&self) {
+        let snap = self.snapshot();
+        self.host.emit_event(UserEvent::PushState(Box::new(snap)));
+    }
+
+    pub fn toast(&self, kind: &str, text: &str) {
+        self.host.emit_event(UserEvent::Toast { kind: kind.into(), text: text.into() });
+    }
+
+    pub fn active_summary(&self) -> (usize, String) {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let q = g.queue.iter().filter(|i| i.status == "INSTALLING" || i.status == "QUEUED").count();
+        let p = g.pipeline_jobs.iter().filter(|j| matches!(j.stage.as_str(), "downloading" | "extracting" | "installing")).count();
+        let total = q + p;
+        let label = if total > 0 {
+            format!("{APP_NAME} ({total})")
+        } else {
+            APP_NAME.to_string()
+        };
+        (total, label)
+    }
+
+
+    pub fn get_pkg_icon(&self, id: &str) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).pkg_icons.get(id).cloned()
+    }
+
+    pub fn get_pkg_icon_or_cached(&self, id: &str) -> Option<Vec<u8>> {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(b) = g.pkg_icons.get(id) {
+            return Some(b.clone());
+        }
+        if let Some(tid) = g.queue.iter().find(|x| x.id == id).map(|x| x.title_id.clone()) {
+            if !tid.is_empty() && tid != "Unknown" {
+                if let Some(sib_id) = g.queue.iter().find(|x| x.title_id == tid && g.pkg_icons.contains_key(&x.id)).map(|x| x.id.clone()) {
+                    if let Some(b) = g.pkg_icons.get(&sib_id) {
+                        return Some(b.clone());
+                    }
+                }
+                if let Ok(b) = fs::read(g.paths.icons_cache_dir.join(format!("{tid}.png"))) {
+                    return Some(b);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn icons_cache_dir(&self) -> PathBuf {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone()
+    }
+
+    pub fn get_site_cookie(&self, site: &str) -> String {
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match site {
+            "pshome" => storage::unprotect_secret(&g.settings.pshome_cookie),
+            "rutracker" => {
+                let a = storage::unprotect_secret(&g.settings.rutracker_cookie);
+                let b = storage::unprotect_secret(&g.settings.rutracker_cf_clearance);
+                format!("{a}; {b}")
+            }
+            "dlpsgame" => storage::unprotect_secret(&g.settings.dlps_cookie),
+            _ => String::new(),
+        }
+    }
+
+    pub fn get_save_icon(&self, title_id: &str) -> Option<Vec<u8>> {
+        let dir = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone();
+        let safe: String = title_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+        fs::read(dir.join(format!("{safe}.png"))).ok()
+    }
+
+    pub fn apply_auth_cookies(&self, site: &str, cookie: &str, user_agent: &str) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        match site {
+            "pshome" => {
+                g.settings.pshome_cookie = storage::protect_secret(cookie);
+                if g.settings.pshome_username.is_empty() {
+                    g.settings.pshome_username = "Authorized".into();
+                }
+            }
+            "rutracker" => {
+                if cookie.contains("cf_clearance=") {
+                    g.settings.rutracker_cf_clearance = storage::protect_secret(cookie);
+                } else {
+                    g.settings.rutracker_cookie = storage::protect_secret(cookie);
+                }
+                if !user_agent.is_empty() {
+                    g.settings.rutracker_user_agent = user_agent.to_string();
+                }
+            }
+            "dlpsgame" => {
+                g.settings.dlps_cookie = storage::protect_secret(cookie);
+            }
+            _ => {}
+        }
+        let _ = storage::save_settings(&g.paths, &g.settings);
+        drop(g);
+        self.toast("ok", &format!("Сессия {site} сохранена"));
+        self.push_state();
+    }
+
+
+    pub async fn handle_cmd(&self, cmd: &str, payload: Value) -> IpcResponse {
+        let s = |k: &str| str_arg(&payload, k);
+        let b = |k: &str, def: bool| bool_arg(&payload, k, def);
+
+        match cmd {
+            "get_state" => IpcResponse::ok(self.snapshot()),
+
+
+            "save_settings" => {
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(v) = payload.get("language").and_then(|x| x.as_str()) { g.settings.language = storage::normalize_setting_lang(v); }
+                if let Some(v) = payload.get("theme").and_then(|x| x.as_str()) { g.settings.theme = v.to_string(); }
+                if let Some(v) = payload.get("accent").and_then(|x| x.as_str()) { g.settings.accent = v.to_string(); }
+                if let Some(v) = payload.get("font").and_then(|x| x.as_str()) { g.settings.font = v.to_string(); }
+                if let Some(v) = payload.get("uiScale").and_then(|x| x.as_u64()) { g.settings.ui_scale = (v as u32).clamp(75, 200); }
+                if let Some(v) = payload.get("uiScaleMode").and_then(|x| x.as_str()) { g.settings.ui_scale_mode = if v == "manual" { "manual".into() } else { "auto".into() }; }
+                if let Some(v) = payload.get("postQueueAction").and_then(|x| x.as_str()) { g.settings.post_queue_action = v.to_string(); }
+                if let Some(v) = payload.get("fanThresholdC").and_then(|x| x.as_u64()) { g.settings.fan_threshold_c = (v as u8).clamp(60, 79); }
+                if let Some(arr) = payload.get("fpkgiFeedUrls").and_then(|x| x.as_array()) {
+                    g.settings.fpkgi_feed_urls = arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
+                }
+                if let Some(v) = payload.get("closeToTray").and_then(|x| x.as_bool()) { g.settings.close_to_tray = v; }
+                if let Some(v) = payload.get("autoCheckUpdates").and_then(|x| x.as_bool()) { g.settings.auto_check_updates = v; }
+                if let Some(v) = payload.get("myFirmware").and_then(|x| x.as_str()) { g.settings.my_firmware = v.to_string(); }
+                if let Some(v) = payload.get("transportMode").and_then(|x| x.as_str()) { g.settings.transport_mode = v.to_string(); }
+                if let Some(v) = payload.get("manualPort").and_then(|x| x.as_u64()) { g.settings.manual_port = (v as u16).min(65535); }
+                if let Some(v) = payload.get("manualFtpPort").and_then(|x| x.as_u64()) { g.settings.manual_ftp_port = (v as u16).clamp(1, 65535); }
+                if let Some(v) = payload.get("manualPayloadPort").and_then(|x| x.as_u64()) { g.settings.manual_payload_port = (v as u16).clamp(1, 65535); }
+                if let Some(v) = payload.get("overwriteInstalled").and_then(|x| x.as_bool()) { g.settings.overwrite_installed = v; }
+                if let Some(v) = payload.get("hidePinned").and_then(|x| x.as_bool()) { g.settings.hide_pinned = v; }
+                if let Some(v) = payload.get("concurrentInstalls").and_then(|x| x.as_u64()) { g.settings.concurrent_installs = (v as u8).clamp(1, 4); }
+                if let Some(v) = payload.get("sidebarCollapsed").and_then(|x| x.as_bool()) { g.settings.sidebar_collapsed = v; }
+                if let Some(v) = payload.get("settingsModalW").and_then(|x| x.as_u64()) { g.settings.settings_modal_w = v as u32; }
+                if let Some(v) = payload.get("settingsModalH").and_then(|x| x.as_u64()) { g.settings.settings_modal_h = v as u32; }
+                if let Some(v) = payload.get("skippedVersion").and_then(|x| x.as_str()) { g.settings.skipped_version = v.to_string(); }
+                if let Some(v) = payload.get("updateMirror").and_then(|x| x.as_str()) { g.settings.update_mirror = if v == "sgw" { "sgw".into() } else { "github".into() }; }
+                if let Some(v) = payload.get("autoBackupEnabled").and_then(|x| x.as_bool()) { g.settings.auto_backup_enabled = v; }
+                if let Some(v) = payload.get("autoBackupIntervalMin").and_then(|x| x.as_u64()) { g.settings.auto_backup_interval_min = (v as u32).clamp(5, 1440); }
+                if let Some(arr) = payload.get("myBackportFirmwares").and_then(|x| x.as_array()) {
+                    g.settings.my_backport_firmwares = arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
+                }
+                if let Some(arr) = payload.get("hiddenColumns").and_then(|x| x.as_array()) {
+                    g.settings.hidden_columns = arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
+                }
+                if let Some(v) = payload.get("autoDeleteAfterInstall").and_then(|x| x.as_bool()) { g.settings.auto_delete_after_install = v; }
+                if let Some(v) = payload.get("autoExtractArchives").and_then(|x| x.as_bool()) { g.settings.auto_extract_archives = v; }
+                if let Some(v) = payload.get("autoInstallAfterDownload").and_then(|x| x.as_bool()) { g.settings.auto_install_after_download = v; }
+                if let Some(v) = payload.get("cleanupBackportTemp").and_then(|x| x.as_bool()) { g.settings.cleanup_backport_temp = v; }
+                if let Some(v) = payload.get("autoBackportSmall").and_then(|x| x.as_bool()) { g.settings.auto_backport_small = v; }
+                if let Some(v) = payload.get("autoBackportMaxMb").and_then(|x| x.as_u64()) { g.settings.auto_backport_max_mb = v.clamp(1, 500); }
+                if let Some(v) = payload.get("groupByGame").and_then(|x| x.as_bool()) { g.settings.group_by_game = v; }
+                if let Some(v) = payload.get("tourCompleted").and_then(|x| x.as_bool()) { g.settings.tour_completed = v; }
+                if let Some(v) = payload.get("httpConnections").and_then(|x| x.as_u64()) { g.settings.http_connections = (v as usize).clamp(1, 16); }
+                if let Some(v) = payload.get("extractProfile").and_then(|x| x.as_str()) { g.settings.extract_profile = v.to_string(); }
+                if let Some(v) = payload.get("downloadDir").and_then(|x| x.as_str()) { if !v.is_empty() { g.settings.download_dir = v.to_string(); } }
+                if let Some(v) = payload.get("extractDir").and_then(|x| x.as_str()) { if !v.is_empty() { g.settings.extract_dir = v.to_string(); } }
+                if let Some(v) = payload.get("saveBackupDir").and_then(|x| x.as_str()) { if !v.is_empty() { g.settings.save_backup_dir = v.to_string(); } }
+                if let Some(v) = payload.get("rutrackerMirror").and_then(|x| x.as_str()) { g.settings.rutracker_mirror = v.to_string(); }
+                if let Some(v) = payload.get("rutrackerUseDoh").and_then(|x| x.as_bool()) { g.settings.rutracker_use_doh = v; }
+                if let Some(v) = payload.get("rutrackerProxy").and_then(|x| x.as_str()) { g.settings.rutracker_proxy = v.trim().to_string(); }
+                if let Some(v) = payload.get("torrentClientMode").and_then(|x| x.as_str()) {
+                    if matches!(v, "auto" | "storm_torrent" | "builtin" | "qbittorrent") {
+                        g.settings.torrent_client_mode = v.to_string();
+                    }
+                }
+                if let Some(v) = payload.get("stormTorrentUrl").and_then(|x| x.as_str()) {
+                    if !v.trim().is_empty() { g.settings.storm_torrent_url = v.trim().to_string(); }
+                }
+                if let Some(v) = payload.get("stormTorrentPin").and_then(|x| x.as_str()) { g.settings.storm_torrent_pin = v.trim().to_string(); }
+                if let Some(v) = payload.get("stormTorrentUser").and_then(|x| x.as_str()) { g.settings.storm_torrent_user = v.trim().to_string(); }
+                if let Some(v) = payload.get("stormTorrentPass").and_then(|x| x.as_str()) {
+                    if v.is_empty() {
+                        g.settings.storm_torrent_pass.clear();
+                    } else if v != "********" {
+                        g.settings.storm_torrent_pass = storage::protect_secret(v);
+                    }
+                }
+                if let Some(v) = payload.get("stormTorrentAutoImport").and_then(|x| x.as_bool()) { g.settings.storm_torrent_auto_import = v; }
+                if let Some(v) = payload.get("qbitUrl").and_then(|x| x.as_str()) { g.settings.qbit_url = v.to_string(); }
+                if let Some(v) = payload.get("qbitUsername").and_then(|x| x.as_str()) { g.settings.qbit_username = v.to_string(); }
+                if let Some(v) = payload.get("qbitPassword").and_then(|x| x.as_str()) {
+                    if !v.is_empty() && v != "********" { g.settings.qbit_password = storage::protect_secret(v); }
+                }
+                if let Some(v) = payload.get("qbitLocalDir").and_then(|x| x.as_str()) { g.settings.qbit_local_dir = v.to_string(); }
+                if let Some(v) = payload.get("qbitRemoteDir").and_then(|x| x.as_str()) { g.settings.qbit_remote_dir = v.to_string(); }
+                if let Some(v) = payload.get("torznabUrl").and_then(|x| x.as_str()) { g.settings.torznab_url = v.to_string(); }
+                if let Some(v) = payload.get("torznabApiKey").and_then(|x| x.as_str()) { g.settings.torznab_api_key = v.to_string(); }
+                if let Some(v) = payload.get("activeConsoleId").and_then(|x| x.as_str()) { g.settings.active_console_id = v.to_string(); }
+                if let Some(arr) = payload.get("consoles").and_then(|x| x.as_array()) {
+                    if let Ok(parsed) = serde_json::from_value::<Vec<ConsoleProfile>>(Value::Array(arr.clone())) {
+                        g.settings.consoles = parsed;
+                    }
+                }
+                let _ = storage::save_settings(&g.paths, &g.settings);
+                drop(g);
+                self.recompute_all_advisories();
+                self.push_state();
+                IpcResponse::ok(json!({ "saved": true }))
+            }
+
+
+            "pick_files" => { self.host.pick_files(self.clone(), s("mode")); IpcResponse::ok(json!({})) }
+
+            "pick_folder" => { self.host.pick_folder(self.clone(), s("target")); IpcResponse::ok(json!({})) }
+
+            "window_cmd" => { self.host.window_cmd(s("action")); IpcResponse::ok(json!({})) }
+
+            "open_external" => { self.host.open_external(s("url")); IpcResponse::ok(json!({})) }
+
+            "open_auth_browser" => { self.host.open_auth_browser(s("site"), s("url")); IpcResponse::ok(json!({})) }
+
+            "copy_text" => { self.host.set_clipboard(s("text")); IpcResponse::ok(json!({})) }
+
+            "show_in_folder" => { self.host.show_in_folder(s("path")); IpcResponse::ok(json!({})) }
+
+
+            "app_telemetry" => IpcResponse::ok(self.read_telemetry_json()),
+
+
+            "force_quit" => {
+                self.host.emit_event(UserEvent::TrayExit);
+                IpcResponse::ok(json!({}))
+            }
+
+
+            "check_updates" => {
+                let is_android = self.host.platform() == "android";
+                let mirror = {
+                    let req_m = s("mirror");
+                    if req_m == "sgw" || req_m == "github" { req_m }
+                    else { self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.update_mirror.clone() }
+                };
+                let _manual = b("manual", false);
+                let info = updater::check_for_updates(is_android, &mirror).await;
+                if info.has_update {
+                    self.host.emit_event(UserEvent::UpdateCheckDone(info.clone()));
+                }
+                IpcResponse::ok(json!(info))
+            }
+
+
+            "download_update" => {
+                let url = s("url");
+                let name = s("assetName");
+                let dest = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.updates_dir.join(if name.is_empty() { "storm_update.bin".into() } else { name });
+                let ctrl = self.clone();
+                self.rt.spawn(async move {
+                    let host = ctrl.host.clone();
+                    match updater::download_update(&url, dest.clone(), move |d, t, p| {
+                        host.emit_event(UserEvent::UpdateDownloadProgress { downloaded: d, total: t, percent: p, status: "downloading".into() });
+                    }).await {
+                        Ok(path) => {
+                            ctrl.host.install_update_file(path.to_string_lossy().to_string());
+                        }
+                        Err(e) => {
+                            ctrl.toast("err", &format!("Update error: {e}"));
+                        }
+                    }
+                });
+                IpcResponse::ok(json!({ "started": true }))
+            }
+
+            // ---------- Zero-Temp Proxy URL Streaming ----------
+
+            _ => {
+                if let Some(r) = self.handle_queue_cmd(cmd, &payload).await { return r; }
+                if let Some(r) = self.handle_portals_cmd(cmd, &payload).await { return r; }
+                if let Some(r) = self.handle_goldhen_tools_cmd(cmd, &payload).await { return r; }
+                if let Some(r) = self.handle_ftp_saves_cmd(cmd, &payload).await { return r; }
+                IpcResponse::err(format!("Unknown command: {cmd}"))
+            }
+        }
+    }
+
+    fn active_ip(&self, explicit: &str) -> String {
+        if !explicit.trim().is_empty() { return explicit.trim().to_string(); }
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+            .settings
+            .active_console()
+            .map(|c| c.ip.clone())
+            .unwrap_or_default()
+    }
+
+}

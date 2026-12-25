@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.3.0 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.3.1 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.3.0",
+    version: "2.3.1",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -26,9 +26,14 @@
     queue: [], pipelineJobs: [], installedApps: [], firmwares: [], logs: [], pshomeLoggedIn: false,
   };
 
+  const PAGE_SIZE = 20;
   let stFilterPs4 = true;
   let stPollTimer = null;
   let rtSearchTimer = null;
+  let rtHitsCache = [];
+  let rtPage = 1;
+  let rtIsLive = false;
+  let rtIndexTotal = 0;
   let bpStartTs = 0;
   let bpTimer = null;
   let sfoCurrentPath = "";
@@ -38,6 +43,15 @@
   let activeSettingsTab = "appearance";
   let activePortal = "dlpsgame";
   let portalPage = 1;
+  let portalGamesBuffer = [];
+  let portalSeenUrls = new Set();
+  let portalUiPage = 1;
+  let portalRemotePage = 1;
+  let portalHasMore = true;
+  let portalLastQuery = "";
+  let portalLoading = false;
+  let pshomeSubCat = "";
+  let fpkgiPage = 1;
   let savesCache = [];
   let goldhenCache = [];
   let goldhenFilterMyFw = false;
@@ -62,30 +76,42 @@
   let modalDownOnBackdrop = false;
 
   const THEMES = [
-    ["midnight", "MIDNIGHT", { bg: "#0d0b18", bg2: "#141026", surface: "#261e46", text: "#f8fafc", muted: "#b5a9d8" }],
-    ["night", "NIGHT", { bg: "#040508", bg2: "#0a0d14", surface: "#1a2132", text: "#eef2fa", muted: "#9aa7c2" }],
-    ["dark", "DARK", { bg: "#111318", bg2: "#191c22", surface: "#262a34", text: "#f4f4f6", muted: "#a1a7b3" }],
-    ["day", "DAY", { bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", text: "#111827", muted: "#4b5565" }],
-    ["fantasy", "FANTASY", { bg: "#0e1324", bg2: "#1a1530", surface: "#2d244e", text: "#fef9c3", muted: "#cbb8de" }],
-    ["cyberpunk", "CYBERPUNK", { bg: "#0b0a10", bg2: "#151026", surface: "#24143e", text: "#f8fafc", muted: "#7dd3fc" }],
-    ["warhammer", "WARHAMMER 40K", { bg: "#0c0a08", bg2: "#191410", surface: "#302720", text: "#fef3c7", muted: "#bda98c" }],
-    ["elemental", "ELEMENTAL", { bg: "#091318", bg2: "#102028", surface: "#19313c", text: "#effafd", muted: "#8fc1cf" }],
-    ["storm", "STORM", { bg: "#070b1a", bg2: "#101936", surface: "#1a2a52", text: "#f1f5ff", muted: "#9eb4e4" }],
+    ["midnight", "MIDNIGHT", { bg: "#0d0b18", bg2: "#141026", surface: "#191330", surface2: "rgba(38, 30, 70, 0.78)", text: "#f8fafc", muted: "#b5a9d8", border: "rgba(139, 92, 246, 0.30)" }],
+    ["night", "NIGHT", { bg: "#040508", bg2: "#0a0d14", surface: "#101520", surface2: "rgba(26, 33, 50, 0.80)", text: "#eef2fa", muted: "#9aa7c2", border: "rgba(100, 116, 139, 0.32)" }],
+    ["dark", "DARK", { bg: "#111318", bg2: "#191c22", surface: "#1d2028", surface2: "rgba(38, 42, 52, 0.80)", text: "#f4f4f6", muted: "#a1a7b3", border: "rgba(148, 163, 184, 0.28)" }],
+    ["day", "DAY", { bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", surface2: "rgba(238, 243, 252, 0.92)", text: "#111827", muted: "#4b5565", border: "rgba(100, 116, 139, 0.28)" }],
+    ["fantasy", "FANTASY", { bg: "#0e1324", bg2: "#1a1530", surface: "#1c1836", surface2: "rgba(45, 36, 78, 0.80)", text: "#fef9c3", muted: "#cbb8de", border: "rgba(212, 175, 55, 0.32)" }],
+    ["cyberpunk", "CYBERPUNK", { bg: "#0b0a10", bg2: "#151026", surface: "#180f2c", surface2: "rgba(36, 20, 62, 0.82)", text: "#f8fafc", muted: "#7dd3fc", border: "rgba(0, 240, 255, 0.34)" }],
+    ["warhammer", "WARHAMMER 40K", { bg: "#0c0a08", bg2: "#191410", surface: "#211a16", surface2: "rgba(48, 39, 32, 0.82)", text: "#fef3c7", muted: "#bda98c", border: "rgba(202, 138, 4, 0.32)" }],
+    ["elemental", "ELEMENTAL", { bg: "#091318", bg2: "#102028", surface: "#11242d", surface2: "rgba(25, 49, 60, 0.80)", text: "#effafd", muted: "#8fc1cf", border: "rgba(14, 165, 233, 0.32)" }],
+    ["storm", "STORM", { bg: "#070b1a", bg2: "#101936", surface: "#111e40", surface2: "rgba(26, 42, 82, 0.78)", text: "#f1f5ff", muted: "#9eb4e4", border: "rgba(56, 189, 248, 0.36)" }],
   ];
   const ACCENTS = [
     "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
   const FONTS = [
-    "Century Gothic", "Inter", "Plus Jakarta Sans", "Geist", "Manrope", "Outfit",
-    "Montserrat", "Rubik", "Rajdhani", "JetBrains Mono", "Cascadia Code",
+    { id: "Century Gothic", label: "Century Gothic", family: '"Century Gothic", "Trebuchet MS", sans-serif' },
+    { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
+    { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Bahnschrift", "Segoe UI", sans-serif' },
+    { id: "Geist", label: "Geist Sans", family: '"Geist", "Calibri", "Segoe UI", sans-serif' },
+    { id: "Manrope", label: "Manrope", family: '"Manrope", "Corbel", "Segoe UI", sans-serif' },
+    { id: "Outfit", label: "Outfit", family: '"Outfit", "Candara", "Segoe UI", sans-serif' },
+    { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Trebuchet MS", "Segoe UI", sans-serif' },
+    { id: "Rubik", label: "Rubik", family: '"Rubik", "Verdana", "Segoe UI", sans-serif' },
+    { id: "Rajdhani", label: "Rajdhani", family: '"Rajdhani", "Franklin Gothic Medium", "Segoe UI", sans-serif' },
+    { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Consolas", monospace' },
+    { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "Cascadia Mono", "Courier New", monospace' },
   ];
   const normalizeFont = f => {
     const raw = String(f || "").trim();
-    if (!raw || raw === "Inter Variable") return raw === "Inter Variable" ? "Inter" : "Century Gothic";
+    if (!raw) return "Century Gothic";
+    if (raw === "Inter Variable") return "Inter";
     if (raw === "Geist Sans") return "Geist";
-    return FONTS.includes(raw) ? raw : "Century Gothic";
+    if (raw === "Orbitron") return "Rajdhani";
+    return FONTS.some(x => x.id === raw) ? raw : "Century Gothic";
   };
+  const fontEntry = f => FONTS.find(x => x.id === normalizeFont(f)) || FONTS[0];
   const QUEUE_COLS = [
     { key: "cover", i18n: "col_cover", w: "58px" },
     { key: "title", i18n: "col_title", sort: "title" },
@@ -124,7 +150,14 @@
     { id: "settings", key: "nav_settings", bg: "linear-gradient(135deg,#64748b,#334155)", svg: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 2-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21h-2.8v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06-2-2 .06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3v-2.8h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-2 .06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3h2.8v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06 2 2-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21v2.8h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
   ];
 
-  const lang = () => window.StormI18n.resolveLang(state.settings && state.settings.language, state.resolvedLanguage);
+  const detectOsLangFromState = () => {
+    const raw = String(state.osLanguage || state.resolvedLanguage || (typeof navigator !== "undefined" && navigator.language) || "en").toLowerCase().replace("_", "-");
+    if (raw.startsWith("pt")) return "pt-BR";
+    if (raw.startsWith("zh")) return "zh";
+    const two = raw.split("-")[0];
+    return window.StormI18n.LANGS.some(l => l.code === two) ? two : "en";
+  };
+  const lang = () => window.StormI18n.resolveLang(state.settings && state.settings.language, state.osLanguage || state.resolvedLanguage);
   const t = k => window.StormI18n.t(lang(), k);
   const fmtDt = raw => window.StormI18n.fmtDateTime(lang(), raw);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -256,6 +289,7 @@
 
   window.__stormBack = function () {
     if (window.StormTour && window.StormTour.isActive()) { window.StormTour.stop(); return true; }
+    if (document.querySelector(".ss-portal")) { closeDropdownPortal(); return true; }
     if (!backdrop.classList.contains("hidden")) { closeModal(); return true; }
     if (document.querySelector(".s-dd-menu:not(.hidden)")) {
       document.querySelectorAll(".s-dd-menu").forEach(m => m.classList.add("hidden"));
@@ -274,6 +308,7 @@
     }
     if (e.key === "Escape") {
       if (window.StormTour && window.StormTour.isActive()) window.StormTour.stop();
+      else if (document.querySelector(".ss-portal")) closeDropdownPortal();
       else if (!backdrop.classList.contains("hidden")) closeModal();
       else if (document.querySelector(".s-dd-menu:not(.hidden)")) {
         document.querySelectorAll(".s-dd-menu").forEach(m => m.classList.add("hidden"));
@@ -285,11 +320,17 @@
     document.querySelectorAll(".ss-portal").forEach(el => el.remove());
   }
 
-  function renderDropdown(mountId, options, currentVal, onChange, title = "") {
+  function renderDropdown(mountId, options, currentVal, onChange, title = "", iconHtml = "", opts = {}) {
     const wrap = $(mountId);
     if (!wrap) return;
+    const cols = Number((opts && opts.cols) || 1);
+    const field = wrap.closest(".set-field");
+    const lblEl = field ? field.querySelector(".set-label") : null;
+    const lblIconSvg = lblEl ? lblEl.querySelector("svg") : null;
+    const ico = iconHtml || (lblIconSvg ? lblIconSvg.outerHTML : "");
+    const resolvedTitle = title || (lblEl ? lblEl.textContent.trim() : "");
     const cur = options.find(o => o.value === currentVal) || options[0] || { value: "", label: "-" };
-    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-label">${esc(cur.label)}</span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`;
+    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-left">${ico}<span class="ss-trig-label">${esc(cur.label)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`;
     const btn = wrap.querySelector(".storm-select-trigger");
     btn.onclick = e => {
       e.stopPropagation();
@@ -297,15 +338,15 @@
       const portal = document.createElement("div");
       portal.className = "ss-portal";
       const menu = document.createElement("div");
-      menu.className = "ss-menu";
-      if (title) {
+      menu.className = `ss-menu${cols === 3 ? " ss-cols-3" : ""}`;
+      if (resolvedTitle) {
         const hd = document.createElement("div");
         hd.className = "ss-head";
-        hd.textContent = title;
+        hd.innerHTML = `<span class="ss-head-title">${ico}<span>${esc(resolvedTitle)}</span></span>`;
         menu.appendChild(hd);
       }
       const list = document.createElement("div");
-      list.className = "ss-list";
+      list.className = `ss-list${cols === 3 ? " ss-cols-3" : ""}`;
       options.forEach(opt => {
         const item = document.createElement("button");
         item.type = "button";
@@ -320,11 +361,59 @@
       });
       menu.appendChild(list);
       portal.appendChild(menu);
-      portal.onclick = ev => { if (ev.target === portal) closeDropdownPortal(); };
+      let downOnPortal = false;
+      portal.addEventListener("pointerdown", ev => { downOnPortal = (ev.target === portal); });
+      portal.addEventListener("click", ev => {
+        if (ev.target === portal && downOnPortal) closeDropdownPortal();
+        downOnPortal = false;
+      });
       document.body.appendChild(portal);
+      const selEl = list.querySelector(".ss-item.selected");
+      if (selEl && typeof selEl.scrollIntoView === "function") {
+        selEl.scrollIntoView({ block: "nearest" });
+      }
     };
   }
-  document.addEventListener("keydown", e => { if (e.key === "Escape") closeDropdownPortal(); });
+
+  function renderPaginationBar(mountId, currentPage, totalPages, totalItems, hasMoreRemote, onPageChange) {
+    const el = $(mountId);
+    if (!el) return;
+    const tp = Math.max(1, Number(totalPages || 1));
+    const cp = Math.max(1, Math.min(Number(currentPage || 1), hasMoreRemote ? Math.max(tp, Number(currentPage || 1) + 1) : tp));
+    const total = Math.max(0, Number(totalItems || 0));
+    const from = total === 0 ? 0 : (cp - 1) * PAGE_SIZE + 1;
+    const to = Math.min(total, cp * PAGE_SIZE);
+    const totalDisp = hasMoreRemote ? `${total}+` : String(total);
+    const infoTxt = `${from}-${to} ${t("pg_of")} ${totalDisp} ${t("pg_items")} · ${t("pg_page_of")} ${cp} / ${hasMoreRemote ? `${tp}+` : tp} · ${PAGE_SIZE} ${t("pg_per_page")}`;
+    const pages = [];
+    const winStart = Math.max(1, cp - 3);
+    const winEnd = Math.min(tp, cp + 3);
+    if (winStart > 1) pages.push(1);
+    if (winStart > 2) pages.push("...");
+    for (let p = winStart; p <= winEnd; p++) pages.push(p);
+    if (winEnd < tp - 1) pages.push("...");
+    if (winEnd < tp) pages.push(tp);
+    const canPrev = cp > 1;
+    const canNext = cp < tp || !!hasMoreRemote;
+    el.innerHTML = `
+      <span class="pg-info">${esc(infoTxt)}</span>
+      <div class="pg-pages">
+        <button type="button" class="pg-btn" data-pg="1" ${canPrev ? "" : "disabled"} title="1">&laquo;</button>
+        <button type="button" class="pg-btn" data-pg="${cp - 1}" ${canPrev ? "" : "disabled"}>&lsaquo;</button>
+        ${pages.map(p => p === "..."
+          ? `<span class="muted" style="padding:0 3px">...</span>`
+          : `<button type="button" class="pg-btn ${p === cp ? "active" : ""}" data-pg="${p}">${p}</button>`
+        ).join("")}
+        <button type="button" class="pg-btn" data-pg="${cp + 1}" ${canNext ? "" : "disabled"}>&rsaquo;</button>
+        <button type="button" class="pg-btn" data-pg="${tp}" ${(!hasMoreRemote && cp < tp) ? "" : "disabled"}>&raquo;</button>
+      </div>`;
+    el.querySelectorAll("[data-pg]").forEach(btn => {
+      btn.onclick = () => {
+        const target = Number(btn.dataset.pg);
+        if (target >= 1 && target !== cp) onPageChange(target);
+      };
+    });
+  }
 
   // Live Appearance Preview updater (STORM LIMITS 1-to-1)
   function updateAppearancePreview(overrides = null) {
@@ -335,23 +424,25 @@
     const s = state.settings;
     const tId = (overrides && overrides.theme) || s.theme || "midnight";
     const acc = (overrides && overrides.accent) || s.accent || "#8B5CF6";
-    const fnt = normalizeFont((overrides && overrides.font) || s.font || "Century Gothic");
+    const fObj = fontEntry((overrides && overrides.font) || s.font || "Century Gothic");
     const td = themeDef(tId);
     const pal = td[2];
     el.dataset.previewTheme = tId;
     el.style.setProperty("--prev-bg", pal.bg);
     el.style.setProperty("--prev-bg-2", pal.bg2);
     el.style.setProperty("--prev-surface", pal.surface);
+    el.style.setProperty("--prev-surface-2", pal.surface2 || pal.surface);
     el.style.setProperty("--prev-text", pal.text);
     el.style.setProperty("--prev-muted", pal.muted);
-    el.style.setProperty("--prev-border", `rgba(${hexToRgb(acc)}, 0.36)`);
+    el.style.setProperty("--prev-border", pal.border || `rgba(${hexToRgb(acc)}, 0.30)`);
     el.style.setProperty("--prev-accent", acc);
     el.style.setProperty("--prev-accent-rgb", hexToRgb(acc));
     el.style.setProperty("--prev-accent-fg", accentFgFor(acc));
-    el.style.setProperty("--prev-font", `"${fnt}", "Inter", "Segoe UI", system-ui, sans-serif`);
-    if (sample) sample.textContent = fnt;
+    el.style.setProperty("--prev-font", fObj.family);
+    if (sample) sample.textContent = fObj.label;
     if (badge) {
-      badge.textContent = `${td[1]} - ${String(acc).toUpperCase()} - ${fnt}`;
+      const prefix = t(overrides ? "prev_state_preview" : "prev_state_saved");
+      badge.textContent = `${prefix}: ${td[1]} - ${String(acc).toUpperCase()} - ${fObj.label}`;
       badge.className = `preview-state-badge${overrides ? " is-hovering" : ""}`;
     }
   }
@@ -360,13 +451,13 @@
     const s = state.settings;
     const activeLang = lang();
     const acc = s.accent || "#8B5CF6";
-    const fnt = normalizeFont(s.font);
-    s.font = fnt;
+    const fObj = fontEntry(s.font);
+    s.font = fObj.id;
     document.body.className = `theme-${s.theme || "midnight"}${s.sidebarCollapsed ? " sidebar-collapsed" : ""}`;
     document.documentElement.style.setProperty("--accent", acc);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
     document.documentElement.style.setProperty("--accent-fg", accentFgFor(acc));
-    document.documentElement.style.setProperty("--font-family", `"${fnt}", "Inter", "Segoe UI", system-ui, sans-serif`);
+    document.documentElement.style.setProperty("--font-family", fObj.family);
     const effectiveScale = s.uiScaleMode === "auto" ? 100 : Number(s.uiScale || 100);
     document.documentElement.style.setProperty("--ui-scale", String(effectiveScale / 100));
     document.documentElement.lang = activeLang;
@@ -731,10 +822,6 @@
 
     const con = activeCon();
     const mp = Number(state.settings.manualPort || 0);
-    $("pillDot").classList.toggle("ok", !!con);
-    $("pillText").textContent = con
-      ? `${con.ip} (${t("fw_short")} ${con.firmware || state.settings.myFirmware || "-"})`
-      : t("discover_ps4");
     $("statConsolePort").textContent = portLabel(state.settings.transportMode, mp);
 
     const instCnt = rawQ.filter(i => ["installed", "same_version", "older_patch", "newer_patch"].includes(i.installedStatus)).length;
@@ -1055,22 +1142,28 @@
     const tb = $("stTbody");
     const dot = $("stDot");
     const ver = $("stVersion");
+    const scope = $("stScopeBadge");
     const stats = $("stStatsLine");
     if (!tb) return;
-    const r = await ipc("storm_torrent_state");
+    const r = await ipc("storm_torrent_state", { ps4Only: stFilterPs4 });
     if (!r.ok || !r.data || !r.data.online) {
       if (dot) dot.className = "dot";
       if (ver) ver.textContent = t("st_offline");
+      if (scope) scope.textContent = "";
       if (stats) stats.textContent = "";
       tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("err_st_offline"))}</td></tr>`;
       return;
     }
     if (dot) dot.className = "dot ok";
     if (ver) ver.textContent = r.data.version ? `${r.data.version}` : t("st_online");
-    if (stats) stats.textContent = `DL ${fmtBytes(r.data.totalDlBps)}/s · UL ${fmtBytes(r.data.totalUpBps)}/s · ${t("st_dht")}: ${r.data.dhtNodes || 0}`;
     const all = r.data.torrents || [];
+    const ps4Cnt = Number(r.data.ps4Count != null ? r.data.ps4Count : all.filter(x => x.isPs4).length);
+    const totCnt = Number(r.data.totalCount != null ? r.data.totalCount : all.length);
+    if (scope) scope.textContent = `${t("st_scope_ps4")}: ${ps4Cnt} / ${totCnt}`;
+    if (stats) stats.textContent = `DL ${fmtBytes(r.data.totalDlBps)}/s · UL ${fmtBytes(r.data.totalUpBps)}/s · ${t("st_dht")}: ${r.data.dhtNodes || 0}`;
     const list = stFilterPs4
       ? all.filter(x => {
+          if (typeof x.isPs4 === "boolean") return x.isPs4;
           const cat = String(x.category || "").toUpperCase();
           const nm = String(x.name || "").toUpperCase();
           const tags = (x.tags || []).join(" ").toUpperCase();
@@ -1081,7 +1174,8 @@
       tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("st_empty"))}</td></tr>`;
       return;
     }
-    tb.innerHTML = list.slice(0, 80).map((it, i) => `
+    const shown = list.slice(0, 80);
+    tb.innerHTML = shown.map((it, i) => `
       <tr>
         <td><b>${esc(it.name)}</b><div class="muted mono" style="font-size:10px">${esc(it.state)} · ${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.sizeBytes)}</div></td>
         <td><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, Number(it.progress || 0)).toFixed(1)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${Number(it.progress || 0).toFixed(1)}%</div></td>
@@ -1090,19 +1184,21 @@
         <td class="c-center nowrap"><div class="act-row">
           <button class="icon-btn xs pause" data-sta="pause" data-sth="${esc(it.hash)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
           <button class="icon-btn xs play" data-sta="resume" data-sth="${esc(it.hash)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
-          <button class="btn xs" data-sta="boost" data-sth="${esc(it.hash)}">${esc(t("st_boost"))}</button>
+          <button class="btn xs" data-sta="boost_trackers" data-sth="${esc(it.hash)}">${esc(t("st_boost"))}</button>
           <button class="btn xs ok" data-stimp="${i}">${esc(t("st_import_pkg"))}</button>
           <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" title="${esc(t("btn_delete"))}">${SVG.x}</button>
         </div></td>
       </tr>`).join("");
-    const shown = list.slice(0, 80);
     tb.querySelectorAll("[data-sta]").forEach(b => b.onclick = async () => {
       await ipc("storm_torrent_action", { action: b.dataset.sta, hashes: [b.dataset.sth], deleteFiles: false });
       loadStormTorrentState();
     });
     tb.querySelectorAll("[data-stimp]").forEach(b => b.onclick = async () => {
       const it = shown[Number(b.dataset.stimp)];
-      const r2 = await ipc("storm_torrent_import_pkg", { savePath: it.savePath, contentPath: it.contentPath, deleteAfter: false });
+      const r2 = await ipc("storm_torrent_import_pkg", {
+        hash: it.hash, name: it.name, category: it.category, tags: it.tags || [],
+        savePath: it.savePath, contentPath: it.contentPath, deleteAfter: false,
+      });
       if (r2.ok) { toast("ok", `+${r2.data.added} PKG`); switchPage("sender"); }
       else toast("err", r2.error);
     });
@@ -1340,19 +1436,23 @@
   }
 
   // ---------- RuTracker / Portals / FPKGi ----------
-  function renderRuTrackerRows(hits, isLive, fallbackReason, indexTotal) {
+  function renderRuTrackerPage() {
     const tb = $("rtTbody");
     const badge = $("rtStatusBadge");
     if (badge) {
-      const cnt = Number(indexTotal || state.rutrackerIndexCount || 0);
-      badge.textContent = isLive ? t("rt_status_live") : `${t("rt_status_index")}: ${cnt}`;
-      badge.className = `badge xs ${isLive ? "ok" : "cyan"}`;
+      const cnt = Number(rtIndexTotal || state.rutrackerIndexCount || 0);
+      badge.textContent = rtIsLive ? t("rt_status_live") : `${t("rt_status_index")}: ${cnt}`;
+      badge.className = `badge xs ${rtIsLive ? "ok" : "cyan"}`;
     }
-    if (!hits.length) {
+    const total = rtHitsCache.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (rtPage > totalPages) rtPage = totalPages;
+    if (rtPage < 1) rtPage = 1;
+    const slice = rtHitsCache.slice((rtPage - 1) * PAGE_SIZE, rtPage * PAGE_SIZE);
+    if (!slice.length) {
       tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
-      return;
-    }
-    tb.innerHTML = hits.map((h, i) => `
+    } else {
+      tb.innerHTML = slice.map((h, i) => `
       <tr>
         <td><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
         <td class="c-center mono">${esc(h.titleId || "-")}</td>
@@ -1362,48 +1462,65 @@
         <td class="c-center mono">${h.seeds || 0}</td>
         <td class="c-center nowrap"><div class="act-row">
           <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
-          <button class="btn xs" data-rt-dl="${esc(h.topicId)}" data-rt-t="${esc(h.title)}">${esc(t("download"))}</button>
+          <button class="btn xs" data-rt-dl="${i}">${esc(t("download"))}</button>
           <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
         </div></td>
       </tr>`).join("");
-    tb.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = () => ipc("open_external", { url: b.dataset.rtOpen }));
-    tb.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async () => {
-      const h = hits[Number(b.dataset.rtSt)];
-      const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "" });
-      if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
-      else toast("err", r2.error);
+      tb.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = () => ipc("open_external", { url: b.dataset.rtOpen }));
+      tb.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async () => {
+        const h = slice[Number(b.dataset.rtSt)];
+        if (!h) return;
+        const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "", source: "rutracker" });
+        if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
+        else toast("err", r2.error);
+      });
+      tb.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = async () => {
+        const h = slice[Number(b.dataset.rtDl)];
+        if (!h) return;
+        const del = $("chkRtDeleteAfter").checked;
+        if (h.infoHash && h.infoHash.length === 40) {
+          const mag = `magnet:?xt=urn:btih:${h.infoHash}&dn=${encodeURIComponent(h.title)}`;
+          await ipc("start_pipeline", { title: h.title, source: "rutracker", url: mag, kind: "magnet", deleteAfter: del, autoInstall: true });
+          switchPage("downloads");
+          return;
+        }
+        const info = await ipc("rutracker_topic", { topicId: h.topicId });
+        if (!info.ok || info.data.needsBrowser) {
+          toast("err", t("err_cloudflare"));
+          ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
+          return;
+        }
+        if (info.data.magnet) {
+          await ipc("start_pipeline", { title: h.title, source: "rutracker", url: info.data.magnet, kind: "magnet", deleteAfter: del, autoInstall: true });
+          switchPage("downloads");
+        } else if ((info.data.clouds || []).length) {
+          await ipc("start_pipeline", { title: h.title, source: "rutracker", url: info.data.clouds[0].url, kind: "cloud", deleteAfter: del, autoInstall: true });
+          switchPage("downloads");
+        } else {
+          ipc("open_external", { url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
+        }
+      });
+    }
+    renderPaginationBar("rtPaginationBar", rtPage, totalPages, total, false, p => {
+      rtPage = p;
+      renderRuTrackerPage();
+      const tw = document.querySelector("#page-rutracker .table-wrap");
+      if (tw) tw.scrollTop = 0;
     });
-    tb.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = async () => {
-      const h = hits.find(x => x.topicId === b.dataset.rtDl);
-      const del = $("chkRtDeleteAfter").checked;
-      if (h && h.infoHash && h.infoHash.length === 40) {
-        const mag = `magnet:?xt=urn:btih:${h.infoHash}&dn=${encodeURIComponent(h.title)}`;
-        await ipc("start_pipeline", { title: h.title, source: "rutracker", url: mag, kind: "magnet", deleteAfter: del, autoInstall: true });
-        switchPage("downloads");
-        return;
-      }
-      const info = await ipc("rutracker_topic", { topicId: b.dataset.rtDl });
-      if (!info.ok || info.data.needsBrowser) {
-        toast("err", t("err_cloudflare"));
-        ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${b.dataset.rtDl}` });
-        return;
-      }
-      if (info.data.magnet) {
-        await ipc("start_pipeline", { title: b.dataset.rtT, source: "rutracker", url: info.data.magnet, kind: "magnet", deleteAfter: del, autoInstall: true });
-        switchPage("downloads");
-      } else if ((info.data.clouds || []).length) {
-        await ipc("start_pipeline", { title: b.dataset.rtT, source: "rutracker", url: info.data.clouds[0].url, kind: "cloud", deleteAfter: del, autoInstall: true });
-        switchPage("downloads");
-      } else {
-        ipc("open_external", { url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${b.dataset.rtDl}` });
-      }
-    });
+  }
+
+  function renderRuTrackerRows(hits, isLive, fallbackReason, indexTotal) {
+    rtHitsCache = Array.isArray(hits) ? hits : [];
+    rtIsLive = !!isLive;
+    rtIndexTotal = Number(indexTotal || state.rutrackerIndexCount || 0);
+    rtPage = 1;
+    renderRuTrackerPage();
   }
 
   async function runRuTrackerInstant() {
     const q = $("rtSearchInput").value.trim();
     const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
-    const r = await ipc("rutracker_instant_search", { query: q, rusOnly, limit: 150 });
+    const r = await ipc("rutracker_instant_search", { query: q, rusOnly, limit: 5000 });
     if (r.ok && r.data) {
       renderRuTrackerRows(r.data.hits || [], false, "", r.data.indexTotal);
     }
@@ -1464,11 +1581,15 @@
 
   function renderFpkgiGrid(items) {
     const grid = $("portalGrid");
-    if (!items.length) {
+    const total = items.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (fpkgiPage > totalPages) fpkgiPage = totalPages;
+    if (fpkgiPage < 1) fpkgiPage = 1;
+    const slice = items.slice((fpkgiPage - 1) * PAGE_SIZE, fpkgiPage * PAGE_SIZE);
+    if (!slice.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("fpkgi_empty"))}</div>`;
-      return;
-    }
-    grid.innerHTML = items.map((g, i) => `
+    } else {
+      grid.innerHTML = slice.map((g, i) => `
       <div class="game-card" data-fpi="${i}">
         <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" onerror="this.src='/assets/icon_128.png'"/>
         <div class="game-body">
@@ -1485,18 +1606,24 @@
           </div>
         </div>
       </div>`).join("");
-    grid.querySelectorAll("[data-fp-stream]").forEach(b => b.onclick = async e => {
-      e.stopPropagation();
-      const it = items[Number(b.dataset.fpStream)];
-      const r = await ipc("add_proxy_pkg_url", { url: it.pkgUrl, title: it.title, titleId: it.titleId, category: it.category, size: it.sizeBytes });
-      if (r.ok) { toast("ok", `${t("fpkgi_queue")}: ${it.title}`); switchPage("sender"); }
-      else toast("err", r.error);
-    });
-    grid.querySelectorAll("[data-fp-dl]").forEach(b => b.onclick = async e => {
-      e.stopPropagation();
-      const it = items[Number(b.dataset.fpDl)];
-      await ipc("start_pipeline", { title: it.title, source: "fpkgi", url: it.pkgUrl, kind: "direct", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
-      switchPage("downloads");
+      grid.querySelectorAll("[data-fp-stream]").forEach(b => b.onclick = async e => {
+        e.stopPropagation();
+        const it = slice[Number(b.dataset.fpStream)];
+        const r = await ipc("add_proxy_pkg_url", { url: it.pkgUrl, title: it.title, titleId: it.titleId, category: it.category, size: it.sizeBytes });
+        if (r.ok) { toast("ok", `${t("fpkgi_queue")}: ${it.title}`); switchPage("sender"); }
+        else toast("err", r.error);
+      });
+      grid.querySelectorAll("[data-fp-dl]").forEach(b => b.onclick = async e => {
+        e.stopPropagation();
+        const it = slice[Number(b.dataset.fpDl)];
+        await ipc("start_pipeline", { title: it.title, source: "fpkgi", url: it.pkgUrl, kind: "direct", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
+        switchPage("downloads");
+      });
+    }
+    renderPaginationBar("portalPaginationBar", fpkgiPage, totalPages, total, false, p => {
+      fpkgiPage = p;
+      renderFpkgiGrid(fpkgiCache);
+      grid.scrollTop = 0;
     });
   }
 
@@ -1508,29 +1635,22 @@
     const r = await ipc("fpkgi_load", { source: src });
     if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(r.error)}</div>`; return; }
     fpkgiCache = r.data || [];
+    fpkgiPage = 1;
     toast("ok", `${t("fpkgi_loaded")} ${fpkgiCache.length}`);
     renderFpkgiGrid(fpkgiCache);
   }
 
-  async function loadPortal() {
-    const isFpkgi = activePortal === "fpkgi";
-    $("portalNormalBar").classList.toggle("hidden", isFpkgi);
-    $("fpkgiBar").classList.toggle("hidden", !isFpkgi);
-    if (isFpkgi) {
-      renderFpkgiGrid(fpkgiCache);
-      return;
-    }
-    $("portalPageLbl").textContent = String(portalPage);
-    $("btnPshomeLogout").classList.toggle("hidden", !(activePortal === "pshome" && state.pshomeLoggedIn));
+  function renderPortalBufferPage() {
     const grid = $("portalGrid");
-    const q = $("portalSearchInput").value.trim();
-    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
-    const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalPage });
-    if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`; return; }
-    if (r.data.needsAuth) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("auth_title"))}</div>`; showPshomeAuthModal(); return; }
-    const games = r.data.games || [];
-    if (!games.length) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`; return; }
-    grid.innerHTML = games.map(g => `
+    const total = portalGamesBuffer.length;
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (portalUiPage > totalPages) portalUiPage = totalPages;
+    if (portalUiPage < 1) portalUiPage = 1;
+    const slice = portalGamesBuffer.slice((portalUiPage - 1) * PAGE_SIZE, portalUiPage * PAGE_SIZE);
+    if (!slice.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
+    } else {
+      grid.innerHTML = slice.map(g => `
       <div class="game-card" data-purl="${esc(g.url)}">
         <img class="game-cover" src="${esc(proxyCover(activePortal, g.coverUrl))}" loading="lazy" onerror="this.src='/assets/icon_128.png'"/>
         <div class="game-body">
@@ -1542,7 +1662,79 @@
           </div>
         </div>
       </div>`).join("");
-    grid.querySelectorAll("[data-purl]").forEach(card => card.onclick = () => openPortalDetail(card.dataset.purl));
+      grid.querySelectorAll("[data-purl]").forEach(card => card.onclick = () => openPortalDetail(card.dataset.purl));
+    }
+    renderPaginationBar("portalPaginationBar", portalUiPage, totalPages, total, portalHasMore, p => {
+      goToPortalUiPage(p);
+    });
+  }
+
+  async function goToPortalUiPage(targetPage) {
+    if (portalLoading) return;
+    const p = Math.max(1, Number(targetPage || 1));
+    const q = $("portalSearchInput").value.trim();
+    const grid = $("portalGrid");
+    const needCount = p * PAGE_SIZE;
+    if (portalGamesBuffer.length < needCount && portalHasMore) {
+      portalLoading = true;
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
+      let fetches = 0;
+      while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 3) {
+        const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalRemotePage, subCat: activePortal === "pshome" ? pshomeSubCat : "" });
+        fetches++;
+        if (!r.ok) {
+          portalLoading = false;
+          grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`;
+          renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / PAGE_SIZE)), portalGamesBuffer.length, false, np => goToPortalUiPage(np));
+          return;
+        }
+        if (r.data.needsAuth) {
+          portalLoading = false;
+          portalHasMore = false;
+          grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("auth_title"))}</div>`;
+          showPshomeAuthModal();
+          return;
+        }
+        const batch = r.data.games || [];
+        let added = 0;
+        batch.forEach(g => {
+          const key = g.url || `${g.site}:${g.id}:${g.title}`;
+          if (!portalSeenUrls.has(key)) {
+            portalSeenUrls.add(key);
+            portalGamesBuffer.push(g);
+            added++;
+          }
+        });
+        portalRemotePage++;
+        if (!batch.length || added === 0) portalHasMore = false;
+      }
+      portalLoading = false;
+    }
+    portalUiPage = p;
+    renderPortalBufferPage();
+    grid.scrollTop = 0;
+  }
+
+  async function loadPortal(reset = true) {
+    const isFpkgi = activePortal === "fpkgi";
+    $("portalNormalBar").classList.toggle("hidden", isFpkgi);
+    $("fpkgiBar").classList.toggle("hidden", !isFpkgi);
+    if ($("pshomeSubCats")) $("pshomeSubCats").classList.toggle("hidden", activePortal !== "pshome");
+    if (isFpkgi) {
+      renderFpkgiGrid(fpkgiCache);
+      return;
+    }
+    $("btnPshomeLogout").classList.toggle("hidden", !(activePortal === "pshome" && state.pshomeLoggedIn));
+    const q = $("portalSearchInput").value.trim();
+    if (reset || q !== portalLastQuery) {
+      portalGamesBuffer = [];
+      portalSeenUrls = new Set();
+      portalUiPage = 1;
+      portalRemotePage = 1;
+      portalHasMore = true;
+      portalLastQuery = q;
+    }
+    await goToPortalUiPage(portalUiPage);
   }
 
   async function openPortalDetail(url) {
@@ -1552,15 +1744,79 @@
     const d = r.data;
     if (d.needsAuth) { closeModal(); showPshomeAuthModal(); return; }
     const delDefault = $("chkPortalDeleteAfter").checked;
-    const linksHtml = (d.links || []).map((l, i) => `
-      <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px">
-        <div><b>${esc(l.label)}</b><div class="muted mono" style="font-size:10.5px">${esc(l.provider)} · ${esc(l.kind)}</div></div>
-        <div style="display:flex;gap:6px">
-          ${(l.kind === "magnet" || l.kind === "torrent") ? `<button class="btn sm ok" data-st-idx="${i}">ST</button>` : ""}
-          <button class="btn sm primary" data-dl-idx="${i}">${esc(t("download"))}</button>
-          <button class="btn sm" data-ext-idx="${i}">↗</button>
+    const allLinks = Array.isArray(d.links) ? d.links : [];
+    const groupsMap = new Map();
+    let hasMultiParts = false;
+    allLinks.forEach((l, i) => {
+      const gname = l.group || l.provider || "Mirrors";
+      if (!groupsMap.has(gname)) groupsMap.set(gname, []);
+      groupsMap.get(gname).push({ l, i });
+      if (l.partRole === "part" || l.kind === "multipart" || l.kind === "archive" || Number(l.partIndex || 0) > 1) hasMultiParts = true;
+    });
+    const roleBadge = role => {
+      if (!role) return "";
+      const up = String(role).toUpperCase();
+      const cls = up === "BASE" ? "ok" : up === "UPDATE" ? "cyan" : up === "DLC" ? "amber" : up === "BACKPORT" ? "cyan" : "";
+      return `<span class="badge xs ${cls}">${esc(up)}</span>`;
+    };
+    const kindBadge = kind => {
+      const k = String(kind || "direct").toUpperCase();
+      const cls = (k === "TORRENT" || k === "MAGNET") ? "ok" : (k === "PKG") ? "cyan" : (k === "ARCHIVE" || k === "MULTIPART") ? "amber" : "";
+      return `<span class="badge xs ${cls}">${esc(k)}</span>`;
+    };
+    const groupsHtml = Array.from(groupsMap.entries()).map(([gname, entries], gIdx) => {
+      const dlCount = entries.filter(x => x.l.kind !== "page").length;
+      const rows = entries.map(({ l, i }) => {
+        const isTorrent = l.kind === "magnet" || l.kind === "torrent";
+        const isPage = l.kind === "page";
+        return `<div class="portal-link-row">
+          <label class="chk-pill" style="flex:1;min-width:0;align-items:flex-start;gap:8px">
+            ${isPage ? "" : `<input type="checkbox" class="pl-chk" data-plidx="${i}" data-gidx="${gIdx}" checked style="margin-top:2px"/>`}
+            <div style="min-width:0">
+              <div style="font-weight:700;word-break:break-word">${esc(l.label)}</div>
+              <div class="meta-strip">
+                <span class="muted mono" style="font-size:10.3px">${esc(l.provider || "")}</span>
+                ${kindBadge(l.kind)}
+                ${roleBadge(l.partRole)}
+                ${l.sizeHint ? `<span class="badge xs">${esc(l.sizeHint)}</span>` : ""}
+              </div>
+            </div>
+          </label>
+          <div style="display:flex;gap:5px;flex-shrink:0">
+            ${isTorrent ? `<button class="btn sm ok" data-st-idx="${i}">ST</button>` : ""}
+            <button class="btn sm primary" data-dl-idx="${i}">${esc(t("download"))}</button>
+            <button class="btn sm" data-ext-idx="${i}">↗</button>
+          </div>
+        </div>`;
+      }).join("");
+      return `<div class="portal-src-group">
+        <div class="portal-src-head">
+          <div class="tb-group"><b>${esc(gname)}</b><span class="badge xs">${entries.length}</span></div>
+          ${dlCount >= 2 ? `<button class="btn xs primary" data-dl-group="${gIdx}">${esc(t("portal_dl_source"))} (${dlCount})</button>` : ""}
         </div>
-      </div>`).join("") || `<div class="empty-state">${esc(t("msg_no_results"))}</div>`;
+        ${rows}
+      </div>`;
+    }).join("") || `<div class="empty-state">${esc(t("msg_no_results"))}</div>`;
+    const groupsArr = Array.from(groupsMap.values());
+    const buttons = [];
+    if (allLinks.some(l => l.kind !== "page")) {
+      buttons.push({
+        label: t("portal_dl_selected"),
+        cls: "primary",
+        onClick: async () => {
+          const picked = Array.from(document.querySelectorAll(".pl-chk:checked"))
+            .map(ch => allLinks[Number(ch.dataset.plidx)])
+            .filter(l => l && l.kind !== "page")
+            .map(l => ({ url: l.url, kind: l.kind, label: l.label }));
+          if (!picked.length) { toast("err", t("msg_select_pkg")); return; }
+          await ipc("start_pipeline", { title: d.title, source: activePortal, items: picked, deleteAfter: delDefault, autoInstall: true });
+          closeModal();
+          switchPage("downloads");
+        },
+      });
+    }
+    buttons.push({ label: t("open_site"), onClick: () => ipc("open_auth_browser", { site: activePortal, url }) });
+    buttons.push({ label: t("close"), onClick: closeModal });
     openModal(d.title || "PS4", `
       <div style="display:flex;gap:12px">
         ${d.coverUrl ? `<img src="${esc(proxyCover(activePortal, d.coverUrl))}" style="width:105px;border-radius:10px;object-fit:cover"/>` : ""}
@@ -1570,22 +1826,28 @@
           <div class="muted" style="font-size:11.2px">${esc(d.description)}</div>
         </div>
       </div>
-      ${linksHtml}
-    `, [
-      { label: t("open_site"), onClick: () => ipc("open_auth_browser", { site: activePortal, url }) },
-      { label: t("close"), onClick: closeModal },
-    ]);
-    document.querySelectorAll("[data-ext-idx]").forEach(b => b.onclick = () => ipc("open_external", { url: d.links[b.dataset.extIdx].url }));
+      ${hasMultiParts ? `<div class="muted" style="font-size:11.2px;padding:4px 8px;border-radius:8px;background:rgba(var(--accent-rgb),.12);border:1px solid var(--border)">${esc(t("portal_parts_hint"))}</div>` : ""}
+      ${groupsHtml}
+    `, buttons);
+    document.querySelectorAll("[data-ext-idx]").forEach(b => b.onclick = () => ipc("open_external", { url: allLinks[Number(b.dataset.extIdx)].url }));
     document.querySelectorAll("[data-st-idx]").forEach(b => b.onclick = async () => {
-      const l = d.links[b.dataset.stIdx];
-      const r2 = await ipc("storm_torrent_add", { url: l.url, title: d.title });
+      const l = allLinks[Number(b.dataset.stIdx)];
+      const r2 = await ipc("storm_torrent_add", { url: l.url, title: d.title, source: activePortal });
       if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${d.title}`); closeModal(); switchPage("downloads"); }
       else toast("err", r2.error);
     });
     document.querySelectorAll("[data-dl-idx]").forEach(b => b.onclick = async () => {
-      const l = d.links[b.dataset.dlIdx];
+      const l = allLinks[Number(b.dataset.dlIdx)];
       if (l.kind === "page") { ipc("open_auth_browser", { site: activePortal, url: l.url }); return; }
-      await ipc("start_pipeline", { title: d.title, source: activePortal, url: l.url, kind: l.kind, deleteAfter: delDefault, autoInstall: true });
+      await ipc("start_pipeline", { title: d.title, source: activePortal, items: [{ url: l.url, kind: l.kind, label: l.label }], deleteAfter: delDefault, autoInstall: true });
+      closeModal();
+      switchPage("downloads");
+    });
+    document.querySelectorAll("[data-dl-group]").forEach(b => b.onclick = async () => {
+      const entries = groupsArr[Number(b.dataset.dlGroup)] || [];
+      const items = entries.map(x => x.l).filter(l => l.kind !== "page").map(l => ({ url: l.url, kind: l.kind, label: l.label }));
+      if (!items.length) return;
+      await ipc("start_pipeline", { title: d.title, source: activePortal, items, deleteAfter: delDefault, autoInstall: true });
       closeModal();
       switchPage("downloads");
     });
@@ -1719,7 +1981,38 @@
     box.querySelectorAll("[data-usb]").forEach(b => b.onclick = () => { selectedUsbDrive = b.dataset.usb; refreshUsbDrives(); });
   }
 
-  // ---------- Canonical Update Modal ----------
+  // ---------- Canonical Update Modal (STORM LIMITS 1-to-1) ----------
+  function selectLocalizedReleaseNotes(md, code) {
+    const text = String(md || "");
+    const lObj = window.StormI18n.LANGS.find(l => l.code === code);
+    const endo = lObj ? lObj.name : "English";
+    const re = new RegExp(`<details>\\s*<summary>\\s*<b>\\s*${endo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*<\\/b>\\s*<\\/summary>([\\s\\S]*?)<\\/details>`, "i");
+    const m = text.match(re);
+    if (m && m[1]) return m[1].trim();
+    return text.replace(/<details>[\s\S]*?<\/details>/gi, "").trim() || text;
+  }
+
+  function renderReleaseMd(md, code) {
+    const raw = selectLocalizedReleaseNotes(md, code).slice(0, 2400);
+    const lines = raw.replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let inList = false;
+    const inline = txt => esc(txt).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>");
+    const closeList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+    for (const rl of lines) {
+      const line = rl.trim();
+      if (!line || line === "---") { closeList(); continue; }
+      if (/^>\s*/.test(line)) { closeList(); out.push(`<p style="margin:4px 0;font-style:italic">${inline(line.replace(/^>\s*/, ""))}</p>`); }
+      else if (/^#{1,4}\s+/.test(line)) { closeList(); out.push(`<h4>${inline(line.replace(/^#{1,4}\s+/, ""))}</h4>`); }
+      else if (/^[-*]\s+/.test(line)) {
+        if (!inList) { out.push("<ul>"); inList = true; }
+        out.push(`<li>${inline(line.replace(/^[-*]\s+/, ""))}</li>`);
+      } else { closeList(); out.push(`<p style="margin:4px 0">${inline(line)}</p>`); }
+    }
+    closeList();
+    return out.join("") || "-";
+  }
+
   function showUpdateModal(u) {
     const mirror = u.mirror || state.settings.updateMirror || "github";
     const meta = [
@@ -1734,14 +2027,18 @@
       </div>
       <div class="storm-upd-ver-card">
         <div class="c-center"><div class="muted" style="font-size:10px">${esc(t("upd_current"))}</div><b class="mono" style="font-size:16px">${esc(u.currentVersion)}</b></div>
-        <span style="font-size:18px;color:var(--accent)">→</span>
+        <span style="font-size:18px;color:var(--accent)">-></span>
         <div class="c-center"><div class="muted" style="font-size:10px">${esc(t("upd_new"))}</div><b class="mono" style="font-size:16px;color:var(--ok)">${esc(u.latestVersion)}</b></div>
       </div>
       <div class="upd-meta-chips">${meta}</div>
-      <div class="upd-md mono">${esc((u.releaseNotes || "").slice(0, 1600))}</div>
+      <div class="upd-md">${renderReleaseMd(u.releaseNotes || "", lang())}</div>
       <div class="storm-upd-mirrors">
         <button class="btn sm ${mirror === "github" ? "active-toggle" : ""}" id="updMirGh">GitHub</button>
         <button class="btn sm ${mirror === "sgw" ? "active-toggle" : ""}" id="updMirSgw">STORM GAMES WORLD</button>
+      </div>
+      <div class="storm-upd-prog hidden" id="updProgWrap">
+        <div class="storm-upd-prog-track"><div class="storm-upd-prog-fill" id="updProgFill"></div></div>
+        <div class="storm-upd-prog-txt" id="updProgText">0%</div>
       </div>
       <div class="storm-upd-actions">
         <button class="btn primary" style="height:40px" id="updBtnGo">${esc(t("update"))}</button>
@@ -1755,7 +2052,11 @@
     $("modalFoot").innerHTML = "";
     $("updMirGh").onclick = () => { ipc("save_settings", { updateMirror: "github" }); ipc("check_updates", { mirror: "github", manual: true }); };
     $("updMirSgw").onclick = () => { ipc("save_settings", { updateMirror: "sgw" }); ipc("check_updates", { mirror: "sgw", manual: true }); };
-    $("updBtnGo").onclick = () => { ipc("download_update", { url: u.downloadUrl, assetName: u.assetName }); closeModal(); };
+    $("updBtnGo").onclick = () => {
+      $("updBtnGo").disabled = true;
+      if ($("updProgWrap")) $("updProgWrap").classList.remove("hidden");
+      ipc("download_update", { url: u.downloadUrl, assetName: u.assetName });
+    };
     $("updBtnLater").onclick = closeModal;
     $("updBtnSkip").onclick = () => { ipc("save_settings", { skippedVersion: u.latestVersion }); closeModal(); };
     $("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
@@ -1763,20 +2064,31 @@
 
   // ---------- Canonical Settings & About (STORM LIMITS 1-to-1) ----------
   function renderAboutTab() {
-    $("aboutVer").textContent = state.version || "2.3.0";
+    const ver = state.version || "2.3.1";
+    const isAndroid = state.platform === "android";
+    const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
+    const dataDir = state.dataDir || state.settings.downloadDir || "";
+    $("aboutVer").textContent = ver;
     $("aboutSysGrid").innerHTML = [
-      [t("about_platform"), state.platform, false],
-      [t("ft_http"), String(state.httpServerPort || telemetry.httpServerPort || 0), true],
-      [t("ft_ram"), telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-", true],
-      [t("ft_threads"), String(telemetry.cpuThreads || "-"), true],
-      [t("about_mode"), (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed"), false],
-      [t("rt_status_index"), String(state.rutrackerIndexCount || 0), true],
-    ].map(([k, v, mono]) => `<div class="about-sys-row"><span class="about-sys-lbl">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
+      [t("about_version"), ver, true, false],
+      [t("about_platform"), isAndroid ? "Android" : "Windows x64", false, false],
+      [t("about_engine"), isAndroid ? "Rust + Android WebView" : "Rust + WebView2", false, false],
+      [t("about_mode"), modeLabel, false, false],
+      [t("about_security"), isAndroid ? "Android Sandbox + .bak" : "Windows DPAPI + .bak", false, false],
+      [t("ft_http"), String(state.httpServerPort || telemetry.httpServerPort || 0), true, false],
+      [t("ft_ram"), telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-", true, false],
+      [t("ft_threads"), String(telemetry.cpuThreads || "-"), true, false],
+      [t("rt_status_index"), String(state.rutrackerIndexCount || 0), true, false],
+      [t("about_data_dir"), dataDir || "-", true, true],
+    ].map(([k, v, mono, span2]) => `<div class="about-sys-row${span2 ? " span-2" : ""}"><span class="about-sys-lbl">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
   }
 
   function renderSettingsControls() {
     const s = state.settings;
-    const langOpts = [{ value: "auto", label: t("lang_auto") }].concat(window.StormI18n.LANGS.map(l => ({ value: l.code, label: l.name })));
+    const osCode = detectOsLangFromState();
+    const osPack = window.StormI18n.LANGS.find(l => l.code === osCode);
+    const autoLabel = osPack ? `${t("lang_auto")} - ${osPack.name}` : t("lang_auto");
+    const langOpts = [{ value: "auto", label: autoLabel }].concat(window.StormI18n.LANGS.map(l => ({ value: l.code, label: l.name })));
     renderDropdown("setLang", langOpts, s.language || "auto", v => {
       s.language = v;
       applyThemeSettings(); renderQueue(); renderPipeline(); renderSettingsControls();
@@ -1800,7 +2112,7 @@
 
     // 9 canonical non-translatable ALL CAPS theme chips with live hover/focus preview
     const tc = $("themeChips");
-    tc.innerHTML = THEMES.map(([id, label, pal]) => `<button class="theme-chip ${s.theme === id ? "active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span>${label}</span></button>`).join("");
+    tc.innerHTML = THEMES.map(([id, label, pal]) => `<button type="button" class="theme-chip ${s.theme === id ? "active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span>${label}</span></button>`).join("");
     tc.querySelectorAll("[data-theme]").forEach(b => {
       b.onclick = () => { s.theme = b.dataset.theme; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { theme: s.theme }); };
       b.onpointerenter = () => updateAppearancePreview({ theme: b.dataset.theme });
@@ -1811,7 +2123,7 @@
 
     // 13 circular accent dots with live preview
     const ad = $("accentDots");
-    ad.innerHTML = ACCENTS.map(c => `<div class="accent-dot ${String(s.accent || "").toUpperCase() === c ? "active" : ""}" tabindex="0" style="background:${c}" data-acc="${c}"></div>`).join("");
+    ad.innerHTML = ACCENTS.map(c => `<button type="button" class="accent-dot ${String(s.accent || "").toUpperCase() === c ? "active" : ""}" style="background:${c}" data-acc="${c}" title="${c}"></button>`).join("");
     ad.querySelectorAll("[data-acc]").forEach(el => {
       el.onclick = () => { s.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: s.accent }); };
       el.onpointerenter = () => updateAppearancePreview({ accent: el.dataset.acc });
@@ -1820,9 +2132,10 @@
       el.onblur = () => updateAppearancePreview(null);
     });
 
-    // 10 canonical font pills with live preview
+    // 11 canonical font pills with live preview
     const fp = $("fontPills");
-    fp.innerHTML = FONTS.map(f => `<button class="font-pill ${s.font === f ? "active" : ""}" style="font-family:'${f}',sans-serif" data-font="${f}">${f}</button>`).join("");
+    const activeFontId = normalizeFont(s.font);
+    fp.innerHTML = FONTS.map(f => `<button type="button" class="font-pill ${activeFontId === f.id ? "active" : ""}" style="font-family:${esc(f.family)}" data-font="${esc(f.id)}">${esc(f.label)}</button>`).join("");
     fp.querySelectorAll("[data-font]").forEach(b => {
       b.onclick = () => { s.font = b.dataset.font; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { font: s.font }); };
       b.onpointerenter = () => updateAppearancePreview({ font: b.dataset.font });
@@ -1862,8 +2175,8 @@
     ], s.updateMirror || "github", v => { s.updateMirror = v; ipc("save_settings", { updateMirror: v }); });
 
     const fwOpts = (state.firmwares || []).map(f => ({ value: f, label: `${t("fw_short")} ${f}` }));
-    renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("target_fw_lbl"));
-    renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("fw_lbl"));
+    renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("target_fw_lbl"), "", { cols: 3 });
+    renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("fw_lbl"), "", { cols: 3 });
     renderDropdown("ddTorrentModeWrap", [
       { value: "auto", label: t("st_mode_auto") },
       { value: "storm_torrent", label: t("st_mode_st") },
@@ -1902,7 +2215,11 @@
     $("setPayloadPort").value = String(s.manualPayloadPort || 9090);
     $("chkCloseToTray").checked = s.closeToTray !== false;
     if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").checked = s.autoCheckUpdates !== false;
-    if ($("sysDataDirLine")) $("sysDataDirLine").textContent = s.downloadDir || "";
+    if ($("sysDataDirLine")) {
+      const dd = state.dataDir || s.downloadDir || "";
+      const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
+      $("sysDataDirLine").textContent = `${t("about_data_dir")}: ${dd} (${modeLabel})`;
+    }
     $("chkOverwrite").checked = !!s.overwriteInstalled;
     $("chkSetOverwrite").checked = !!s.overwriteInstalled;
     $("chkHidePinned").checked = !!s.hidePinned;
@@ -1963,8 +2280,6 @@
   $("btnMin").onclick = () => ipc("window_cmd", { action: "minimize" });
   $("btnMax").onclick = () => ipc("window_cmd", { action: "maximize" });
   $("btnClose").onclick = () => ipc("window_cmd", { action: "close" });
-  $("btnConsolePill").onclick = () => { switchPage("console"); switchConsoleTab("apps"); };
-  $("btnOpenGuide").onclick = openGuidePage;
   $("btnStartTour").onclick = startTour;
   $("btnOpenRefGuide").onclick = openGuidePage;
 
@@ -2035,13 +2350,16 @@
 
   document.querySelectorAll(".portal-tab").forEach(btn => btn.onclick = () => {
     document.querySelectorAll(".portal-tab").forEach(x => x.classList.remove("active"));
-    btn.classList.add("active"); activePortal = btn.dataset.site; portalPage = 1; loadPortal();
+    btn.classList.add("active"); activePortal = btn.dataset.site; portalPage = 1; fpkgiPage = 1; loadPortal(true);
   });
-  $("btnPortalSearch").onclick = () => { portalPage = 1; loadPortal(); };
-  $("portalSearchInput").onkeydown = e => { if (e.key === "Enter") { portalPage = 1; loadPortal(); } };
-  $("btnPortalPrev").onclick = () => { if (portalPage > 1) { portalPage--; loadPortal(); } };
-  $("btnPortalNext").onclick = () => { portalPage++; loadPortal(); };
-  $("btnPshomeLogout").onclick = async () => { await ipc("pshome_logout"); loadPortal(); };
+  document.querySelectorAll("#pshomeSubCats [data-psub]").forEach(btn => btn.onclick = () => {
+    pshomeSubCat = btn.dataset.psub || "";
+    document.querySelectorAll("#pshomeSubCats [data-psub]").forEach(x => x.classList.toggle("active-toggle", x === btn));
+    loadPortal(true);
+  });
+  $("btnPortalSearch").onclick = () => { portalPage = 1; loadPortal(true); };
+  $("portalSearchInput").onkeydown = e => { if (e.key === "Enter") { portalPage = 1; loadPortal(true); } };
+  $("btnPshomeLogout").onclick = async () => { await ipc("pshome_logout"); loadPortal(true); };
   $("btnFpkgiPick").onclick = () => ipc("pick_files", { mode: "fpkgi" });
   $("btnFpkgiLoad").onclick = loadFpkgiFeed;
 
@@ -2053,12 +2371,48 @@
   $("btnFastExtract").onclick = () => ipc("pick_files", { mode: "archive" });
   $("btnRefreshQbit").onclick = async () => {
     const r = await ipc("qbit_list");
-    toast(r.ok ? "ok" : "err", r.ok ? `qBittorrent: ${(r.data || []).length}` : r.error);
+    if (!r.ok) { toast("err", r.error); return; }
+    const list = r.data || [];
+    const rows = list.slice(0, 120).map(x => {
+      const name = x.name || x.title || "-";
+      const prog = Number(x.progress || 0);
+      const pct = prog <= 1 && prog > 0 ? prog * 100 : prog;
+      return `<tr>
+        <td><b>${esc(name)}</b></td>
+        <td class="c-center mono">${pct.toFixed(1)}%</td>
+        <td class="c-center">${esc(x.state || "-")}</td>
+        <td class="c-center mono nowrap">${fmtBytes(x.size_bytes || x.sizeBytes || x.total_bytes || x.totalBytes || 0)}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="4" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
+    openModal(t("qbit_modal_title"), `<div class="table-wrap" style="max-height:56vh"><table class="data-table"><thead><tr><th>${esc(t("col_title"))}</th><th>${esc(t("col_progress"))}</th><th>${esc(t("col_status"))}</th><th>${esc(t("col_size"))}</th></tr></thead><tbody>${rows}</tbody></table></div>`);
   };
   $("btnTorznabSearch").onclick = async () => {
-    const q = $("dlDirectUrl").value.trim() || "PS4";
-    const r = await ipc("torznab_search", { query: q });
-    toast(r.ok ? "ok" : "err", r.ok ? `Torznab: ${(r.data || []).length}` : r.error);
+    const initQ = $("dlDirectUrl").value.trim() || "PS4";
+    const renderTz = async query => {
+      const r = await ipc("torznab_search", { query });
+      if (!r.ok) { toast("err", r.error); return; }
+      const list = r.data || [];
+      const rows = list.slice(0, 100).map((x, i) => `<tr>
+        <td><b>${esc(x.title)}</b></td>
+        <td class="c-center mono nowrap">${x.sizeBytes ? fmtBytes(x.sizeBytes) : `${Number(x.sizeGb || 0).toFixed(2)} ${t("unit_gb")}`}</td>
+        <td class="c-center mono">${x.seeds || 0} / ${x.peers || 0}</td>
+        <td class="c-center nowrap"><button class="btn xs primary" data-tz-dl="${i}">${esc(t("download"))}</button></td>
+      </tr>`).join("") || `<tr><td colspan="4" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
+      openModal(t("torznab_modal_title"), `
+        <div class="toolbar"><input class="input grow" id="tzModalQ" value="${esc(query)}"/><button class="btn sm primary" id="tzModalGo">${esc(t("search"))}</button></div>
+        <div class="table-wrap" style="max-height:52vh"><table class="data-table"><thead><tr><th>${esc(t("col_title"))}</th><th>${esc(t("col_size"))}</th><th>${esc(t("rt_col_seeds"))}</th><th>${esc(t("col_actions"))}</th></tr></thead><tbody>${rows}</tbody></table></div>
+      `);
+      $("tzModalGo").onclick = () => renderTz($("tzModalQ").value.trim() || "PS4");
+      $("tzModalQ").onkeydown = ev => { if (ev.key === "Enter") renderTz($("tzModalQ").value.trim() || "PS4"); };
+      document.querySelectorAll("[data-tz-dl]").forEach(b => b.onclick = async () => {
+        const it = list[Number(b.dataset.tzDl)];
+        const u = it.downloadUrl || "";
+        await ipc("start_pipeline", { title: it.title, source: "torznab", url: u, kind: u.startsWith("magnet:") ? "magnet" : "torrent", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
+        closeModal();
+        switchPage("downloads");
+      });
+    };
+    renderTz(initQ);
   };
 
   // Saves
@@ -2302,9 +2656,17 @@
   }
 
   $("btnBpPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
+  if ($("btnRmPickBase")) $("btnRmPickBase").onclick = () => ipc("pick_files", { mode: "remarryBase" });
+  if ($("btnRmPickUpdate")) $("btnRmPickUpdate").onclick = () => ipc("pick_files", { mode: "remarryUpdate" });
   if ($("btnSfoPickPkg")) $("btnSfoPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
   if ($("btnBpPresetHen")) $("btnBpPresetHen").onclick = () => {
-    state.settings.myBackportFirmwares = ["5.05", "6.72", "7.02", "7.55", "9.00", "11.00"];
+    state.settings.myBackportFirmwares = [
+      "5.05", "6.72", "7.00", "7.02", "7.50", "7.51", "7.55",
+      "9.00", "9.03", "9.04", "9.60",
+      "10.00", "10.01", "10.50", "10.70", "10.71",
+      "11.00", "11.02", "11.50", "11.52",
+      "12.00", "12.02", "12.50", "12.52",
+    ];
     renderSettingsControls(); ipc("save_settings", { myBackportFirmwares: state.settings.myBackportFirmwares });
   };
   if ($("btnBpPresetAll")) $("btnBpPresetAll").onclick = () => {
@@ -2352,7 +2714,7 @@
     $("bpStatus").textContent = t("st_BACKPORTING");
     const r = await ipc("backport_pkg", { path: p, targetFw: state.settings.myFirmware || "9.00", passcode: $("bpPasscode").value.trim(), newTitle: $("bpNewTitle").value.trim() });
     stopBpProgress(r.ok, r.ok ? [r.data.outputPath] : []);
-    $("bpStatus").textContent = r.ok ? r.data.outputPath : localizeError(r.error);
+    $("bpStatus").textContent = r.ok ? `${r.data.outputPath} (ELF/SELF: ${r.data.elfPatches ?? 0})` : localizeError(r.error);
   };
   $("btnRunBackportMulti").onclick = async () => {
     const p = $("bpPkgPath").value.trim();
@@ -2408,7 +2770,7 @@
   $("chkCloseToTray").onchange = e => ipc("save_settings", { closeToTray: e.target.checked });
   if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").onchange = e => ipc("save_settings", { autoCheckUpdates: e.target.checked });
   if ($("btnSetCheckUpd")) $("btnSetCheckUpd").onclick = () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" });
-  if ($("btnOpenDataDir")) $("btnOpenDataDir").onclick = () => ipc("show_in_folder", { path: state.settings.downloadDir || "" });
+  if ($("btnOpenDataDir")) $("btnOpenDataDir").onclick = () => ipc("show_in_folder", { path: state.dataDir || state.settings.downloadDir || "" });
   if ($("btnProbeStormTorrent")) $("btnProbeStormTorrent").onclick = async () => {
     await ipc("save_settings", {
       stormTorrentUrl: $("setStormTorrentUrl").value.trim(),
@@ -2501,8 +2863,15 @@
         if ($("bpProgStage")) $("bpProgStage").textContent = label !== sk ? label : stg;
       } else if (msg.event === "confirm_exit") showExitConfirm();
       else if (msg.event === "update_checked") {
-        if (msg.payload.hasUpdate) showUpdateModal(msg.payload);
-        else toast("ok", `${t("upd_up_to_date")} (${msg.payload.currentVersion})`);
+        if (msg.payload && msg.payload.hasUpdate) showUpdateModal(msg.payload);
+      } else if (msg.event === "update_download") {
+        const pWrap = $("updProgWrap");
+        const pFill = $("updProgFill");
+        const pTxt = $("updProgText");
+        if (pWrap) pWrap.classList.remove("hidden");
+        const pct = Math.max(0, Math.min(100, Number(msg.payload && msg.payload.percent || 0)));
+        if (pFill) pFill.style.width = `${pct.toFixed(1)}%`;
+        if (pTxt) pTxt.textContent = `${pct.toFixed(0)}% (${fmtBytes(msg.payload.downloaded || 0)} / ${fmtBytes(msg.payload.total || 0)})`;
       } else if (msg.event === "action" && window.StormAndroid && typeof window.StormAndroid.onAction === "function") {
         window.StormAndroid.onAction(JSON.stringify(msg.payload));
       } else if (msg.event === "picked") {
@@ -2511,6 +2880,10 @@
         if (mode === "backportPkg") {
           $("bpPkgPath").value = path;
           ipc("inspect_pkg", { path }).then(r => { if (r.ok) renderSfoEditor(path, r.data); });
+        } else if (mode === "remarryBase") {
+          if ($("rmBasePath")) $("rmBasePath").value = path;
+        } else if (mode === "remarryUpdate") {
+          if ($("rmUpdatePath")) $("rmUpdatePath").value = path;
         } else if (mode === "goldhen") {
           ipc("goldhen_import_archive", { tag: "", path }).then(r => {
             if (r.ok) { toast("ok", `GoldHEN ${r.data.version} SHA-256: ${String(r.data.sha256 || "").slice(0, 12)}...`); loadGoldhenReleases(); }

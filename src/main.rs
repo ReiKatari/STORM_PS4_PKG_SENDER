@@ -201,7 +201,12 @@ impl HostBridge for WinHost {
     }
 
     fn show_in_folder(&self, path: String) {
-        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+        let p = std::path::Path::new(&path);
+        if p.is_dir() {
+            let _ = std::process::Command::new("explorer.exe").arg(&path).spawn();
+        } else {
+            let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+        }
     }
 }
 
@@ -349,7 +354,9 @@ fn main() {
                     rt.spawn(async move {
                         let mirror = c.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.update_mirror.clone();
                         let info = storm_ps4_sender_core::services::updater::check_for_updates(false, &mirror).await;
-                        c.host.emit_event(UserEvent::UpdateCheckDone(info));
+                        if info.has_update {
+                            c.host.emit_event(UserEvent::UpdateCheckDone(info));
+                        }
                     });
                 }
                 UserEvent::TrayExit => {
@@ -393,6 +400,10 @@ fn main() {
                     let theme = v.pointer("/settings/theme").and_then(|x| x.as_str()).unwrap_or("");
                     let accent = v.pointer("/settings/accent").and_then(|x| x.as_str()).unwrap_or("");
                     tray_handle.set_theme_and_lang(lang, theme, accent);
+                    let dark: i32 = if theme.eq_ignore_ascii_case("day") { 0 } else { 1 };
+                    unsafe {
+                        DwmSetWindowAttribute(hwnd as HWND, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+                    }
                 }
                 UserEvent::OpenKofiGoldHen { tag, url } => {
                     if !goldhen::is_official_goldhen_url(&url) {

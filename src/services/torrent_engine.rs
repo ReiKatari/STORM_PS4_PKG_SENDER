@@ -64,6 +64,10 @@ pub struct StormTorrentItem {
     pub tags: Vec<String>,
     pub save_path: String,
     pub content_path: String,
+    #[serde(default)]
+    pub is_ps4: bool,
+    #[serde(default)]
+    pub completed_on: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,7 +78,85 @@ pub struct StormTorrentStateSummary {
     pub total_dl_bps: u64,
     pub total_up_bps: u64,
     pub dht_nodes: u64,
+    #[serde(default)]
+    pub ps4_count: usize,
+    #[serde(default)]
+    pub total_count: usize,
     pub torrents: Vec<StormTorrentItem>,
+}
+
+/// Strict PS4 / PS4 Pro isolation check for shared STORM TORRENT instances.
+/// Rejects RetroAchievements, MAME, No-Intro, Redump, TeknoParrot, Switch, PS3, etc.
+pub fn is_ps4_torrent(name: &str, category: &str, tags: &[String], files: &[String]) -> bool {
+    let cat_low = category.trim().to_ascii_lowercase();
+    let tags_low: Vec<String> = tags.iter().map(|t| t.trim().to_ascii_lowercase()).collect();
+
+    if cat_low == "ps4"
+        || cat_low == "ps4 pro"
+        || cat_low == "ps4_pro"
+        || cat_low == "ps4-pro"
+        || cat_low == "fpkg"
+        || cat_low.contains("ps4")
+    {
+        return true;
+    }
+    if tags_low
+        .iter()
+        .any(|t| matches!(t.as_str(), "storm-ps4" | "ps4" | "ps4-pro" | "ps4 pro"))
+    {
+        return true;
+    }
+
+    let hay_name = name.to_ascii_lowercase();
+    let hay_files = files.join(" ").to_ascii_lowercase();
+    let hay_all = format!("{hay_name} {hay_files}");
+
+    let ps4_re = {
+        static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        RE.get_or_init(|| {
+            Regex::new(r"(?i)\b(?:CUSA\d{5}|PS4(?:\s*PRO)?|FPKG|ORBIS|PlayStation\s*4)\b").unwrap()
+        })
+    };
+    let ps3_tid_re = {
+        static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+        RE.get_or_init(|| {
+            Regex::new(r"(?i)\b(?:BLES|BLUS|BCES|BCUS|NPUB|NPEB|NPEA|NPJA|BLJM)\d{5}\b").unwrap()
+        })
+    };
+    let has_ps4_marker = ps4_re.is_match(&hay_all);
+    let has_ps3_tid = ps3_tid_re.is_match(&hay_all);
+
+    let excl_cats_tags = [
+        "mame", "no-intro", "redump", "retroachievements", "t-en collection",
+        "teknoparrot", "minerva", "switch", "nintendo", "ps1", "psx", "ps2",
+        "ps3", "ps5", "psp", "psvita", "xbox", "wii", "3ds", "nds", "gba",
+        "snes", "nes", "sega", "pc",
+    ];
+    let has_non_ps4_cat = excl_cats_tags
+        .iter()
+        .any(|kw| cat_low.contains(kw) || tags_low.iter().any(|t| t.contains(kw)));
+
+    let excl_exts = [
+        ".nsp", ".xci", ".nsz", ".cia", ".3ds", ".wbfs", ".rvz", ".vpk",
+        ".xbe", ".xex", ".chd", ".gdi", ".cdi", ".cue", ".nds", ".gba",
+        ".smc", ".sfc",
+    ];
+    let has_non_ps4_ext = excl_exts.iter().any(|ext| hay_all.contains(ext));
+
+    let has_non_ps4_marker = has_non_ps4_cat || has_non_ps4_ext || has_ps3_tid;
+
+    // Explicit PS4 marker wins unless clearly non-PS4 container/PS3 package
+    if has_ps4_marker && !has_non_ps4_ext && !has_ps3_tid {
+        return true;
+    }
+    if has_non_ps4_marker {
+        return false;
+    }
+    let has_pkg_file = files.iter().any(|f| f.trim().to_ascii_lowercase().ends_with(".pkg"));
+    if has_pkg_file && !has_ps3_tid {
+        return true;
+    }
+    false
 }
 
 fn norm_base(base_url: &str) -> String {
@@ -143,7 +225,13 @@ pub async fn storm_torrent_probe(base_url: &str, user: &str, pass: &str, pin: &s
     }
 }
 
-pub async fn storm_torrent_state(base_url: &str, user: &str, pass: &str, pin: &str) -> Result<StormTorrentStateSummary> {
+pub async fn storm_torrent_state(
+    base_url: &str,
+    user: &str,
+    pass: &str,
+    pin: &str,
+    ps4_only: bool,
+) -> Result<StormTorrentStateSummary> {
     let base = norm_base(base_url);
     let client = storm_torrent_auth_client(&base, user, pass, pin, 5).await?;
     let resp = client.get(format!("{base}/api/storm/state")).send().await?;
@@ -156,9 +244,11 @@ pub async fn storm_torrent_state(base_url: &str, user: &str, pass: &str, pin: &s
     let total_up_bps = v.get("total_up_bps").and_then(|x| x.as_u64()).unwrap_or(0);
     let dht_nodes = v.get("dht_nodes").and_then(|x| x.as_u64()).unwrap_or(0);
 
-    let mut torrents = Vec::new();
+    let mut all_torrents = Vec::new();
     if let Some(arr) = v.get("torrents").and_then(|x| x.as_array()) {
         for t in arr {
+            let name = t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let category = t.get("category").and_then(|x| x.as_str()).unwrap_or("").to_string();
             let tags: Vec<String> = t
                 .get("tags")
                 .and_then(|x| x.as_array())
@@ -166,33 +256,86 @@ pub async fn storm_torrent_state(base_url: &str, user: &str, pass: &str, pin: &s
                 .unwrap_or_default();
             let raw_prog = t.get("progress").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let progress = if raw_prog <= 1.0 && raw_prog > 0.0 { raw_prog * 100.0 } else { raw_prog };
-            torrents.push(StormTorrentItem {
+            let is_ps4 = is_ps4_torrent(&name, &category, &tags, &[]);
+            all_torrents.push(StormTorrentItem {
                 hash: t.get("hash").or_else(|| t.get("info_hash")).and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                name: t.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                name,
                 state: t.get("state").and_then(|x| x.as_str()).unwrap_or("").to_string(),
                 progress,
                 size_bytes: t.get("size_bytes").or_else(|| t.get("total_size")).or_else(|| t.get("size")).and_then(|x| x.as_u64()).unwrap_or(0),
                 downloaded_bytes: t.get("downloaded_bytes").or_else(|| t.get("downloaded")).or_else(|| t.get("completed")).and_then(|x| x.as_u64()).unwrap_or(0),
-                dl_speed: t.get("dl_speed").or_else(|| t.get("dlspeed")).or_else(|| t.get("download_speed_bps")).and_then(|x| x.as_u64()).unwrap_or(0),
-                up_speed: t.get("up_speed").or_else(|| t.get("upspeed")).or_else(|| t.get("upload_speed_bps")).and_then(|x| x.as_u64()).unwrap_or(0),
-                eta: t.get("eta").and_then(|x| x.as_i64()).unwrap_or(-1),
-                peers: t.get("peers").or_else(|| t.get("num_leechs")).and_then(|x| x.as_u64()).unwrap_or(0),
-                seeds: t.get("seeds").or_else(|| t.get("num_seeds")).and_then(|x| x.as_u64()).unwrap_or(0),
-                category: t.get("category").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                dl_speed: t.get("dl_speed_bps").or_else(|| t.get("dl_speed")).or_else(|| t.get("dlspeed")).or_else(|| t.get("download_speed_bps")).and_then(|x| x.as_u64()).unwrap_or(0),
+                up_speed: t.get("up_speed_bps").or_else(|| t.get("up_speed")).or_else(|| t.get("upspeed")).or_else(|| t.get("upload_speed_bps")).and_then(|x| x.as_u64()).unwrap_or(0),
+                eta: t.get("eta_secs").or_else(|| t.get("eta")).and_then(|x| x.as_i64()).unwrap_or(-1),
+                peers: t.get("peers_total").or_else(|| t.get("peers_connected")).or_else(|| t.get("peers")).or_else(|| t.get("num_leechs")).and_then(|x| x.as_u64()).unwrap_or(0),
+                seeds: t.get("seeds_total").or_else(|| t.get("seeds_connected")).or_else(|| t.get("seeds")).or_else(|| t.get("num_seeds")).and_then(|x| x.as_u64()).unwrap_or(0),
+                category,
                 tags,
                 save_path: t.get("save_path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
                 content_path: t.get("content_path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                is_ps4,
+                completed_on: t.get("completed_on").and_then(|x| x.as_i64()).unwrap_or(0),
             });
         }
     }
+    let total_count = all_torrents.len();
+    let ps4_count = all_torrents.iter().filter(|x| x.is_ps4).count();
+    let torrents = if ps4_only {
+        all_torrents.into_iter().filter(|x| x.is_ps4).collect()
+    } else {
+        all_torrents
+    };
     Ok(StormTorrentStateSummary {
         online: true,
         version,
         total_dl_bps,
         total_up_bps,
         dht_nodes,
+        ps4_count,
+        total_count,
         torrents,
     })
+}
+
+pub async fn storm_torrent_get_files(
+    base_url: &str,
+    user: &str,
+    pass: &str,
+    pin: &str,
+    hash: &str,
+) -> Result<Vec<String>> {
+    if hash.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let base = norm_base(base_url);
+    let client = storm_torrent_auth_client(&base, user, pass, pin, 5).await?;
+    let resp = client
+        .get(format!("{base}/api/storm/detail/{}", hash.trim()))
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(anyhow!("STORM TORRENT detail HTTP {}", resp.status()));
+    }
+    let v: Value = resp.json().await?;
+    let mut out = Vec::new();
+    if let Some(files) = v.get("files").and_then(|x| x.as_array()) {
+        for f in files {
+            let included = f.get("included").and_then(|x| x.as_bool()).unwrap_or(true);
+            if !included {
+                continue;
+            }
+            let rel = f
+                .get("relative_path")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| f.get("name").and_then(|x| x.as_str()))
+                .unwrap_or("");
+            if !rel.trim().is_empty() {
+                out.push(rel.trim().to_string());
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub async fn storm_torrent_add(
@@ -209,6 +352,8 @@ pub async fn storm_torrent_add(
     let base = norm_base(base_url);
     let client = storm_torrent_auth_client(&base, user, pass, pin, 10).await?;
     let cat = if category.trim().is_empty() { "PS4" } else { category.trim() };
+    let default_tags: &[&str] = &["storm-ps4", "ps4", "ps4-pro"];
+    let effective_tags: &[&str] = if tags.is_empty() { default_tags } else { tags };
 
     if let Some(raw_bytes) = torrent_bytes {
         let boundary = "----StormBoundary7f9a";
@@ -217,7 +362,7 @@ pub async fn storm_torrent_add(
             buf.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n").as_bytes());
         };
         push_field(&mut mp_body, "category", cat);
-        push_field(&mut mp_body, "tags", &tags.join(","));
+        push_field(&mut mp_body, "tags", &effective_tags.join(","));
         if !save_path.trim().is_empty() {
             push_field(&mut mp_body, "save_path", save_path.trim());
         }
@@ -241,7 +386,7 @@ pub async fn storm_torrent_add(
         "urls": [source_url_or_magnet.trim()],
         "save_path": save_path.trim(),
         "category": cat,
-        "tags": tags,
+        "tags": effective_tags,
         "paused": false,
     });
     let resp = client.post(format!("{base}/api/storm/add")).json(&body).send().await?;
@@ -250,7 +395,7 @@ pub async fn storm_torrent_add(
     }
     // Fallback to qBittorrent-compatible v2 endpoint hosted by STORM TORRENT
     let mut form = vec![("urls", source_url_or_magnet.trim()), ("category", cat)];
-    let tag_joined = tags.join(",");
+    let tag_joined = effective_tags.join(",");
     if !tag_joined.is_empty() {
         form.push(("tags", &tag_joined));
     }
@@ -293,30 +438,90 @@ pub async fn storm_torrent_action(
     Ok(())
 }
 
-pub fn storm_torrent_find_installable_files(save_path: &str, content_path: &str) -> Vec<PathBuf> {
+fn is_installable_or_archive_ext(path: &Path) -> bool {
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    if matches!(fname.rsplit('.').next(), Some("pkg" | "zip" | "7z" | "rar" | "tar" | "zst" | "gz" | "bz2" | "xz" | "lz4")) {
+        return true;
+    }
+    if fname.len() >= 4 {
+        let suf = &fname[fname.len() - 4..];
+        if suf.starts_with('.') && suf[1..].bytes().all(|b| b.is_ascii_digit()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Strictly resolves files belonging ONLY to a single STORM TORRENT entry.
+/// Never walks the shared root `save_path` folder directly!
+pub fn storm_torrent_resolve_torrent_files(
+    save_path: &str,
+    torrent_name: &str,
+    content_path: &str,
+    detail_rel_paths: &[String],
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let root = if !content_path.trim().is_empty() && Path::new(content_path).exists() {
-        PathBuf::from(content_path)
-    } else if !save_path.trim().is_empty() && Path::new(save_path).exists() {
-        PathBuf::from(save_path)
+    let sp = Path::new(save_path.trim());
+
+    // Priority 1: exact file list reported by /api/storm/detail/{hash}
+    if !detail_rel_paths.is_empty() && !save_path.trim().is_empty() {
+        for rel in detail_rel_paths {
+            let clean_rel = rel.trim().trim_start_matches(['/', '\\']).replace('/', std::path::MAIN_SEPARATOR_STR);
+            if clean_rel.is_empty() || clean_rel.contains("..") {
+                continue;
+            }
+            let c1 = sp.join(&clean_rel);
+            let c2 = if !torrent_name.trim().is_empty() {
+                sp.join(torrent_name.trim()).join(&clean_rel)
+            } else {
+                PathBuf::new()
+            };
+            let hit = if c1.is_file() {
+                Some(c1)
+            } else if !torrent_name.trim().is_empty() && c2.is_file() {
+                Some(c2)
+            } else {
+                None
+            };
+            if let Some(p) = hit {
+                if is_installable_or_archive_ext(&p) && !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+        return out;
+    }
+
+    // Priority 2: scoped content_path (only when distinct from shared root save_path) or save_path/torrent_name
+    let sp_norm = save_path.trim().trim_end_matches(['/', '\\']).to_ascii_lowercase();
+    let cp_norm = content_path.trim().trim_end_matches(['/', '\\']).to_ascii_lowercase();
+    let scoped = if !content_path.trim().is_empty() && cp_norm != sp_norm && Path::new(content_path.trim()).exists() {
+        PathBuf::from(content_path.trim())
+    } else if !save_path.trim().is_empty() && !torrent_name.trim().is_empty() {
+        let p = sp.join(torrent_name.trim());
+        if p.exists() { p } else { return out; }
     } else {
         return out;
     };
-    if root.is_file() {
-        let ext = root.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if matches!(ext.as_str(), "pkg" | "zip" | "7z" | "rar" | "001") {
-            out.push(root);
+
+    if scoped.is_file() {
+        if is_installable_or_archive_ext(&scoped) {
+            out.push(scoped);
         }
         return out;
     }
-    for entry in walkdir::WalkDir::new(&root).max_depth(5).into_iter().filter_map(|e| e.ok()) {
+    for entry in walkdir::WalkDir::new(&scoped).max_depth(5).into_iter().filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() { continue; }
-        let ext = entry.path().extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-        if matches!(ext.as_str(), "pkg" | "zip" | "7z" | "rar" | "001") {
-            out.push(entry.path().to_path_buf());
+        let p = entry.path();
+        if is_installable_or_archive_ext(p) {
+            out.push(p.to_path_buf());
         }
     }
     out
+}
+
+pub fn storm_torrent_find_installable_files(save_path: &str, content_path: &str) -> Vec<PathBuf> {
+    storm_torrent_resolve_torrent_files(save_path, "", content_path, &[])
 }
 
 pub fn storm_torrent_launch_or_focus() -> Result<String> {
