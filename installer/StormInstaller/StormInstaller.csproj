@@ -2,30 +2,30 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <ApplicationIcon>..\..\AppIcon.ico</ApplicationIcon>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
-    <AssemblyTitle>STORM PS4 PKG SENDER 1.4.0</AssemblyTitle>
-    <Product>STORM PS4 PKG SENDER 1.4.0</Product>
-    <Title>STORM PS4 PKG SENDER 1.4.0</Title>
-    <Description>STORM PS4 PKG SENDER 1.4.0</Description>
-    <Company>STORM TEAM</Company>
-    <PublisherName>STORM TEAM</PublisherName>
-    <Authors>ReiKatari and STORM TEAM</Authors>
-    <Copyright>Copyright © STORM TEAM 2026</Copyright>
+    <ApplicationIcon>..\..\assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>STORM_PS4_PKG_SENDER_2.0.0_Setup</AssemblyName>
+    <AssemblyTitle>STORM PS4 PKG SENDER</AssemblyTitle>
+    <Title>STORM PS4 PKG SENDER</Title>
+    <RootNamespace>StormPs4PkgSender.Installer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <Product>STORM PS4 PKG SENDER</Product>
+    <Company>STORM TEAM</Company>
+    <Copyright>Copyright (c) 2026 STORM TEAM. All rights reserved.</Copyright>
+    <Description>STORM PS4 PKG SENDER</Description>
+    <NoWarn>$(NoWarn);WFO1000;SYSLIB0057</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\Output\STORM_PS4_PKG_SENDER_1.4.0_win-x64.zip" Link="Payload\Payload.zip" />
-    <EmbeddedResource Include="..\STORM_Certificate.cer" Link="Payload\STORM_Certificate.cer" />
-    <EmbeddedResource Include="..\..\AppIcon.ico" Link="Payload\AppIcon.ico" />
-    <EmbeddedResource Include="header_badge.png" Link="Payload\header_badge.png" />
+    <EmbeddedResource Include="Payload.zip" Condition="Exists('Payload.zip')" />
+    <EmbeddedResource Include="..\..\assets\AppIcon.ico" Link="app.ico" Condition="Exists('..\..\assets\AppIcon.ico')" />
+    <EmbeddedResource Include="F:\STORM ALL PROJECTS\.storm-secrets\STORM_SERTIFICATE.cer" Link="STORM_SERTIFICATE.cer" Condition="Exists('F:\STORM ALL PROJECTS\.storm-secrets\STORM_SERTIFICATE.cer')" />
   </ItemGroup>
 
 </Project>

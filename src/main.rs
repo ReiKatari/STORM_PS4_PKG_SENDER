@@ -1,0 +1,353 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use std::ptr;
+use std::sync::{Arc, Mutex};
+
+use serde_json::json;
+use storm_ps4_sender_core::ipc::{AppController, HostBridge};
+use storm_ps4_sender_core::models::{APP_NAME, UserEvent};
+use storm_ps4_sender_core::storage::{self, StoragePaths};
+use storm_ps4_sender_core::{taskbar, tray, web};
+use tao::dpi::{LogicalSize, Size};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::windows::WindowExtWindows;
+use tao::window::{Icon, ResizeDirection, WindowBuilder};
+use tokio::sync::broadcast;
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND};
+use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::HiDpi::{
+    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+};
+use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    ChangeWindowMessageFilterEx, FindWindowW, SetForegroundWindow, ShowWindow, MSGFLT_ALLOW,
+    SW_RESTORE,
+};
+use wry::{DragDropEvent, WebContext, WebViewBuilder};
+
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+
+fn wide(s: &str) -> Vec<u16> {
+    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn load_icon() -> Option<Icon> {
+    let img = image::load_from_memory(ICON_PNG).ok()?.resize(64, 64, image::imageops::FilterType::Lanczos3).to_rgba8();
+    let (w, h) = img.dimensions();
+    Icon::from_rgba(img.into_raw(), w, h).ok()
+}
+
+struct WinHost {
+    proxy: EventLoopProxy<UserEvent>,
+    events_tx: broadcast::Sender<String>,
+}
+
+impl WinHost {
+    fn emit_sse(&self, kind: &str, payload: serde_json::Value) {
+        let _ = self.events_tx.send(json!({ "event": kind, "payload": payload }).to_string());
+    }
+}
+
+impl HostBridge for WinHost {
+    fn platform(&self) -> &'static str { "windows" }
+
+    fn emit_event(&self, event: UserEvent) {
+        match &event {
+            UserEvent::PushState(v) => self.emit_sse("state", (**v).clone()),
+            UserEvent::Toast { kind, text } => self.emit_sse("toast", json!({ "kind": kind, "text": text })),
+            UserEvent::UpdateCheckDone(info) => self.emit_sse("update_checked", json!(info)),
+            UserEvent::UpdateDownloadProgress { downloaded, total, percent, status } => {
+                self.emit_sse("update_download", json!({ "downloaded": downloaded, "total": total, "percent": percent, "status": status }));
+            }
+            UserEvent::OpenAuthBrowser { site, url } => {
+                self.emit_sse("action", json!({ "action": "authBrowser", "site": site, "url": url }));
+            }
+            _ => {}
+        }
+        let _ = self.proxy.send_event(event);
+    }
+
+    fn pick_files(&self, ctrl: AppController, mode: String) {
+        let rt = Arc::clone(&ctrl.rt);
+        rt.spawn(async move {
+            let m = mode.clone();
+            let picked = tokio::task::spawn_blocking(move || {
+                let mut dlg = rfd::FileDialog::new();
+                if m == "payload" {
+                    dlg = dlg.add_filter("PS4 Payloads", &["bin", "elf"]);
+                } else if m == "archive" {
+                    dlg = dlg.add_filter("Archives", &["zip", "7z", "rar", "tar", "zst", "001"]);
+                } else if m == "backup" {
+                    dlg = dlg.add_filter("Save Backups", &["zip"]);
+                } else {
+                    dlg = dlg.add_filter("PS4 Packages", &["pkg"]);
+                }
+                dlg.pick_files()
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Some(files) = picked {
+                let strs: Vec<String> = files.into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+                if mode == "pkg" || mode.is_empty() {
+                    ctrl.add_paths_to_queue(strs);
+                } else if let Some(first) = strs.first() {
+                    ctrl.host.emit_event(UserEvent::Toast { kind: "info".into(), text: format!("Selected: {first}") });
+                    ctrl.host.emit_event(UserEvent::ExternalArg(format!("picked:{mode}:{first}")));
+                }
+            }
+        });
+    }
+
+    fn pick_folder(&self, ctrl: AppController, target: String) {
+        let rt = Arc::clone(&ctrl.rt);
+        rt.spawn(async move {
+            let picked = tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_folder())
+                .await
+                .ok()
+                .flatten();
+            if let Some(folder) = picked {
+                let s = folder.to_string_lossy().to_string();
+                if target == "pkgs" {
+                    ctrl.add_paths_to_queue(vec![s]);
+                    return;
+                }
+                let mut g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
+                match target.as_str() {
+                    "downloads" => g.settings.download_dir = s,
+                    "extract" => g.settings.extract_dir = s,
+                    "saves" => g.settings.save_backup_dir = s,
+                    "backportOut" => {
+                        drop(g);
+                        ctrl.host.emit_event(UserEvent::ExternalArg(format!("picked:backportOut:{s}")));
+                        return;
+                    }
+                    _ => g.settings.download_dir = s,
+                }
+                let _ = storage::save_settings(&g.paths, &g.settings);
+                drop(g);
+                ctrl.push_state();
+            }
+        });
+    }
+
+    fn open_external(&self, url: String) {
+        if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("magnet:") {
+            let _ = open::that(url);
+        }
+    }
+
+    fn open_auth_browser(&self, site: String, url: String) {
+        let _ = open::that(&url);
+        let _ = self.proxy.send_event(UserEvent::OpenAuthBrowser { site, url });
+    }
+
+    fn window_cmd(&self, cmd: String) {
+        let _ = self.proxy.send_event(UserEvent::WindowCmd(cmd));
+    }
+
+    fn install_update_file(&self, path: String) {
+        let _ = open::that(path);
+        let _ = self.proxy.send_event(UserEvent::TrayExit);
+    }
+
+    fn set_clipboard(&self, text: String) {
+        unsafe {
+            if OpenClipboard(ptr::null_mut()) != 0 {
+                EmptyClipboard();
+                let w = wide(&text);
+                let sz = w.len() * 2;
+                let mem = GlobalAlloc(GMEM_MOVEABLE, sz);
+                if !mem.is_null() {
+                    let dst = GlobalLock(mem) as *mut u16;
+                    if !dst.is_null() {
+                        ptr::copy_nonoverlapping(w.as_ptr(), dst, w.len());
+                        GlobalUnlock(mem);
+                        let _ = SetClipboardData(13u32, mem); // CF_UNICODETEXT
+                    }
+                }
+                CloseClipboard();
+            }
+        }
+    }
+
+    fn show_in_folder(&self, path: String) {
+        let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+    }
+}
+
+fn main() {
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let app_id = wide("STORM.PS4_PKG_SENDER");
+        let _ = SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr());
+
+        // Single Instance Mutex per STORM Standard
+        let mname = wide("Global\\STORM_PS4_PKG_SENDER_SingleInstanceMutex");
+        let _mutex = CreateMutexW(ptr::null(), 1, mname.as_ptr());
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let title = wide(APP_NAME);
+            let existing = FindWindowW(ptr::null(), title.as_ptr());
+            if !existing.is_null() {
+                ShowWindow(existing, SW_RESTORE);
+                SetForegroundWindow(existing);
+            }
+            return;
+        }
+    }
+
+    let rt = Arc::new(tokio::runtime::Runtime::new().expect("tokio runtime"));
+    let (events_tx, _) = broadcast::channel::<String>(256);
+    let (port, token, web_state) = web::start_server(rt.clone(), events_tx.clone());
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let paths = StoragePaths::resolve(None);
+    let host: Arc<dyn HostBridge> = Arc::new(WinHost { proxy: proxy.clone(), events_tx: events_tx.clone() });
+    let ctrl = AppController::new(paths.clone(), None, host, rt.clone());
+    *web_state.ctrl.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctrl.clone());
+
+    // Add CLI arguments (e.g. double-clicked .pkg file)
+    let cli_args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
+    if !cli_args.is_empty() {
+        ctrl.add_paths_to_queue(cli_args);
+    }
+
+    let init_lang = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.language.clone();
+    let tray_handle = tray::TrayHandle::spawn(proxy.clone(), init_lang);
+    let taskbar_ctrl = taskbar::TaskbarController::new();
+
+    let window = WindowBuilder::new()
+        .with_title(APP_NAME)
+        .with_decorations(false)
+        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_min_inner_size(LogicalSize::new(1140.0, 680.0))
+        .with_window_icon(load_icon())
+        .build(&event_loop)
+        .expect("create window");
+
+    let hwnd = window.hwnd() as isize;
+    unsafe {
+        let dark: i32 = 1;
+        DwmSetWindowAttribute(hwnd as HWND, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+        ChangeWindowMessageFilterEx(hwnd as HWND, 0x0233, MSGFLT_ALLOW, ptr::null_mut()); // WM_DROPFILES
+        ChangeWindowMessageFilterEx(hwnd as HWND, 0x004A, MSGFLT_ALLOW, ptr::null_mut()); // WM_COPYDATA
+        ChangeWindowMessageFilterEx(hwnd as HWND, 0x0049, MSGFLT_ALLOW, ptr::null_mut()); // WM_COPYGLOBALDATA
+    }
+    taskbar_ctrl.set_tooltip(hwnd, APP_NAME);
+
+    let wv_data = paths.root_dir.join("webview");
+    let mut web_ctx = WebContext::new(Some(wv_data));
+    let ctrl_drop = ctrl.clone();
+    let url = format!("http://127.0.0.1:{port}/?token={token}");
+
+    let _webview = WebViewBuilder::new_with_web_context(&mut web_ctx)
+        .with_url(&url)
+        .with_drag_drop_handler(move |ev| {
+            if let DragDropEvent::Drop { paths, .. } = ev {
+                let strs: Vec<String> = paths.into_iter().map(|p| p.to_string_lossy().to_string()).collect();
+                ctrl_drop.add_paths_to_queue(strs);
+            }
+            true
+        })
+        .build(&window)
+        .expect("build webview2");
+
+    // Silent background auto-update check
+    let ctrl_upd = ctrl.clone();
+    let auto_upd = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.auto_check_updates;
+    if auto_upd {
+        rt.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let info = storm_ps4_sender_core::services::updater::check_for_updates(false).await;
+            if info.has_update {
+                ctrl_upd.host.emit_event(UserEvent::UpdateCheckDone(info));
+            }
+        });
+    }
+
+    let quitting = Arc::new(Mutex::new(false));
+    let _ = Size::Logical(LogicalSize::new(1280.0, 800.0));
+
+    event_loop.run(move |event, _, flow| {
+        *flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+                let is_quit = *quitting.lock().unwrap_or_else(|e| e.into_inner());
+                let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
+                if is_quit || !to_tray {
+                    tray_handle.shutdown();
+                    *flow = ControlFlow::Exit;
+                } else {
+                    window.set_visible(false);
+                }
+            }
+            Event::UserEvent(ev) => match ev {
+                UserEvent::TrayOpen => {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                }
+                UserEvent::TrayCheckUpdates => {
+                    let c = ctrl.clone();
+                    rt.spawn(async move {
+                        let info = storm_ps4_sender_core::services::updater::check_for_updates(false).await;
+                        c.host.emit_event(UserEvent::UpdateCheckDone(info));
+                    });
+                }
+                UserEvent::TrayExit => {
+                    *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    tray_handle.shutdown();
+                    *flow = ControlFlow::Exit;
+                }
+                UserEvent::WindowCmd(cmd) => match cmd.as_str() {
+                    "minimize" => window.set_minimized(true),
+                    "maximize" => window.set_maximized(!window.is_maximized()),
+                    "close" => {
+                        let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
+                        if to_tray { window.set_visible(false); }
+                        else {
+                            *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                            tray_handle.shutdown();
+                            *flow = ControlFlow::Exit;
+                        }
+                    }
+                    "drag" => { let _ = window.drag_window(); }
+                    "resize_n" => { let _ = window.drag_resize_window(ResizeDirection::North); }
+                    "resize_s" => { let _ = window.drag_resize_window(ResizeDirection::South); }
+                    "resize_e" => { let _ = window.drag_resize_window(ResizeDirection::East); }
+                    "resize_w" => { let _ = window.drag_resize_window(ResizeDirection::West); }
+                    "resize_ne" => { let _ = window.drag_resize_window(ResizeDirection::NorthEast); }
+                    "resize_nw" => { let _ = window.drag_resize_window(ResizeDirection::NorthWest); }
+                    "resize_se" => { let _ = window.drag_resize_window(ResizeDirection::SouthEast); }
+                    "resize_sw" => { let _ = window.drag_resize_window(ResizeDirection::SouthWest); }
+                    _ => {}
+                },
+                UserEvent::TaskbarProgress { done, total, tip } => {
+                    taskbar_ctrl.set_progress(hwnd, done, total);
+                    taskbar_ctrl.set_tooltip(hwnd, &tip);
+                }
+                UserEvent::PushState(v) => {
+                    if let Some(lang) = v.pointer("/settings/language").and_then(|x| x.as_str()) {
+                        tray_handle.set_language(lang);
+                    }
+                }
+                UserEvent::ExternalArg(s) => {
+                    let _ = events_tx.send(json!({ "event": "picked", "payload": s }).to_string());
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    });
+}

@@ -1,0 +1,606 @@
+//! Ultra-fast multi-threaded archive extraction engine (adapted from STORM ARCHIVATOR).
+//! - ZIP: memmap2 zero-copy + rayon parallel workers + thread-local libdeflater AVX2/SIMD + 4 MB BufWriter
+//! - 7z: sevenz-rust2 with 4 MB streaming buffers
+//! - RAR4/RAR5 & split .part1.rar: official UnRAR engine on Windows
+//! - TAR / TAR.ZST (zstdmt) / TAR.GZ / TAR.XZ / TAR.BZ2 / TAR.LZ4
+//! - Split .001/.002 volumes merged with 4 MB buffered pipeline + recursive archive unwrap
+use std::cell::RefCell;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use anyhow::{anyhow, Context, Result};
+use memmap2::Mmap;
+use rayon::prelude::*;
+use zip::ZipArchive;
+
+use crate::archive::crc_combine::crc32_fast;
+use crate::archive::entropy::{detect_format, is_archive_file, ArchiveFormat};
+use crate::archive::scheduler::{build_extract_pool, ResourceProfile};
+use crate::archive::security::{decode_filename_bytes, normalize_archive_name, safe_join_extract, strip_archive_extensions};
+
+const BUF_SZ: usize = 4 * 1024 * 1024; // 4 MB NVMe-tuned I/O buffer
+
+thread_local! {
+    static TL_INFLATER: RefCell<libdeflater::Decompressor> = RefCell::new(libdeflater::Decompressor::new());
+}
+
+pub struct ExtractProgress {
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub files_done: usize,
+    pub files_total: usize,
+    pub current: String,
+}
+
+pub type ProgressCallback = Arc<dyn Fn(ExtractProgress) + Send + Sync>;
+
+pub fn extract_archive_fast(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: &str,
+    profile: ResourceProfile,
+    delete_source: bool,
+    cancel: Arc<AtomicBool>,
+    on_progress: Option<ProgressCallback>,
+) -> Result<Vec<PathBuf>> {
+    if !archive_path.exists() {
+        return Err(anyhow!("Archive not found: {}", archive_path.display()));
+    }
+    fs::create_dir_all(dest_dir)?;
+
+    let fmt = detect_format(archive_path);
+    let mut created_files = match fmt {
+        ArchiveFormat::Zip => extract_zip_hyper(archive_path, dest_dir, password, profile, cancel.clone(), on_progress.clone())?,
+        ArchiveFormat::SevenZ => extract_7z_fast(archive_path, dest_dir, password, cancel.clone(), on_progress.clone())?,
+        ArchiveFormat::Rar => extract_rar_fast(archive_path, dest_dir, password, cancel.clone(), on_progress.clone())?,
+        ArchiveFormat::Tar => extract_tar_stream(File::open(archive_path)?, dest_dir, cancel.clone(), on_progress.clone())?,
+        ArchiveFormat::TarZst => {
+            let mut dec = zstd::stream::read::Decoder::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?))?;
+            let _ = dec.window_log_max(31);
+            extract_tar_stream(dec, dest_dir, cancel.clone(), on_progress.clone())?
+        }
+        ArchiveFormat::TarGz => {
+            let dec = flate2::read::MultiGzDecoder::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?));
+            extract_tar_stream(dec, dest_dir, cancel.clone(), on_progress.clone())?
+        }
+        ArchiveFormat::TarXz => {
+            let dec = xz2::read::XzDecoder::new_multi_decoder(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?));
+            extract_tar_stream(dec, dest_dir, cancel.clone(), on_progress.clone())?
+        }
+        ArchiveFormat::TarBz2 => {
+            let dec = bzip2::read::MultiBzDecoder::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?));
+            extract_tar_stream(dec, dest_dir, cancel.clone(), on_progress.clone())?
+        }
+        ArchiveFormat::TarLz4 => {
+            let dec = lz4_flex::frame::FrameDecoder::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?));
+            extract_tar_stream(dec, dest_dir, cancel.clone(), on_progress.clone())?
+        }
+        ArchiveFormat::SplitVolume => {
+            let merged = merge_split_volumes(archive_path, dest_dir, &cancel)?;
+            let inner_res = if is_archive_file(&merged) && detect_format(&merged) != ArchiveFormat::SplitVolume {
+                extract_archive_fast(&merged, dest_dir, password, profile, true, cancel.clone(), on_progress.clone())?
+            } else {
+                vec![merged]
+            };
+            if delete_source {
+                delete_split_volumes(archive_path);
+            }
+            return Ok(inner_res);
+        }
+        ArchiveFormat::Unknown => return Err(anyhow!("Unsupported archive format: {}", archive_path.display())),
+    };
+
+    if delete_source && !cancel.load(Ordering::Relaxed) {
+        let _ = fs::remove_file(archive_path);
+        delete_companion_rar_volumes(archive_path);
+    }
+
+    // Collect newly produced PKGs (or recursively unwrap nested archives once)
+    let mut nested = Vec::new();
+    for p in &created_files {
+        if p.is_file() && is_archive_file(p) && p != archive_path {
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if matches!(ext.as_str(), "zip" | "7z" | "rar" | "001") {
+                nested.push(p.clone());
+            }
+        }
+    }
+    if !nested.is_empty() && !created_files.iter().any(|p| p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("pkg")).unwrap_or(false)) {
+        for na in nested {
+            if let Ok(sub) = extract_archive_fast(&na, dest_dir, password, profile, delete_source, cancel.clone(), on_progress.clone()) {
+                created_files.extend(sub);
+            }
+        }
+    }
+
+    Ok(created_files)
+}
+
+#[derive(Clone)]
+struct ZipJob {
+    index: usize,
+    name: String,
+    is_dir: bool,
+    method: u16,
+    data_start: u64,
+    comp_size: u64,
+    uncomp_size: u64,
+    crc32: u32,
+    encrypted: bool,
+}
+
+/// Parallel memory-mapped ZIP extraction engine using libdeflater SIMD.
+/// Falls back seamlessly to `zip::ZipArchive` for AES/ZipCrypto/Deflate64/Zstd/LZMA entries.
+fn extract_zip_hyper(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: &str,
+    profile: ResourceProfile,
+    cancel: Arc<AtomicBool>,
+    on_progress: Option<ProgressCallback>,
+) -> Result<Vec<PathBuf>> {
+    let file = File::open(archive_path).with_context(|| format!("Cannot open {}", archive_path.display()))?;
+    let meta = file.metadata()?;
+    let mmap = if meta.len() > 0 && meta.len() < (u64::MAX / 2) {
+        unsafe { Mmap::map(&file).ok() }
+    } else {
+        None
+    };
+
+    let mut za = ZipArchive::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?))?;
+    let count = za.len();
+    let mut jobs = Vec::with_capacity(count);
+    let mut total_bytes = 0u64;
+
+    for i in 0..count {
+        let entry = za.by_index_raw(i)?;
+        let raw_bytes = entry.name_raw();
+        let utf8 = entry.is_dir() || std::str::from_utf8(raw_bytes).is_ok();
+        let decoded = decode_filename_bytes(raw_bytes, utf8);
+        let norm = normalize_archive_name(&decoded);
+        let method = match entry.compression() {
+            zip::CompressionMethod::Stored => 0,
+            zip::CompressionMethod::Deflated => 8,
+            _ => 999,
+        };
+        let is_dir = entry.is_dir() || norm.ends_with('/');
+        if !is_dir {
+            total_bytes += entry.size();
+        }
+        jobs.push(ZipJob {
+            index: i,
+            name: norm,
+            is_dir,
+            method,
+            data_start: entry.data_start(),
+            comp_size: entry.compressed_size(),
+            uncomp_size: entry.size(),
+            crc32: entry.crc32(),
+            encrypted: entry.encrypted(),
+        });
+    }
+    drop(za);
+
+    // Pre-create all directories
+    for j in jobs.iter().filter(|j| j.is_dir) {
+        if let Some(target) = safe_join_extract(dest_dir, &j.name) {
+            let _ = fs::create_dir_all(&target);
+        }
+    }
+
+    let bytes_done = Arc::new(AtomicU64::new(0));
+    let files_done = Arc::new(AtomicUsize::new(0));
+    let files_total = jobs.iter().filter(|j| !j.is_dir).count();
+    let out_files = Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+
+    // Fast path: mmap + rayon + libdeflater for all unencrypted Stored/Deflated entries <= 1.5 GB in memory
+    let use_fast = mmap.is_some()
+        && password.is_empty()
+        && jobs.iter().all(|j| !j.encrypted && (j.method == 0 || j.method == 8));
+
+    if use_fast {
+        let mmap = mmap.unwrap();
+        let pool = build_extract_pool(profile)?;
+        let file_jobs: Vec<ZipJob> = jobs.into_iter().filter(|j| !j.is_dir).collect();
+        let err_slot = Arc::new(std::sync::Mutex::new(None::<anyhow::Error>));
+
+        pool.install(|| {
+            file_jobs.par_iter().for_each(|j| {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let Some(target) = safe_join_extract(dest_dir, &j.name) else { return };
+                if let Some(parent) = target.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let res = (|| -> Result<()> {
+                    let start = j.data_start as usize;
+                    let end = start.saturating_add(j.comp_size as usize);
+                    if end > mmap.len() {
+                        return Err(anyhow!("Truncated ZIP entry: {}", j.name));
+                    }
+                    let src_slice = &mmap[start..end];
+
+                    if j.method == 0 {
+                        // Direct zero-decompress write (4 MB chunks)
+                        let out = File::create(&target)?;
+                        out.set_len(j.uncomp_size)?;
+                        let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+                        let mut pos = 0usize;
+                        while pos < src_slice.len() {
+                            if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+                            let chunk = (pos + BUF_SZ).min(src_slice.len());
+                            bw.write_all(&src_slice[pos..chunk])?;
+                            let delta = (chunk - pos) as u64;
+                            pos = chunk;
+                            let bd = bytes_done.fetch_add(delta, Ordering::Relaxed) + delta;
+                            if let Some(cb) = &on_progress {
+                                cb(ExtractProgress {
+                                    bytes_done: bd,
+                                    bytes_total: total_bytes,
+                                    files_done: files_done.load(Ordering::Relaxed),
+                                    files_total,
+                                    current: j.name.clone(),
+                                });
+                            }
+                        }
+                        bw.flush()?;
+                    } else if j.uncomp_size <= 256 * 1024 * 1024 {
+                        // Thread-local libdeflater AVX2/SIMD single-shot inflate (2x-4x faster than 7-Zip/WinRAR!)
+                        let mut out_buf = vec![0u8; j.uncomp_size as usize];
+                        let written = TL_INFLATER.with(|cell| {
+                            cell.borrow_mut().deflate_decompress(src_slice, &mut out_buf)
+                        }).map_err(|e| anyhow!("Inflate failed for {}: {e:?}", j.name))?;
+                        if written as u64 != j.uncomp_size {
+                            return Err(anyhow!("Size mismatch for {}", j.name));
+                        }
+                        let crc = crc32_fast(&out_buf);
+                        if crc != j.crc32 && j.crc32 != 0 {
+                            return Err(anyhow!("CRC mismatch for {}", j.name));
+                        }
+                        let out = File::create(&target)?;
+                        out.set_len(j.uncomp_size)?;
+                        let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+                        bw.write_all(&out_buf)?;
+                        bw.flush()?;
+                        let bd = bytes_done.fetch_add(j.uncomp_size, Ordering::Relaxed) + j.uncomp_size;
+                        if let Some(cb) = &on_progress {
+                            cb(ExtractProgress {
+                                bytes_done: bd,
+                                bytes_total: total_bytes,
+                                files_done: files_done.load(Ordering::Relaxed),
+                                files_total,
+                                current: j.name.clone(),
+                            });
+                        }
+                    } else {
+                        // Streaming zlib-rs SIMD inflate for huge multi-GB PS4 PKG inside ZIP
+                        let mut dec = flate2::read::DeflateDecoder::new(src_slice);
+                        let out = File::create(&target)?;
+                        let _ = out.set_len(j.uncomp_size);
+                        let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+                        let mut buf = vec![0u8; BUF_SZ];
+                        loop {
+                            if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+                            let n = dec.read(&mut buf)?;
+                            if n == 0 { break; }
+                            bw.write_all(&buf[..n])?;
+                            let bd = bytes_done.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
+                            if let Some(cb) = &on_progress {
+                                cb(ExtractProgress {
+                                    bytes_done: bd,
+                                    bytes_total: total_bytes,
+                                    files_done: files_done.load(Ordering::Relaxed),
+                                    files_total,
+                                    current: j.name.clone(),
+                                });
+                            }
+                        }
+                        bw.flush()?;
+                    }
+
+                    let fd = files_done.fetch_add(1, Ordering::Relaxed) + 1;
+                    out_files.lock().unwrap_or_else(|e| e.into_inner()).push(target.clone());
+                    if let Some(cb) = &on_progress {
+                        cb(ExtractProgress {
+                            bytes_done: bytes_done.load(Ordering::Relaxed),
+                            bytes_total: total_bytes,
+                            files_done: fd,
+                            files_total,
+                            current: j.name.clone(),
+                        });
+                    }
+                    Ok(())
+                })();
+
+                if let Err(e) = res {
+                    let mut g = err_slot.lock().unwrap_or_else(|x| x.into_inner());
+                    if g.is_none() { *g = Some(e); }
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            });
+        });
+
+        if let Some(e) = err_slot.lock().unwrap_or_else(|x| x.into_inner()).take() {
+            return Err(e);
+        }
+        return Ok(out_files.lock().unwrap_or_else(|x| x.into_inner()).clone());
+    }
+
+    // Fallback: standard zip reader (supports passwords, Deflate64, Zstd, BZip2, LZMA)
+    let mut za = ZipArchive::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?))?;
+    let mut result = Vec::new();
+    let mut buf = vec![0u8; BUF_SZ];
+    for j in jobs.into_iter().filter(|j| !j.is_dir) {
+        if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+        let Some(target) = safe_join_extract(dest_dir, &j.name) else { continue };
+        if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
+        let mut reader = if !password.is_empty() && j.encrypted {
+            za.by_index_decrypt(j.index, password.as_bytes())?
+        } else {
+            za.by_index(j.index)?
+        };
+        let out = File::create(&target)?;
+        let _ = out.set_len(j.uncomp_size);
+        let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 { break; }
+            bw.write_all(&buf[..n])?;
+            let bd = bytes_done.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
+            if let Some(cb) = &on_progress {
+                cb(ExtractProgress {
+                    bytes_done: bd,
+                    bytes_total: total_bytes,
+                    files_done: files_done.load(Ordering::Relaxed),
+                    files_total,
+                    current: j.name.clone(),
+                });
+            }
+        }
+        bw.flush()?;
+        files_done.fetch_add(1, Ordering::Relaxed);
+        result.push(target);
+    }
+    Ok(result)
+}
+
+fn extract_7z_fast(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: &str,
+    cancel: Arc<AtomicBool>,
+    on_progress: Option<ProgressCallback>,
+) -> Result<Vec<PathBuf>> {
+    let pw = if password.is_empty() {
+        sevenz_rust2::Password::empty()
+    } else {
+        sevenz_rust2::Password::from(password)
+    };
+    let mut reader = sevenz_rust2::ArchiveReader::open(archive_path, pw)
+        .map_err(|e| anyhow!("7z open error: {e}"))?;
+    let total_files = reader.archive().files.len();
+    let total_bytes: u64 = reader.archive().files.iter().map(|f| f.size).sum();
+    let mut files_done = 0usize;
+    let mut bytes_done = 0u64;
+    let mut out_files = Vec::new();
+    let mut buf = vec![0u8; BUF_SZ];
+
+    reader
+        .for_each_entries(|entry, r| {
+            if cancel.load(Ordering::Relaxed) { return Ok(false); }
+            let norm = normalize_archive_name(&entry.name);
+            let Some(target) = safe_join_extract(dest_dir, &norm) else { return Ok(true) };
+            if entry.is_directory {
+                let _ = fs::create_dir_all(&target);
+            } else {
+                if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
+                let out = File::create(&target)?;
+                let _ = out.set_len(entry.size);
+                let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+                loop {
+                    if cancel.load(Ordering::Relaxed) { return Ok(false); }
+                    let n = r.read(&mut buf)?;
+                    if n == 0 { break; }
+                    bw.write_all(&buf[..n])?;
+                    bytes_done += n as u64;
+                    if let Some(cb) = &on_progress {
+                        cb(ExtractProgress {
+                            bytes_done,
+                            bytes_total: total_bytes,
+                            files_done,
+                            files_total: total_files,
+                            current: norm.clone(),
+                        });
+                    }
+                }
+                bw.flush()?;
+                files_done += 1;
+                out_files.push(target);
+            }
+            Ok(true)
+        })
+        .map_err(|e| anyhow!("7z extract error: {e}"))?;
+    Ok(out_files)
+}
+
+#[cfg(target_os = "windows")]
+fn extract_rar_fast(
+    archive_path: &Path,
+    dest_dir: &Path,
+    password: &str,
+    cancel: Arc<AtomicBool>,
+    on_progress: Option<ProgressCallback>,
+) -> Result<Vec<PathBuf>> {
+    let listing = if password.is_empty() {
+        unrar::Archive::new(archive_path).open_for_listing()
+    } else {
+        unrar::Archive::with_password(archive_path, password).open_for_listing()
+    }
+    .map_err(|e| anyhow!("RAR open error: {e}"))?;
+
+    let mut total_files = 0usize;
+    let mut total_bytes = 0u64;
+    for res in listing {
+        if let Ok(hdr) = res {
+            if !hdr.is_directory() {
+                total_files += 1;
+                total_bytes += hdr.unpacked_size;
+            }
+        }
+    }
+
+    let mut cur = if password.is_empty() {
+        unrar::Archive::new(archive_path).open_for_processing()
+    } else {
+        unrar::Archive::with_password(archive_path, password).open_for_processing()
+    }
+    .map_err(|e| anyhow!("RAR extract open error: {e}"))?;
+
+    let mut out_files = Vec::new();
+    let mut files_done = 0usize;
+    let mut bytes_done = 0u64;
+
+    while let Some(header) = cur.read_header().map_err(|e| anyhow!("RAR read error: {e}"))? {
+        if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+        let name = header.entry().filename.to_string_lossy().replace('\\', "/");
+        let norm = normalize_archive_name(&name);
+        let size = header.entry().unpacked_size;
+        let is_dir = header.entry().is_directory();
+        if let Some(target) = safe_join_extract(dest_dir, &norm) {
+            if is_dir {
+                let _ = fs::create_dir_all(&target);
+                cur = header.skip().map_err(|e| anyhow!("RAR skip error: {e}"))?;
+            } else {
+                if let Some(p) = target.parent() { fs::create_dir_all(p)?; }
+                cur = header.extract_to(&target).map_err(|e| anyhow!("RAR extract error: {e}"))?;
+                files_done += 1;
+                bytes_done += size;
+                out_files.push(target);
+                if let Some(cb) = &on_progress {
+                    cb(ExtractProgress {
+                        bytes_done,
+                        bytes_total: total_bytes,
+                        files_done,
+                        files_total: total_files,
+                        current: norm,
+                    });
+                }
+            }
+        } else {
+            cur = header.skip().map_err(|e| anyhow!("RAR skip error: {e}"))?;
+        }
+    }
+    Ok(out_files)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn extract_rar_fast(
+    _archive_path: &Path,
+    _dest_dir: &Path,
+    _password: &str,
+    _cancel: Arc<AtomicBool>,
+    _on_progress: Option<ProgressCallback>,
+) -> Result<Vec<PathBuf>> {
+    Err(anyhow!("RAR extraction is supported on Windows desktop. Use ZIP, 7z, or direct PKG on Android."))
+}
+
+fn extract_tar_stream<R: Read>(
+    reader: R,
+    dest_dir: &Path,
+    cancel: Arc<AtomicBool>,
+    on_progress: Option<ProgressCallback>,
+) -> Result<Vec<PathBuf>> {
+    let mut ar = tar::Archive::new(reader);
+    let mut out_files = Vec::new();
+    let mut bytes_done = 0u64;
+    let mut files_done = 0usize;
+    let mut buf = vec![0u8; BUF_SZ];
+    for item in ar.entries()? {
+        if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+        let mut entry = item?;
+        let raw_p = entry.path()?.to_string_lossy().replace('\\', "/");
+        let norm = normalize_archive_name(&raw_p);
+        let Some(target) = safe_join_extract(dest_dir, &norm) else { continue };
+        if entry.header().entry_type().is_dir() {
+            fs::create_dir_all(&target)?;
+        } else {
+            if let Some(p) = target.parent() { fs::create_dir_all(p)?; }
+            let out = File::create(&target)?;
+            let _ = out.set_len(entry.size());
+            let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+            loop {
+                let n = entry.read(&mut buf)?;
+                if n == 0 { break; }
+                bw.write_all(&buf[..n])?;
+                bytes_done += n as u64;
+            }
+            bw.flush()?;
+            files_done += 1;
+            out_files.push(target);
+            if let Some(cb) = &on_progress {
+                cb(ExtractProgress { bytes_done, bytes_total: 0, files_done, files_total: 0, current: norm });
+            }
+        }
+    }
+    Ok(out_files)
+}
+
+fn collect_split_volumes(first: &Path) -> Vec<PathBuf> {
+    let name = first.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let stem = name.strip_suffix(".001").unwrap_or(name);
+    let parent = first.parent().unwrap_or_else(|| Path::new("."));
+    let mut vols = Vec::new();
+    for i in 1..=999 {
+        let p = parent.join(format!("{stem}.{i:03}"));
+        if p.is_file() { vols.push(p); } else { break; }
+    }
+    vols
+}
+
+fn merge_split_volumes(first: &Path, dest_dir: &Path, cancel: &AtomicBool) -> Result<PathBuf> {
+    let vols = collect_split_volumes(first);
+    if vols.is_empty() { return Err(anyhow!("No split volumes found")); }
+    let fname = first.file_name().and_then(|n| n.to_str()).unwrap_or("merged.bin");
+    let out_name = fname.strip_suffix(".001").unwrap_or(fname);
+    let out_path = dest_dir.join(out_name);
+    let mut out = BufWriter::with_capacity(BUF_SZ, File::create(&out_path)?);
+    let mut buf = vec![0u8; BUF_SZ];
+    for v in vols {
+        let mut f = File::open(&v)?;
+        loop {
+            if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+            let n = f.read(&mut buf)?;
+            if n == 0 { break; }
+            out.write_all(&buf[..n])?;
+        }
+    }
+    out.flush()?;
+    Ok(out_path)
+}
+
+fn delete_split_volumes(first: &Path) {
+    for v in collect_split_volumes(first) {
+        let _ = fs::remove_file(v);
+    }
+}
+
+fn delete_companion_rar_volumes(first: &Path) {
+    let name = first.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+    let Some(parent) = first.parent() else { return };
+    if name.ends_with(".part1.rar") || name.ends_with(".part01.rar") || name.ends_with(".part001.rar") {
+        let stem = strip_archive_extensions(first.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+        if let Ok(rd) = fs::read_dir(parent) {
+            for e in rd.flatten() {
+                let p = e.path();
+                let en = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+                if en.starts_with(&stem.to_ascii_lowercase()) && en.contains(".part") && en.ends_with(".rar") {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,242 @@
+//! Local axum HTTP + SSE server powering both Windows WebView2 and Android WebView shells.
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Path as AxPath, Query, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, SET_COOKIE};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::stream::unfold;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tokio::sync::broadcast;
+use tower_http::cors::CorsLayer;
+
+use crate::ipc::{AppController, IpcResponse};
+
+const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
+const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
+const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
+const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
+const UI_APP_JS: &str = include_str!("../ui/app.js");
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
+const LOGO_PNG: &[u8] = include_bytes!("../logo.png");
+
+#[derive(Clone)]
+pub struct WebState {
+    pub ctrl: Arc<Mutex<Option<AppController>>>,
+    pub events_tx: broadcast::Sender<String>,
+    pub token: String,
+}
+
+#[derive(Deserialize)]
+struct CmdReq {
+    cmd: String,
+    #[serde(default)]
+    payload: Value,
+}
+
+#[derive(Deserialize)]
+struct TokenQuery {
+    #[serde(default)]
+    token: String,
+}
+
+#[derive(Deserialize)]
+struct ImgProxyQuery {
+    url: String,
+    #[serde(default)]
+    site: String,
+}
+
+fn check_auth(hdrs: &HeaderMap, q_tok: &str, expected: &str) -> bool {
+    if q_tok == expected { return true; }
+    if let Some(h) = hdrs.get("x-storm-token").and_then(|v| v.to_str().ok()) {
+        if h == expected { return true; }
+    }
+    if let Some(ck) = hdrs.get(COOKIE).and_then(|v| v.to_str().ok()) {
+        for part in ck.split(';') {
+            let t = part.trim();
+            if let Some(val) = t.strip_prefix("storm_tok=") {
+                if val == expected { return true; }
+            }
+        }
+    }
+    false
+}
+
+fn bytes_resp(ct: &'static str, data: Vec<u8>) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, ct)
+        .header(CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(data))
+        .unwrap()
+}
+
+pub fn start_server(
+    rt: Arc<tokio::runtime::Runtime>,
+    events_tx: broadcast::Sender<String>,
+) -> (u16, String, WebState) {
+    let token = format!("{:016x}{:016x}", rand::random::<u64>(), rand::random::<u64>());
+    let state = WebState {
+        ctrl: Arc::new(Mutex::new(None)),
+        events_tx,
+        token: token.clone(),
+    };
+
+    let st_c = state.clone();
+    let port = rt.block_on(async move {
+        let app = Router::new()
+            .route("/", get(serve_index))
+            .route("/styles.css", get(|| async { bytes_resp("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()) }))
+            .route("/i18n.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_I18N_JS.as_bytes().to_vec()) }))
+            .route("/guide.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_GUIDE_JS.as_bytes().to_vec()) }))
+            .route("/app.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_APP_JS.as_bytes().to_vec()) }))
+            .route("/assets/icon.png", get(|| async { bytes_resp("image/png", ICON_PNG.to_vec()) }))
+            .route("/assets/icon_128.png", get(|| async { bytes_resp("image/png", ICON_128_PNG.to_vec()) }))
+            .route("/logo.png", get(|| async { bytes_resp("image/png", LOGO_PNG.to_vec()) }))
+            .route("/api/cmd", post(handle_cmd))
+            .route("/api/events", get(handle_events))
+            .route("/api/pkg-icon/{id}", get(handle_pkg_icon))
+            .route("/api/save-icon/{tid}", get(handle_save_icon))
+            .route("/api/img-proxy", get(handle_img_proxy))
+            .layer(CorsLayer::permissive())
+            .with_state(st_c);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind local ui server");
+        let port = listener.local_addr().expect("local addr").port();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        port
+    });
+
+    (port, token, state)
+}
+
+async fn serve_index(State(st): State<WebState>, Query(q): Query<TokenQuery>) -> Response {
+    let mut r = bytes_resp("text/html; charset=utf-8", UI_INDEX_HTML.as_bytes().to_vec());
+    if q.token == st.token || !st.token.is_empty() {
+        let ck = format!("storm_tok={}; Path=/; SameSite=Strict", st.token);
+        if let Ok(hv) = ck.parse() {
+            r.headers_mut().insert(SET_COOKIE, hv);
+        }
+    }
+    r
+}
+
+async fn handle_cmd(State(st): State<WebState>, hdrs: HeaderMap, Query(q): Query<TokenQuery>, Json(req): Json<CmdReq>) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, Json(IpcResponse::err("Unauthorized"))).into_response();
+    }
+    let ctrl_opt = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(ctrl) = ctrl_opt else {
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(IpcResponse::err("Controller not ready"))).into_response();
+    };
+    let resp = ctrl.handle_cmd(&req.cmd, req.payload).await;
+    Json(resp).into_response()
+}
+
+async fn handle_events(State(st): State<WebState>, hdrs: HeaderMap, Query(q): Query<TokenQuery>) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    let rx = st.events_tx.subscribe();
+    let stream = unfold(rx, |mut rx| async move {
+        loop {
+            match rx.recv().await {
+                Ok(msg) => return Some((Ok::<Event, Infallible>(Event::default().data(msg)), rx)),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => return None,
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
+}
+
+async fn handle_pkg_icon(State(st): State<WebState>, AxPath(id): AxPath<String>) -> Response {
+    let ctrl_opt = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl_opt {
+        if let Some(bytes) = ctrl.get_pkg_icon_or_cached(&id) {
+            let ct = if bytes.starts_with(b"\xff\xd8") {
+                "image/jpeg"
+            } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+                "image/webp"
+            } else {
+                "image/png"
+            };
+            return bytes_resp(ct, bytes);
+        }
+    }
+    bytes_resp("image/png", ICON_128_PNG.to_vec())
+}
+
+async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQuery>) -> Response {
+    let u = q.url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return bytes_resp("image/png", ICON_128_PNG.to_vec());
+    }
+    let cookie = st.ctrl.lock().unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|c| c.get_site_cookie(&q.site))
+        .unwrap_or_default();
+    let referer = match q.site.as_str() {
+        "dlpsgame" => "https://dlpsgame.com/",
+        "catorrent" => "https://catorrent.net/",
+        "ps4torrent" => "https://ps4torrent.net/",
+        "torfiles" => "https://torfiles.ru/",
+        "pshome" => "https://pshome.org/",
+        _ => "",
+    };
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Ok(v) = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36".parse() {
+        headers.insert(reqwest::header::USER_AGENT, v);
+    }
+    if !referer.is_empty() {
+        if let Ok(v) = referer.parse() { headers.insert(reqwest::header::REFERER, v); }
+    }
+    if !cookie.trim().is_empty() {
+        if let Ok(v) = cookie.trim().parse() { headers.insert(reqwest::header::COOKIE, v); }
+    }
+    if let Ok(client) = reqwest::Client::builder()
+        .default_headers(headers)
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+    {
+        if let Ok(resp) = client.get(u).send().await {
+            if resp.status().is_success() {
+                let ct = resp.headers().get(reqwest::header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("image/jpeg")
+                    .to_string();
+                if let Ok(bytes) = resp.bytes().await {
+                    if !bytes.is_empty() {
+                        return Response::builder()
+                            .status(StatusCode::OK)
+                            .header(CONTENT_TYPE, ct)
+                            .header(CACHE_CONTROL, "public, max-age=3600")
+                            .body(axum::body::Body::from(bytes.to_vec()))
+                            .unwrap();
+                    }
+                }
+            }
+        }
+    }
+    bytes_resp("image/png", ICON_128_PNG.to_vec())
+}
+
+async fn handle_save_icon(State(st): State<WebState>, AxPath(tid): AxPath<String>) -> Response {
+    let ctrl_opt = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(ctrl) = ctrl_opt {
+        if let Some(bytes) = ctrl.get_save_icon(&tid) {
+            return bytes_resp("image/png", bytes);
+        }
+    }
+    let _ = json!({});
+    bytes_resp("image/png", ICON_128_PNG.to_vec())
+}

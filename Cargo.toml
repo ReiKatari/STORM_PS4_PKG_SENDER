@@ -1,0 +1,111 @@
+[package]
+name = "storm_ps4_pkg_sender"
+version = "2.0.0"
+edition = "2021"
+description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, and saves manager"
+
+[lib]
+name = "storm_ps4_sender_core"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "storm_ps4_pkg_sender"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[dependencies]
+# Core async runtime & local WebUI server
+tokio = { version = "1.45", features = ["full"] }
+axum = { version = "0.8", features = ["multipart"] }
+tower-http = { version = "0.6", features = ["cors"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+anyhow = "1.0"
+bytes = "1"
+futures-util = "0.3"
+regex = "1"
+rand = "0.9"
+url = "2.5"
+base64 = "0.22"
+local-ip-address = "0.6"
+walkdir = "2.5"
+rayon = "1.10"
+crossbeam-channel = "0.5"
+memmap2 = "0.9"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+encoding_rs = "0.8"
+chardetng = "1.0"
+
+# HTTP client (pure Rust TLS - works identically on Windows & Android)
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies", "gzip", "brotli", "deflate"] }
+
+# SQLite reader for PS4 savedata.db and app.db
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# Media & QR
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+
+# Ultra-fast multi-threaded compression & archive engine (adapted from STORM ARCHIVATOR)
+libdeflater = "1.22"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+crc32fast = "1.4"
+zip = { version = "2", default-features = false, features = ["deflate", "deflate64", "bzip2", "zstd", "lzma", "xz", "aes-crypto", "time"] }
+sevenz-rust2 = { version = "0.19", features = ["aes256", "bzip2", "deflate", "zstd", "brotli", "lz4", "ppmd"] }
+tar = "0.4"
+zstd = { version = "0.13", features = ["zstdmt"] }
+lz4_flex = "0.11"
+brotli = "7"
+bzip2 = "0.5"
+xz2 = "0.1"
+
+# Hashes
+blake3 = "1.5"
+sha2 = "0.10"
+sha1 = "0.10"
+md-5 = "0.10"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tao = "0.38"
+wry = "0.58"
+rfd = "0.15"
+open = "5.3"
+librqbit = { version = "9.1", default-features = false, features = ["default-tls", "http-api-client"] }
+unrar = "0.5"
+
+[target.'cfg(target_os = "windows")'.dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
+    "Win32_System_JobObjects",
+    "Win32_Globalization",
+    "Win32_UI_HiDpi",
+    "Win32_Storage_FileSystem",
+    "Win32_Security_Cryptography",
+    "Win32_Security_WinTrust",
+]
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winres = "0.1"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

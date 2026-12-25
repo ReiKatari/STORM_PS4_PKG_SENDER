@@ -1,0 +1,345 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const APP_NAME: &str = "STORM PS4 PKG SENDER";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const GITHUB_REPO: &str = "ReiKatari/STORM_PS4_PKG_SENDER";
+pub const UDP_DISCOVERY_PORT: u16 = 12814;
+
+/// Complete list of all known PS4 firmware versions from legacy homebrew 3.55 through 14.05.
+pub const ALL_PS4_FIRMWARES: &[&str] = &[
+    "3.55", "4.05", "4.55", "4.74",
+    "5.05", "5.07", "6.50", "6.71", "6.72",
+    "7.00", "7.02", "7.35", "7.50", "7.51", "7.55",
+    "8.00", "8.03", "8.50", "8.52",
+    "9.00", "9.03", "9.04", "9.50", "9.51", "9.60",
+    "10.00", "10.01", "10.50", "10.70", "10.71",
+    "11.00", "11.02", "11.50", "11.52",
+    "12.00", "12.02", "12.50", "12.52",
+    "13.00", "13.02", "13.04", "13.50", "13.52",
+    "14.00", "14.02", "14.04", "14.05",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConsoleProfile {
+    pub id: String,
+    pub name: String,
+    pub ip: String,
+    #[serde(default = "default_storm_port")]
+    pub storm_port: u16,
+    #[serde(default = "default_rpi_port")]
+    pub rpi_port: u16,
+    #[serde(default = "default_pkgflow_port")]
+    pub pkgflow_port: u16,
+    #[serde(default = "default_ftp_port")]
+    pub ftp_port: u16,
+    #[serde(default = "default_payload_port")]
+    pub payload_port: u16,
+    #[serde(default)]
+    pub preferred_transport: String, // "auto", "storm", "pkgflow", "rpi", "payload"
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub firmware: String,
+    #[serde(default)]
+    pub hen: String,
+    #[serde(default)]
+    pub last_seen: String,
+}
+
+fn default_storm_port() -> u16 { 12813 }
+fn default_rpi_port() -> u16 { 12800 }
+fn default_pkgflow_port() -> u16 { 12801 }
+fn default_ftp_port() -> u16 { 2121 }
+fn default_payload_port() -> u16 { 9090 }
+fn default_true() -> bool { true }
+fn default_http_port() -> u16 { 8899 }
+fn default_theme() -> String { "midnight".to_string() }
+fn default_accent() -> String { "#8B5CF6".to_string() }
+fn default_font() -> String { "Inter".to_string() }
+fn default_ui_scale() -> u32 { 100 }
+fn default_rutracker_mirror() -> String { "https://rutracker.org".to_string() }
+fn default_dl_conns() -> usize { 16 }
+fn default_extract_profile() -> String { "turbo".to_string() }
+fn default_stall_timeout() -> u64 { 20 }
+fn default_backup_interval() -> u32 { 60 }
+fn default_bp_max_mb() -> u64 { 25 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub version: String,
+    pub language: String,
+    #[serde(default = "default_theme")]
+    pub theme: String,
+    #[serde(default = "default_accent")]
+    pub accent: String,
+    #[serde(default = "default_font")]
+    pub font: String,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: u32,
+    #[serde(default = "default_true")]
+    pub close_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default)]
+    pub my_firmware: String,
+    #[serde(default)]
+    pub active_console_id: String,
+    #[serde(default)]
+    pub consoles: Vec<ConsoleProfile>,
+    #[serde(default = "default_http_port")]
+    pub local_http_port: u16,
+    #[serde(default = "default_stall_timeout")]
+    pub stall_timeout_sec: u64,
+    #[serde(default)]
+    pub transport_mode: String, // "auto", "storm", "pkgflow", "rpi", "payload"
+    #[serde(default)]
+    pub download_dir: String,
+    #[serde(default)]
+    pub extract_dir: String,
+    #[serde(default)]
+    pub save_backup_dir: String,
+    #[serde(default = "default_true")]
+    pub auto_delete_after_install: bool,
+    #[serde(default = "default_true")]
+    pub auto_extract_archives: bool,
+    #[serde(default = "default_true")]
+    pub auto_install_after_download: bool,
+    #[serde(default = "default_true")]
+    pub cleanup_backport_temp: bool,
+    #[serde(default = "default_true")]
+    pub auto_backport_small: bool,
+    #[serde(default = "default_bp_max_mb")]
+    pub auto_backport_max_mb: u64,
+    #[serde(default = "default_true")]
+    pub group_by_game: bool,
+    #[serde(default)]
+    pub tour_completed: bool,
+    #[serde(default = "default_dl_conns")]
+    pub http_connections: usize,
+    #[serde(default = "default_extract_profile")]
+    pub extract_profile: String,
+    #[serde(default)]
+    pub auto_backup_enabled: bool,
+    #[serde(default = "default_backup_interval")]
+    pub auto_backup_interval_min: u32,
+    #[serde(default)]
+    pub pkg_folders: Vec<String>,
+    #[serde(default)]
+    pub pinned_paths: Vec<String>,
+    #[serde(default)]
+    pub aliases: HashMap<String, String>,
+    // RuTracker
+    #[serde(default = "default_rutracker_mirror")]
+    pub rutracker_mirror: String,
+    #[serde(default)]
+    pub rutracker_cookie: String,
+    #[serde(default)]
+    pub rutracker_cf_clearance: String,
+    #[serde(default)]
+    pub rutracker_user_agent: String,
+    // pshome.org auth session
+    #[serde(default)]
+    pub pshome_cookie: String,
+    #[serde(default)]
+    pub pshome_username: String,
+    // dlpsgame.com mirror cookies (e.g. after WebView human check)
+    #[serde(default)]
+    pub dlps_cookie: String,
+    // External qBittorrent / Torznab
+    #[serde(default)]
+    pub qbit_url: String,
+    #[serde(default)]
+    pub qbit_username: String,
+    #[serde(default)]
+    pub qbit_password: String,
+    #[serde(default)]
+    pub qbit_local_dir: String,
+    #[serde(default)]
+    pub qbit_remote_dir: String,
+    #[serde(default)]
+    pub torznab_url: String,
+    #[serde(default)]
+    pub torznab_api_key: String,
+}
+
+impl AppSettings {
+    pub fn default_with(lang: &str, download_dir: String, extract_dir: String, save_backup_dir: String) -> Self {
+        Self {
+            version: APP_VERSION.to_string(),
+            language: lang.to_string(),
+            theme: "midnight".to_string(),
+            accent: "#8B5CF6".to_string(),
+            font: "Inter".to_string(),
+            ui_scale: 100,
+            close_to_tray: true,
+            auto_check_updates: true,
+            my_firmware: "9.00".to_string(),
+            active_console_id: String::new(),
+            consoles: Vec::new(),
+            local_http_port: 8899,
+            stall_timeout_sec: 20,
+            transport_mode: "auto".to_string(),
+            download_dir,
+            extract_dir,
+            save_backup_dir,
+            auto_delete_after_install: false,
+            auto_extract_archives: true,
+            auto_install_after_download: true,
+            cleanup_backport_temp: true,
+            auto_backport_small: true,
+            auto_backport_max_mb: 25,
+            group_by_game: true,
+            tour_completed: false,
+            http_connections: 16,
+            extract_profile: "turbo".to_string(),
+            auto_backup_enabled: false,
+            auto_backup_interval_min: 60,
+            pkg_folders: Vec::new(),
+            pinned_paths: Vec::new(),
+            aliases: HashMap::new(),
+            rutracker_mirror: "https://rutracker.org".to_string(),
+            rutracker_cookie: String::new(),
+            rutracker_cf_clearance: String::new(),
+            rutracker_user_agent: String::new(),
+            pshome_cookie: String::new(),
+            pshome_username: String::new(),
+            dlps_cookie: String::new(),
+            qbit_url: "http://127.0.0.1:8080".to_string(),
+            qbit_username: String::new(),
+            qbit_password: String::new(),
+            qbit_local_dir: String::new(),
+            qbit_remote_dir: String::new(),
+            torznab_url: String::new(),
+            torznab_api_key: String::new(),
+        }
+    }
+
+    pub fn active_console(&self) -> Option<&ConsoleProfile> {
+        if !self.active_console_id.is_empty() {
+            if let Some(c) = self.consoles.iter().find(|c| c.id == self.active_console_id) {
+                return Some(c);
+            }
+        }
+        self.consoles.first()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PkgItem {
+    pub id: String,
+    pub path: String,
+    pub file_name: String,
+    pub title: String,
+    pub title_id: String,
+    pub content_id: String,
+    pub version: String,
+    pub region: String,
+    pub category: String, // GAME, UPDATE, DLC, THEME
+    pub min_fw: String,
+    pub size_bytes: u64,
+    pub has_icon: bool,
+    pub pinned: bool,
+    pub alias: String,
+    pub status: String, // IDLE, QUEUED, INSTALLING, INSTALLED, PAUSED, ERROR
+    pub progress: f32,
+    pub speed_mbps: f64,
+    pub eta_sec: u64,
+    pub task_id: Option<i64>,
+    pub message: String,
+    pub valid: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineJob {
+    pub id: String,
+    pub title: String,
+    pub source: String, // "rutracker", "catorrent", "ps4torrent", "torfiles", "pshome", "dlpsgame", "torrent", "direct"
+    pub stage: String,  // "queued", "downloading", "extracting", "installing", "done", "error", "cancelled"
+    pub progress: f32,
+    pub speed_bps: u64,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub delete_after: bool,
+    pub auto_install: bool,
+    pub output_files: Vec<String>,
+    pub error: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalGame {
+    pub site: String,
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub cover_url: String,
+    pub size_text: String,
+    pub firmware: String,
+    pub title_id: String,
+    pub region: String,
+    pub has_rus: bool,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalLink {
+    pub label: String,
+    pub url: String,
+    pub kind: String, // "torrent", "magnet", "cloud", "direct", "page"
+    pub provider: String,
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDetail {
+    pub site: String,
+    pub title: String,
+    pub url: String,
+    pub cover_url: String,
+    pub description: String,
+    pub title_id: String,
+    pub region: String,
+    pub firmware: String,
+    pub languages: String,
+    pub size_text: String,
+    pub links: Vec<PortalLink>,
+    pub needs_auth: bool,
+    pub needs_browser_check: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub download_url: String,
+    pub asset_name: String,
+    pub release_notes: String,
+    pub html_url: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum UserEvent {
+    PushState(Box<Value>),
+    Toast { kind: String, text: String },
+    TaskbarProgress { done: u64, total: u64, tip: String },
+    UpdateCheckDone(UpdateInfo),
+    UpdateDownloadProgress { downloaded: u64, total: u64, percent: f32, status: String },
+    OpenAuthBrowser { site: String, url: String },
+    WindowCmd(String),
+    TrayOpen,
+    TrayCheckUpdates,
+    TrayExit,
+    ExternalArg(String),
+}

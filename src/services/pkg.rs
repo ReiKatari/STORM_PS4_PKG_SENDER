@@ -1,0 +1,696 @@
+//! Zero-copy binary PS4 PKG header/entry parser, SFO editor, validator,
+//! cover extractor, and Internal Game Name Editor (In-Place FPKG + Full Rebuild).
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{anyhow, Result};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::storage::find_tool_exe;
+
+const PKG_MAGIC: [u8; 4] = [0x7F, b'C', b'N', b'T'];
+const SFO_MAGIC: [u8; 4] = [0x00, b'P', b'S', b'F'];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SfoEntry {
+    pub key: String,
+    pub fmt: u16,
+    pub max_len: u32,
+    pub value_str: String,
+    pub value_int: u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct SfoDocument {
+    pub entries: Vec<SfoEntry>,
+}
+
+impl SfoDocument {
+    pub fn parse(data: &[u8]) -> Result<Self> {
+        if data.len() < 0x14 || &data[0..4] != SFO_MAGIC {
+            return Err(anyhow!("Invalid SFO magic"));
+        }
+        let key_table_start = u32::from_le_bytes(data[8..12].try_into()?) as usize;
+        let data_table_start = u32::from_le_bytes(data[12..16].try_into()?) as usize;
+        let count = u32::from_le_bytes(data[16..20].try_into()?) as usize;
+        if count > 256 || 0x14 + count * 16 > data.len() {
+            return Err(anyhow!("Corrupted SFO entry table"));
+        }
+        let mut entries = Vec::with_capacity(count);
+        for i in 0..count {
+            let off = 0x14 + i * 16;
+            let key_off = u16::from_le_bytes(data[off..off + 2].try_into()?) as usize;
+            let fmt = u16::from_le_bytes(data[off + 2..off + 4].try_into()?);
+            let d_len = u32::from_le_bytes(data[off + 4..off + 8].try_into()?) as usize;
+            let max_len = u32::from_le_bytes(data[off + 8..off + 12].try_into()?);
+            let data_off = u32::from_le_bytes(data[off + 12..off + 16].try_into()?) as usize;
+
+            let k_abs = key_table_start.saturating_add(key_off);
+            let d_abs = data_table_start.saturating_add(data_off);
+            if k_abs >= data.len() || d_abs >= data.len() {
+                continue;
+            }
+            let key_end = data[k_abs..].iter().position(|&b| b == 0).unwrap_or(0);
+            let key = String::from_utf8_lossy(&data[k_abs..k_abs + key_end]).into_owned();
+            let avail = d_len.min(max_len as usize).min(data.len() - d_abs);
+            let raw_val = &data[d_abs..d_abs + avail];
+
+            let (value_str, value_int) = if fmt == 0x0404 && raw_val.len() >= 4 {
+                let v = u32::from_le_bytes(raw_val[0..4].try_into()?);
+                (format!("0x{v:08X}"), v)
+            } else {
+                let end = raw_val.iter().position(|&b| b == 0).unwrap_or(raw_val.len());
+                (String::from_utf8_lossy(&raw_val[..end]).into_owned(), 0)
+            };
+
+            entries.push(SfoEntry { key, fmt, max_len, value_str, value_int });
+        }
+        Ok(Self { entries })
+    }
+
+    pub fn get_str(&self, key: &str) -> String {
+        self.entries
+            .iter()
+            .find(|e| e.key == key)
+            .map(|e| e.value_str.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn get_int(&self, key: &str) -> Option<u32> {
+        self.entries.iter().find(|e| e.key == key && e.fmt == 0x0404).map(|e| e.value_int)
+    }
+
+    pub fn set_str(&mut self, key: &str, new_val: &str, preserve_max_len: bool) -> bool {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.key == key) {
+            if preserve_max_len {
+                let limit = (e.max_len as usize).saturating_sub(1);
+                let mut truncated = new_val.to_string();
+                while truncated.as_bytes().len() > limit {
+                    truncated.pop();
+                }
+                e.value_str = truncated;
+            } else {
+                e.value_str = new_val.to_string();
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn set_int(&mut self, key: &str, val: u32) -> bool {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.key == key && e.fmt == 0x0404) {
+            e.value_int = val;
+            e.value_str = format!("0x{val:08X}");
+            return true;
+        }
+        false
+    }
+
+    /// Rename TITLE and ALL localized TITLE_00..TITLE_29 keys cleanly.
+    pub fn rename_all_titles(&mut self, new_title: &str, preserve_max_len: bool) -> usize {
+        let mut changed = 0usize;
+        for e in &mut self.entries {
+            let is_title = e.key == "TITLE"
+                || (e.key.starts_with("TITLE_")
+                    && e.key.len() == 8
+                    && e.key[6..].chars().all(|c| c.is_ascii_digit()));
+            if is_title && e.fmt != 0x0404 {
+                if preserve_max_len {
+                    let limit = (e.max_len as usize).saturating_sub(1);
+                    let mut truncated = new_title.to_string();
+                    while truncated.as_bytes().len() > limit {
+                        truncated.pop();
+                    }
+                    e.value_str = truncated;
+                } else {
+                    e.value_str = new_title.to_string();
+                }
+                changed += 1;
+            }
+        }
+        changed
+    }
+
+    pub fn serialize(&self, keep_exact_size: Option<usize>) -> Result<Vec<u8>> {
+        let mut index_table = Vec::with_capacity(self.entries.len() * 16);
+        let mut key_table = Vec::new();
+        let mut data_table = Vec::new();
+
+        for e in &self.entries {
+            let k_off = key_table.len() as u16;
+            let d_off = data_table.len() as u32;
+            key_table.extend_from_slice(e.key.as_bytes());
+            key_table.push(0);
+
+            let (d_len, max_len, mut d_bytes) = if e.fmt == 0x0404 {
+                let ml = e.max_len.max(4);
+                let mut b = e.value_int.to_le_bytes().to_vec();
+                b.resize(ml as usize, 0);
+                (4u32, ml, b)
+            } else {
+                let raw = e.value_str.as_bytes();
+                let mut ml = e.max_len.max(4);
+                if keep_exact_size.is_none() && raw.len() + 1 > ml as usize {
+                    let need = raw.len() + 1;
+                    ml = (need + ((4 - (need % 4)) % 4)) as u32;
+                }
+                let max_str = (ml as usize).saturating_sub(1);
+                let clamped = &raw[..raw.len().min(max_str)];
+                let mut b = clamped.to_vec();
+                b.push(0);
+                let actual = b.len() as u32;
+                b.resize(ml as usize, 0);
+                (actual, ml, b)
+            };
+
+            data_table.append(&mut d_bytes);
+
+            index_table.extend_from_slice(&k_off.to_le_bytes());
+            index_table.extend_from_slice(&e.fmt.to_le_bytes());
+            index_table.extend_from_slice(&d_len.to_le_bytes());
+            index_table.extend_from_slice(&max_len.to_le_bytes());
+            index_table.extend_from_slice(&d_off.to_le_bytes());
+        }
+
+        let key_start = 0x14 + index_table.len();
+        let data_start = key_start + key_table.len();
+
+        let mut out = Vec::with_capacity(data_start + data_table.len());
+        out.extend_from_slice(&SFO_MAGIC);
+        out.extend_from_slice(&0x0000_0101u32.to_le_bytes());
+        out.extend_from_slice(&(key_start as u32).to_le_bytes());
+        out.extend_from_slice(&(data_start as u32).to_le_bytes());
+        out.extend_from_slice(&(self.entries.len() as u32).to_le_bytes());
+        out.extend_from_slice(&index_table);
+        out.extend_from_slice(&key_table);
+        out.extend_from_slice(&data_table);
+
+        if let Some(exact) = keep_exact_size {
+            if out.len() > exact {
+                return Err(anyhow!("Serialized SFO ({} B) exceeds original slot ({} B)", out.len(), exact));
+            }
+            out.resize(exact, 0);
+        }
+        Ok(out)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PkgMetadata {
+    pub path: String,
+    pub file_name: String,
+    pub title: String,
+    pub title_id: String,
+    pub content_id: String,
+    pub version: String,
+    pub region: String,
+    pub category: String,
+    pub min_fw: String,
+    pub size_bytes: u64,
+    pub pkg_declared_size: u64,
+    pub has_icon: bool,
+    pub valid: bool,
+    pub validation_error: String,
+    pub sfo_entries: Vec<SfoEntry>,
+}
+
+fn map_region(cid: &str) -> String {
+    if cid.starts_with("UP") { "US".into() }
+    else if cid.starts_with("EP") { "EU".into() }
+    else if cid.starts_with("JP") { "JP".into() }
+    else if cid.starts_with("HP") { "HK".into() }
+    else if cid.starts_with("KP") { "KR".into() }
+    else if cid.len() >= 2 { cid[..2].to_string() }
+    else { "-".into() }
+}
+
+fn format_fw_u32(v: u32) -> String {
+    if v == 0 { return String::new(); }
+    let maj = (v >> 24) & 0xFF;
+    let min = (v >> 16) & 0xFF;
+    // Handle both BCD (0x09000000) and binary hex (0x0E000000)
+    if (maj >> 4) <= 9 && (maj & 0xF) <= 9 && (min >> 4) <= 9 && (min & 0xF) <= 9 && maj <= 0x20 {
+        format!("{}.{:02}", (maj >> 4) * 10 + (maj & 0xF), (min >> 4) * 10 + (min & 0xF))
+    } else {
+        format!("{maj}.{min:02}")
+    }
+}
+
+pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
+    let mut f = File::open(path)?;
+    let size_bytes = f.metadata()?.len();
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+
+    let mut hdr = [0u8; 0x200];
+    let n = f.read(&mut hdr)?;
+    if n < 0x100 || &hdr[0..4] != PKG_MAGIC {
+        return Ok(PkgMetadata {
+            path: path.to_string_lossy().to_string(),
+            file_name: file_name.clone(),
+            title: file_name,
+            title_id: "Unknown".into(),
+            content_id: String::new(),
+            version: "-".into(),
+            region: "-".into(),
+            category: "GAME".into(),
+            min_fw: String::new(),
+            size_bytes,
+            pkg_declared_size: 0,
+            has_icon: false,
+            valid: false,
+            validation_error: "Invalid PKG magic (expected 7F 43 4E 54)".into(),
+            sfo_entries: Vec::new(),
+        });
+    }
+
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let body_offset = u64::from_be_bytes(hdr[0x20..0x28].try_into().unwrap_or([0; 8]));
+    let body_size = u64::from_be_bytes(hdr[0x28..0x30].try_into().unwrap_or([0; 8]));
+    let pkg_declared_size = if body_offset > 0 && body_size > 0 { body_offset + body_size } else { 0 };
+
+    let cid_raw = &hdr[0x40..0x64];
+    let cid_end = cid_raw.iter().position(|&b| b == 0).unwrap_or(cid_raw.len());
+    let mut content_id = String::from_utf8_lossy(&cid_raw[..cid_end]).trim().to_string();
+    let mut region = map_region(&content_id);
+    let mut title_id = String::new();
+    if let Ok(re) = Regex::new(r"([A-Z]{2}\d{4})-([A-Z]{4}\d{5})_00") {
+        if let Some(c) = re.captures(&content_id) {
+            region = map_region(&c[1]);
+            title_id = c[2].to_string();
+        }
+    }
+
+    let mut sfo_bytes: Option<Vec<u8>> = None;
+    let mut has_icon = false;
+
+    if entry_count > 0 && entry_count < 4096 && table_offset < size_bytes {
+        f.seek(SeekFrom::Start(table_offset))?;
+        let mut table = vec![0u8; entry_count * 32];
+        if f.read_exact(&mut table).is_ok() {
+            for i in 0..entry_count {
+                let row = &table[i * 32..(i + 1) * 32];
+                let id = u32::from_be_bytes(row[0..4].try_into()?);
+                let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+                let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+                if id == 0x1000 && sz > 0 && sz < 512 * 1024 && off + sz as u64 <= size_bytes {
+                    let mut buf = vec![0u8; sz];
+                    f.seek(SeekFrom::Start(off))?;
+                    if f.read_exact(&mut buf).is_ok() {
+                        sfo_bytes = Some(buf);
+                    }
+                } else if id == 0x1200 && sz > 0 && off + sz as u64 <= size_bytes {
+                    has_icon = true;
+                }
+            }
+        }
+    }
+
+    let mut title = file_name.trim_end_matches(".pkg").to_string();
+    let mut version = "1.00".to_string();
+    let mut category = "GAME".to_string();
+    let mut min_fw = String::new();
+    let mut sfo_entries = Vec::new();
+
+    if let Some(sb) = sfo_bytes {
+        if let Ok(doc) = SfoDocument::parse(&sb) {
+            let t = doc.get_str("TITLE");
+            if !t.is_empty() { title = t; }
+            let tid = doc.get_str("TITLE_ID");
+            if !tid.is_empty() { title_id = tid.to_ascii_uppercase(); }
+            let cid = doc.get_str("CONTENT_ID");
+            if !cid.is_empty() { content_id = cid; }
+            let v = doc.get_str("APP_VER");
+            let v2 = doc.get_str("VERSION");
+            if !v.is_empty() { version = v; }
+            else if !v2.is_empty() { version = v2; }
+            let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
+            category = match cat.as_str() {
+                "gd" => "GAME",
+                "gp" => "UPDATE",
+                "ac" => "DLC",
+                "sd" | "th" => "THEME",
+                _ => "GAME",
+            }
+            .to_string();
+            if let Some(sv) = doc.get_int("SYSTEM_VER") {
+                min_fw = format_fw_u32(sv);
+            }
+            sfo_entries = doc.entries;
+        }
+    }
+
+    let (valid, validation_error) = if pkg_declared_size > size_bytes {
+        (false, format!("Truncated PKG: {} < {} bytes", size_bytes, pkg_declared_size))
+    } else {
+        (true, String::new())
+    };
+
+    Ok(PkgMetadata {
+        path: path.to_string_lossy().to_string(),
+        file_name,
+        title,
+        title_id: if title_id.is_empty() { "Unknown".into() } else { title_id },
+        content_id,
+        version,
+        region,
+        category,
+        min_fw,
+        size_bytes,
+        pkg_declared_size,
+        has_icon,
+        valid,
+        validation_error,
+        sfo_entries,
+    })
+}
+
+fn is_valid_img_magic(buf: &[u8]) -> bool {
+    (buf.len() >= 8 && &buf[0..8] == b"\x89PNG\r\n\x1a\n")
+        || (buf.len() >= 3 && buf[0] == 0xFF && buf[1] == 0xD8 && buf[2] == 0xFF)
+}
+
+pub fn extract_pkg_icon_png(path: &Path) -> Option<Vec<u8>> {
+    let mut f = File::open(path).ok()?;
+    let size_bytes = f.metadata().ok()?.len();
+    let mut hdr = [0u8; 0x40];
+    f.read_exact(&mut hdr).ok()?;
+    if &hdr[0..4] != PKG_MAGIC { return None; }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into().ok()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into().ok()?) as u64;
+    if entry_count > 0 && entry_count <= 4096 {
+        f.seek(SeekFrom::Start(table_offset)).ok()?;
+        let mut table = vec![0u8; entry_count * 32];
+        if f.read_exact(&mut table).is_ok() {
+            for i in 0..entry_count {
+                let row = &table[i * 32..(i + 1) * 32];
+                let id = u32::from_be_bytes(row[0..4].try_into().ok()?);
+                let flags1 = u32::from_be_bytes(row[8..12].try_into().ok()?);
+                if id == 0x1200 && (flags1 & 0x8000_0000) == 0 {
+                    let off = u32::from_be_bytes(row[16..20].try_into().ok()?) as u64;
+                    let sz = u32::from_be_bytes(row[20..24].try_into().ok()?) as usize;
+                    if sz >= 1024 && sz < 8 * 1024 * 1024 && off + sz as u64 <= size_bytes {
+                        let mut buf = vec![0u8; sz];
+                        if f.seek(SeekFrom::Start(off)).is_ok() && f.read_exact(&mut buf).is_ok() && is_valid_img_magic(&buf) {
+                            return Some(buf);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback brute-force content scan (first 16 MB): pick smallest valid PNG/JPEG (4 KB .. 2 MB)
+    let scan_sz = (size_bytes.min(16 * 1024 * 1024)) as usize;
+    let mut data = vec![0u8; scan_sz];
+    f.seek(SeekFrom::Start(0)).ok()?;
+    let read_n = f.read(&mut data).ok()?;
+    data.truncate(read_n);
+
+    let png_sig = b"\x89PNG\r\n\x1a\n";
+    let png_iend = b"IEND\xaeB`\x82";
+    let mut best: Option<&[u8]> = None;
+
+    let mut pos = 0usize;
+    while pos + 8 < data.len() {
+        if let Some(rel) = data[pos..].windows(png_sig.len()).position(|w| w == png_sig) {
+            let start = pos + rel;
+            if let Some(erel) = data[start + 8..].windows(png_iend.len()).position(|w| w == png_iend) {
+                let end = start + 8 + erel + png_iend.len();
+                let len = end - start;
+                if (4096..=2 * 1024 * 1024).contains(&len) {
+                    if best.map(|b| len < b.len()).unwrap_or(true) {
+                        best = Some(&data[start..end]);
+                    }
+                }
+                pos = end;
+                continue;
+            }
+            pos = start + 8;
+        } else {
+            break;
+        }
+    }
+
+    if let Some(b) = best {
+        return Some(b.to_vec());
+    }
+
+    // Scan JPEG markers if no PNG found
+    pos = 0;
+    while pos + 4 < data.len() {
+        if let Some(rel) = data[pos..].windows(3).position(|w| w == [0xFF, 0xD8, 0xFF]) {
+            let start = pos + rel;
+            if let Some(erel) = data[start + 3..].windows(2).position(|w| w == [0xFF, 0xD9]) {
+                let end = start + 3 + erel + 2;
+                let len = end - start;
+                if (4096..=2 * 1024 * 1024).contains(&len) {
+                    if best.map(|b| len < b.len()).unwrap_or(true) {
+                        best = Some(&data[start..end]);
+                    }
+                }
+                pos = end;
+                continue;
+            }
+            pos = start + 3;
+        } else {
+            break;
+        }
+    }
+
+    best.map(|b| b.to_vec())
+}
+
+pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<Vec<u8>> {
+    let tid = title_id.trim().to_ascii_uppercase();
+    if tid.len() != 9 || !tid.starts_with("CUSA") || !tid[4..].chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let cache_path = cache_dir.join(format!("{tid}.png"));
+    if let Ok(bytes) = std::fs::read(&cache_path) {
+        let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+        if bytes.len() > 1024 && (is_valid_img_magic(&bytes) || is_webp) {
+            return Some(bytes);
+        }
+    }
+    let client = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+        .timeout(std::time::Duration::from_secs(8))
+        .build()
+        .ok()?;
+    let html = client.get(format!("https://orbispatches.com/{tid}")).send().await.ok()?.text().await.ok()?;
+    let re_orbis = regex::Regex::new(r#"(https?://cdn\.orbispatches\.com/titles/[^"'\s<>]+/icon0\.(?:webp|png|jpe?g))"#).ok()?;
+    let re_og = regex::Regex::new(r#"(?i)property=["']og:image["'][^>]+content=["'](https?://[^"']+)["']"#).ok()?;
+    let re_cdn = regex::Regex::new(r#"(https?://(?:gs2-sec\.ww\.prod\.dl\.playstation\.net|image\.api\.playstation\.com|tmdb\.np\.dl\.playstation\.net)[^"'\s<>]+\.(?:png|jpe?g|webp))"#).ok()?;
+    let img_url = re_orbis.captures(&html).map(|c| c[1].to_string())
+        .or_else(|| re_og.captures(&html).map(|c| c[1].to_string()))
+        .or_else(|| re_cdn.captures(&html).map(|c| c[1].to_string()))?;
+    let bytes = client.get(&img_url).send().await.ok()?.bytes().await.ok()?.to_vec();
+    let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+    if bytes.len() < 1024 || (!is_valid_img_magic(&bytes) && !is_webp) {
+        return None;
+    }
+    let _ = std::fs::create_dir_all(cache_dir);
+    let _ = std::fs::write(&cache_path, &bytes);
+    Some(bytes)
+}
+
+/// Mode 1: Fast In-Place FPKG internal name patch (< 50 ms!).
+/// Updates TITLE and all localized TITLE_XX keys inside param.sfo keeping exact byte size,
+/// then recomputes the SHA-256 entry digest inside entry 0x0001 (digests table) if present.
+pub fn rename_pkg_inplace(pkg_path: &Path, new_title: &str) -> Result<usize> {
+    if new_title.trim().is_empty() {
+        return Err(anyhow!("New title cannot be empty"));
+    }
+    let mut f = OpenOptions::new().read(true).write(true).open(pkg_path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x200];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; entry_count * 32];
+    f.read_exact(&mut table)?;
+
+    let mut sfo_idx: Option<usize> = None;
+    let mut sfo_off = 0u64;
+    let mut sfo_sz = 0usize;
+    let mut digests_off: Option<(u64, usize)> = None;
+
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        if id == 0x1000 {
+            if (flags1 & 0x8000_0000) != 0 {
+                return Err(anyhow!("param.sfo is encrypted in this PKG - use Full Rebuild mode instead"));
+            }
+            sfo_idx = Some(i);
+            sfo_off = off;
+            sfo_sz = sz;
+        } else if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= size_bytes {
+            digests_off = Some((off, sz));
+        }
+    }
+
+    let Some(idx) = sfo_idx else {
+        return Err(anyhow!("param.sfo entry (0x1000) not found inside PKG"));
+    };
+    let mut sfo_buf = vec![0u8; sfo_sz];
+    f.seek(SeekFrom::Start(sfo_off))?;
+    f.read_exact(&mut sfo_buf)?;
+
+    let mut doc = SfoDocument::parse(&sfo_buf)?;
+    let changed = doc.rename_all_titles(new_title.trim(), true);
+    if changed == 0 {
+        return Err(anyhow!("No TITLE fields found in param.sfo"));
+    }
+
+    let new_sfo = doc.serialize(Some(sfo_sz))?;
+    f.seek(SeekFrom::Start(sfo_off))?;
+    f.write_all(&new_sfo)?;
+
+    // Update SHA-256 digest of param.sfo inside Entry 0x0001 (digests table)
+    if let Some((d_off, _)) = digests_off {
+        let hash = Sha256::digest(&new_sfo);
+        f.seek(SeekFrom::Start(d_off + (idx as u64) * 32))?;
+        f.write_all(&hash)?;
+    }
+
+    f.flush()?;
+    Ok(changed)
+}
+
+/// Mode 2: Full FPKG rebuild with new internal title (uses tools/orbis-pub-cmd.exe on Windows).
+pub fn rename_pkg_rebuild(pkg_path: &Path, new_title: &str, out_pkg_path: &Path, passcode: &str) -> Result<PathBuf> {
+    let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
+        .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
+    let work_dir = std::env::temp_dir().join(format!("storm_rename_{}", rand::random::<u64>()));
+    fs::create_dir_all(&work_dir)?;
+
+    let pass = if passcode.len() == 32 { passcode } else { "00000000000000000000000000000000" };
+    let mut ex = Command::new(&cmd_exe);
+    hide_win(&mut ex);
+    ex.args(["img_extract", "--passcode", pass])
+        .arg(pkg_path)
+        .arg(&work_dir);
+    let out = ex.output()?;
+    if !out.status.success() {
+        let _ = fs::remove_dir_all(&work_dir);
+        return Err(anyhow!("orbis-pub-cmd extract failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+
+    // Restructure Sc0 -> sce_sys & Image0/* -> work_dir/*
+    let sc0 = work_dir.join("Sc0");
+    let sce_sys = work_dir.join("sce_sys");
+    if sc0.exists() && !sce_sys.exists() {
+        let _ = fs::rename(&sc0, &sce_sys);
+    }
+    let img0 = work_dir.join("Image0");
+    if img0.exists() {
+        for entry in fs::read_dir(&img0)?.flatten() {
+            let dst = work_dir.join(entry.file_name());
+            if !dst.exists() { let _ = fs::rename(entry.path(), dst); }
+        }
+        let _ = fs::remove_dir_all(&img0);
+    }
+
+    let sfo_path = sce_sys.join("param.sfo");
+    let sfo_bytes = fs::read(&sfo_path)?;
+    let mut doc = SfoDocument::parse(&sfo_bytes)?;
+    doc.rename_all_titles(new_title.trim(), false);
+    let cid = doc.get_str("CONTENT_ID");
+    let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
+    fs::write(&sfo_path, doc.serialize(None)?)?;
+
+    let gp4_path = work_dir.join("project.gp4");
+    write_gp4(&work_dir, &gp4_path, &cid, &cat)?;
+
+    let mut build = Command::new(&cmd_exe);
+    hide_win(&mut build);
+    build.args(["img_create", "--no_progress_bar"])
+        .arg(&gp4_path)
+        .arg(out_pkg_path);
+    let bout = build.output()?;
+    let _ = fs::remove_dir_all(&work_dir);
+    if !bout.status.success() || !out_pkg_path.exists() {
+        return Err(anyhow!("orbis-pub-cmd img_create failed: {}", String::from_utf8_lossy(&bout.stderr)));
+    }
+    Ok(out_pkg_path.to_path_buf())
+}
+
+pub fn write_gp4(work_dir: &Path, gp4_path: &Path, content_id: &str, category: &str) -> Result<()> {
+    let vol_type = if category.starts_with("ac") {
+        "pkg_ps4_ac_data"
+    } else if category.starts_with("gp") {
+        "pkg_ps4_patch"
+    } else {
+        "pkg_ps4_app"
+    };
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let esc = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
+    let safe_cid = esc(if content_id.is_empty() { "IV0000-CUSA00000_00-0000000000000000" } else { content_id });
+
+    let mut xml = format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n\
+         <psproject fmt=\"gp4\" version=\"1000\">\n  <volume>\n\
+           <volume_type>{vol_type}</volume_type>\n\
+           <volume_id>{safe_cid}</volume_id>\n\
+           <volume_ts>{ts}</volume_ts>\n\
+           <package content_id=\"{safe_cid}\" passcode=\"00000000000000000000000000000000\"/>\n\
+         </volume>\n  <files img_no=\"0\">\n"
+    );
+    let excluded = ["license.dat", "license.info", "psreserved.dat", "project.gp4", "backport.gp4"];
+    for entry in walkdir::WalkDir::new(work_dir).into_iter().filter_map(|e| e.ok()) {
+        if !entry.file_type().is_file() { continue; }
+        let p = entry.path();
+        let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+        if excluded.contains(&fname.as_str()) || fname.ends_with(".pkg") { continue; }
+        let rel = p.strip_prefix(work_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+        xml.push_str(&format!("    <file targ_path=\"{}\" orig_path=\"{}\"/>\n", esc(&rel), esc(&p.to_string_lossy())));
+    }
+    xml.push_str("  </files>\n  <rootdir></rootdir>\n</psproject>\n");
+    fs::write(gp4_path, xml)?;
+    Ok(())
+}
+
+/// Check compatibility of queued PKGs (missing Base for Patch/DLC, mismatched TitleID).
+pub fn validate_pkg_batch(items: &[PkgMetadata]) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let bases: std::collections::HashSet<&str> = items
+        .iter()
+        .filter(|i| i.category == "GAME")
+        .map(|i| i.title_id.as_str())
+        .collect();
+    for item in items {
+        if !item.valid {
+            warnings.push(format!("{}: {}", item.file_name, item.validation_error));
+        } else if (item.category == "UPDATE" || item.category == "DLC")
+            && item.title_id != "Unknown"
+            && !bases.contains(item.title_id.as_str())
+        {
+            warnings.push(format!("{} ({}): base game {} is not in queue", item.file_name, item.category, item.title_id));
+        }
+    }
+    warnings
+}
+
+#[cfg(target_os = "windows")]
+pub fn hide_win(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+}
+#[cfg(not(target_os = "windows"))]
+pub fn hide_win(_cmd: &mut Command) {}

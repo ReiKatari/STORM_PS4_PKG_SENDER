@@ -1,75 +1,48 @@
-# Build outputs & Executables
-bin/
-obj/
-dist/
-build/
-out/
+# Build artifacts & release outputs
 target/
-Assembling/
-scratch/
-gar_data/
+Files/
+installer/StormInstaller/bin/
+installer/StormInstaller/obj/
+installer/StormInstaller/payload.zip
+installer/STORM_Certificate.cer
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/
+android/local.properties
 *.exe
 *.dll
-*.obj
-*.zip
-*.7z
-*.rar
-*.tar.gz
+*.so
 *.apk
 *.aab
-*.msi
-*.pfx
-*.cer
-
-# Keep tools in STORM PS4 PKG SENDER
-!tools/**/*.exe
-!tools/**/*.dll
-!tools/**/*.bin
-
-# Keep branding icons and graphics
-!Files/*.ico
-!Files/*.png
-!Files/*.svg
-!*.ico
-!*.png
-!*.jpg
-
-# Python cache & logs
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.zip
+*.7z
+*.pdb
 *.log
-*.log*
-cleanup_debug.txt
-crash.log
-pkg_extraction.log
-
-# External third-party modding packs
-PS4_RipKit*
-PkgToolBox*
-
-# IDE & Environment
-.vs/
-.vscode/
-.idea/
-*.suo
-*.user
-Thumbs.db
-Desktop.ini
 *.tmp
-*.tmp*
-node_modules/
+*.bak
 
-# STORM SOFT Security & Large File Shield
+# User data & secrets
 .env
-.env.*
 *credential*.json
 *secret*
 *.pfx
-*.cer
+*.p12
+*.jks
+*.keystore
 *.key
-deepseek_key.txt
-google-credentials.json
-installer/Output/
-*.wal
+*.pem
+*.cer
+*.crt
+settings.json
+data/
+
+# IDE / OS
+.vs/
+.vscode/
+__pycache__/
+*.pyc
+Thumbs.db
+Desktop.ini
+.DS_Store
