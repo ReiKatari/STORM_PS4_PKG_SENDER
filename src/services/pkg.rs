@@ -111,6 +111,70 @@ impl SfoDocument {
         false
     }
 
+    pub fn upsert_str(&mut self, key: &str, val: &str, max_len: u32) {
+        let need = (val.as_bytes().len() + 1) as u32;
+        let aligned_need = need + ((4 - (need % 4)) % 4);
+        if let Some(e) = self.entries.iter_mut().find(|e| e.key == key) {
+            e.fmt = 0x0204;
+            e.value_str = val.to_string();
+            e.value_int = 0;
+            e.max_len = e.max_len.max(max_len).max(aligned_need);
+            return;
+        }
+        self.entries.push(SfoEntry {
+            key: key.to_string(),
+            fmt: 0x0204,
+            max_len: max_len.max(aligned_need),
+            value_str: val.to_string(),
+            value_int: 0,
+        });
+        self.entries.sort_by(|a, b| a.key.cmp(&b.key));
+    }
+
+    /// Normalize SFO fields required by `orbis-pub-cmd.exe img_create` (adds FORMAT=obs if missing
+    /// and converts homebrew `X.Y.Z` APP_VER/VERSION strings into Sony `DD.DD` format).
+    pub fn normalize_for_orbis_build(&mut self) {
+        if !self.entries.iter().any(|e| e.key == "FORMAT") {
+            self.upsert_str("FORMAT", "obs", 4);
+        }
+        for key in ["APP_VER", "VERSION"] {
+            if let Some(e) = self.entries.iter_mut().find(|e| e.key == key && e.fmt != 0x0404) {
+                let b = e.value_str.trim().as_bytes();
+                let is_dd_dd = b.len() == 5
+                    && b[0].is_ascii_digit()
+                    && b[1].is_ascii_digit()
+                    && b[2] == b'.'
+                    && b[3].is_ascii_digit()
+                    && b[4].is_ascii_digit();
+                if !is_dd_dd {
+                    let nums: Vec<u32> = e
+                        .value_str
+                        .trim()
+                        .trim_start_matches(['v', 'V'])
+                        .split('.')
+                        .map(|p| {
+                            p.chars()
+                                .take_while(|c| c.is_ascii_digit())
+                                .collect::<String>()
+                                .parse::<u32>()
+                                .unwrap_or(0)
+                        })
+                        .collect();
+                    let maj = nums.first().copied().unwrap_or(1).min(99);
+                    let min = nums.get(1).copied().unwrap_or(0);
+                    let patch = nums.get(2).copied().unwrap_or(0);
+                    let minor = if nums.len() >= 3 {
+                        (min * 10 + patch).min(99)
+                    } else {
+                        min.min(99)
+                    };
+                    e.value_str = format!("{maj:02}.{minor:02}");
+                    e.max_len = e.max_len.max(8);
+                }
+            }
+        }
+    }
+
     /// Rename TITLE and ALL localized TITLE_00..TITLE_30 keys cleanly.
     pub fn rename_all_titles(&mut self, new_title: &str, preserve_max_len: bool) -> usize {
         let mut changed = 0usize;
@@ -175,6 +239,10 @@ impl SfoDocument {
             index_table.extend_from_slice(&d_len.to_le_bytes());
             index_table.extend_from_slice(&max_len.to_le_bytes());
             index_table.extend_from_slice(&d_off.to_le_bytes());
+        }
+
+        while key_table.len() % 4 != 0 {
+            key_table.push(0);
         }
 
         let key_start = 0x14 + index_table.len();
@@ -1055,6 +1123,98 @@ pub fn rename_pkg_inplace(pkg_path: &Path, new_title: &str) -> Result<usize> {
     Ok(changed)
 }
 
+/// Fast In-Place SFO Editor for FPKGs (< 50 ms!).
+/// Patches arbitrary string or uint32 fields (e.g. TITLE, APP_VER, VERSION, SYSTEM_VER, SDK_VER,
+/// PUBTOOL_VER, PUBTOOLINFO, ATTRIBUTE, ATTRIBUTE2, CATEGORY) preserving exact SFO byte size
+/// and updating the entry 0x0001 SHA-256 digest automatically.
+pub fn patch_pkg_sfo_inplace(pkg_path: &Path, updates: &[(String, String)]) -> Result<usize> {
+    if updates.is_empty() {
+        return Err(anyhow!("No SFO updates supplied"));
+    }
+    let mut f = OpenOptions::new().read(true).write(true).open(pkg_path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x200];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; entry_count * 32];
+    f.read_exact(&mut table)?;
+
+    let mut sfo_idx: Option<usize> = None;
+    let mut sfo_off = 0u64;
+    let mut sfo_sz = 0usize;
+    let mut digests_off: Option<(u64, usize)> = None;
+
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        if id == 0x1000 {
+            if (flags1 & 0x8000_0000) != 0 {
+                return Err(anyhow!("param.sfo is encrypted in this PKG - use Full Rebuild mode"));
+            }
+            sfo_idx = Some(i);
+            sfo_off = off;
+            sfo_sz = sz;
+        } else if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= size_bytes {
+            digests_off = Some((off, sz));
+        }
+    }
+
+    let Some(idx) = sfo_idx else {
+        return Err(anyhow!("param.sfo entry (0x1000) not found inside PKG"));
+    };
+    let mut sfo_buf = vec![0u8; sfo_sz];
+    f.seek(SeekFrom::Start(sfo_off))?;
+    f.read_exact(&mut sfo_buf)?;
+
+    let mut doc = SfoDocument::parse(&sfo_buf)?;
+    let mut changed = 0usize;
+    for (k, raw_v) in updates {
+        let key = k.trim();
+        if key.is_empty() { continue; }
+        let is_int = doc.entries.iter().any(|e| e.key == key && e.fmt == 0x0404);
+        if is_int {
+            let trimmed = raw_v.trim();
+            let parsed = if let Some(hx) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                u32::from_str_radix(hx, 16).ok()
+            } else {
+                trimmed.parse::<u32>().ok()
+            };
+            if let Some(val) = parsed {
+                if doc.set_int(key, val) {
+                    changed += 1;
+                }
+            }
+        } else if doc.set_str(key, raw_v, true) {
+            changed += 1;
+        }
+    }
+    if changed == 0 {
+        return Err(anyhow!("No matching SFO fields updated"));
+    }
+
+    let new_sfo = doc.serialize(Some(sfo_sz))?;
+    f.seek(SeekFrom::Start(sfo_off))?;
+    f.write_all(&new_sfo)?;
+
+    if let Some((d_off, _)) = digests_off {
+        let hash = Sha256::digest(&new_sfo);
+        f.seek(SeekFrom::Start(d_off + (idx as u64) * 32))?;
+        f.write_all(&hash)?;
+    }
+
+    f.flush()?;
+    Ok(changed)
+}
+
 /// Mode 2: Full FPKG rebuild with new internal title (uses tools/orbis-pub-cmd.exe on Windows).
 pub fn rename_pkg_rebuild(pkg_path: &Path, new_title: &str, out_pkg_path: &Path, passcode: &str) -> Result<PathBuf> {
     let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
@@ -1074,31 +1234,19 @@ pub fn rename_pkg_rebuild(pkg_path: &Path, new_title: &str, out_pkg_path: &Path,
         return Err(anyhow!("orbis-pub-cmd extract failed: {}", String::from_utf8_lossy(&out.stderr)));
     }
 
-    // Restructure Sc0 -> sce_sys & Image0/* -> work_dir/*
-    let sc0 = work_dir.join("Sc0");
+    merge_extracted_pkg_dirs(&work_dir)?;
     let sce_sys = work_dir.join("sce_sys");
-    if sc0.exists() && !sce_sys.exists() {
-        let _ = fs::rename(&sc0, &sce_sys);
-    }
-    let img0 = work_dir.join("Image0");
-    if img0.exists() {
-        for entry in fs::read_dir(&img0)?.flatten() {
-            let dst = work_dir.join(entry.file_name());
-            if !dst.exists() { let _ = fs::rename(entry.path(), dst); }
-        }
-        let _ = fs::remove_dir_all(&img0);
-    }
-
     let sfo_path = sce_sys.join("param.sfo");
     let sfo_bytes = fs::read(&sfo_path)?;
     let mut doc = SfoDocument::parse(&sfo_bytes)?;
     doc.rename_all_titles(new_title.trim(), false);
+    doc.normalize_for_orbis_build();
     let cid = doc.get_str("CONTENT_ID");
     let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
     fs::write(&sfo_path, doc.serialize(None)?)?;
 
     let gp4_path = work_dir.join("project.gp4");
-    write_gp4(&work_dir, &gp4_path, &cid, &cat)?;
+    generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
 
     let mut build = Command::new(&cmd_exe);
     hide_win(&mut build);
@@ -1113,6 +1261,101 @@ pub fn rename_pkg_rebuild(pkg_path: &Path, new_title: &str, out_pkg_path: &Path,
     Ok(out_pkg_path.to_path_buf())
 }
 
+fn merge_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let sp = entry.path();
+        let dp = dst.join(entry.file_name());
+        if sp.is_dir() {
+            merge_dir_recursive(&sp, &dp)?;
+            let _ = fs::remove_dir_all(&sp);
+        } else {
+            if dp.exists() {
+                let _ = fs::remove_file(&dp);
+            }
+            if fs::rename(&sp, &dp).is_err() {
+                fs::copy(&sp, &dp)?;
+                let _ = fs::remove_file(&sp);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Merge `Image0/*` into `work_dir` and `Sc0/*` into `work_dir/sce_sys` recursively,
+/// preserving `sce_sys/keystone`, `sce_sys/about/right.sprx`, and `param.sfo`.
+pub fn merge_extracted_pkg_dirs(work_dir: &Path) -> Result<()> {
+    let img0 = work_dir.join("Image0");
+    if img0.is_dir() {
+        merge_dir_recursive(&img0, work_dir)?;
+        let _ = fs::remove_dir_all(&img0);
+    }
+    let sc0 = work_dir.join("Sc0");
+    if sc0.is_dir() {
+        let sce_sys = work_dir.join("sce_sys");
+        merge_dir_recursive(&sc0, &sce_sys)?;
+        let _ = fs::remove_dir_all(&sc0);
+    }
+    Ok(())
+}
+
+/// Generate a GP4 project using official `gengp4_patch.exe` / `gengp4_app.exe` when available,
+/// falling back to the upgraded XML generator `write_gp4`.
+pub fn generate_gp4(work_dir: &Path, gp4_path: &Path, content_id: &str, category: &str) -> Result<()> {
+    let tool_opt = if category.starts_with("gp") {
+        find_tool_exe("gengp4_patch.exe")
+    } else if !category.starts_with("ac") {
+        find_tool_exe("gengp4_app.exe")
+    } else {
+        None
+    };
+
+    if let Some(tool_exe) = tool_opt {
+        let mut cmd = Command::new(&tool_exe);
+        hide_win(&mut cmd);
+        cmd.arg(work_dir);
+        let _ = cmd.output();
+        let trimmed = work_dir.to_string_lossy();
+        let sibling_gp4 = PathBuf::from(format!("{}.gp4", trimmed.trim_end_matches(['\\', '/'])));
+        if sibling_gp4.is_file() {
+            let meta_len = fs::metadata(&sibling_gp4).map(|m| m.len()).unwrap_or(0);
+            if meta_len > 0 {
+                fs::copy(&sibling_gp4, gp4_path)?;
+                let _ = fs::remove_file(&sibling_gp4);
+                return Ok(());
+            }
+        }
+    }
+
+    write_gp4(work_dir, gp4_path, content_id, category)
+}
+
+fn emit_rootdir_xml(dir: &Path, indent: usize, esc: &dyn Fn(&str) -> String, out: &mut String) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut subdirs: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    subdirs.sort();
+    for sd in subdirs {
+        let Some(name) = sd.file_name().and_then(|n| n.to_str()) else { continue };
+        let pad = " ".repeat(indent);
+        let has_children = fs::read_dir(&sd)
+            .ok()
+            .map(|r| r.flatten().any(|e| e.path().is_dir()))
+            .unwrap_or(false);
+        if has_children {
+            out.push_str(&format!("{pad}<dir targ_name=\"{}\">\n", esc(name)));
+            emit_rootdir_xml(&sd, indent + 2, esc, out);
+            out.push_str(&format!("{pad}</dir>\n"));
+        } else {
+            out.push_str(&format!("{pad}<dir targ_name=\"{}\"/>\n", esc(name)));
+        }
+    }
+}
+
 pub fn write_gp4(work_dir: &Path, gp4_path: &Path, content_id: &str, category: &str) -> Result<()> {
     let vol_type = if category.starts_with("ac") {
         "pkg_ps4_ac_data"
@@ -1124,17 +1367,36 @@ pub fn write_gp4(work_dir: &Path, gp4_path: &Path, content_id: &str, category: &
     let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
     let esc = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
     let safe_cid = esc(if content_id.is_empty() { "IV0000-CUSA00000_00-0000000000000000" } else { content_id });
+    let extra_pkg_attrs = if vol_type == "pkg_ps4_app" {
+        " storage_type=\"digital50\" app_type=\"full\""
+    } else {
+        ""
+    };
 
     let mut xml = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>\n\
+        "<?xml version=\"1.1\" encoding=\"utf-8\" standalone=\"yes\"?>\n\
          <psproject fmt=\"gp4\" version=\"1000\">\n  <volume>\n\
            <volume_type>{vol_type}</volume_type>\n\
            <volume_id>{safe_cid}</volume_id>\n\
            <volume_ts>{ts}</volume_ts>\n\
-           <package content_id=\"{safe_cid}\" passcode=\"00000000000000000000000000000000\"/>\n\
-         </volume>\n  <files img_no=\"0\">\n"
+           <package content_id=\"{safe_cid}\" passcode=\"00000000000000000000000000000000\"{extra_pkg_attrs}/>\n\
+           <chunk_info chunk_count=\"1\" scenario_count=\"1\">\n\
+             <chunks><chunk id=\"0\" label=\"Chunk #0\"/></chunks>\n\
+             <scenarios default_id=\"0\"><scenario id=\"0\" type=\"sp\" initial_chunk_count=\"1\" label=\"Scenario #0\">0</scenario></scenarios>\n\
+           </chunk_info>\n\
+         </volume>\n  <files>\n"
     );
-    let excluded = ["license.dat", "license.info", "psreserved.dat", "project.gp4", "backport.gp4"];
+    let excluded = [
+        "license.dat",
+        "license.info",
+        "psreserved.dat",
+        "playgo-chunk.dat",
+        "playgo-chunk.sha",
+        "playgo-manifest.xml",
+        "right.sprx",
+        "project.gp4",
+        "backport.gp4",
+    ];
     for entry in walkdir::WalkDir::new(work_dir).into_iter().filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() { continue; }
         let p = entry.path();
@@ -1143,7 +1405,9 @@ pub fn write_gp4(work_dir: &Path, gp4_path: &Path, content_id: &str, category: &
         let rel = p.strip_prefix(work_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
         xml.push_str(&format!("    <file targ_path=\"{}\" orig_path=\"{}\"/>\n", esc(&rel), esc(&p.to_string_lossy())));
     }
-    xml.push_str("  </files>\n  <rootdir></rootdir>\n</psproject>\n");
+    xml.push_str("  </files>\n  <rootdir>\n");
+    emit_rootdir_xml(work_dir, 4, &esc, &mut xml);
+    xml.push_str("  </rootdir>\n</psproject>\n");
     fs::write(gp4_path, xml)?;
     Ok(())
 }

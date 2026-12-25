@@ -387,6 +387,7 @@ pub struct UsbDriveInfo {
     pub ps4_ready: bool,
 }
 
+#[allow(unused_mut)]
 pub fn list_usb_drives() -> Vec<UsbDriveInfo> {
     let mut out = Vec::new();
     #[cfg(target_os = "windows")]

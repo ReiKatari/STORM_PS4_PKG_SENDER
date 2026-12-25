@@ -1,4 +1,4 @@
-> **Релиз 2.2.0** - *Крупное обновление: виртуальная потоковая передача Split PKG, ZIP-Store (0% распаковки) и каталог `/api/catalog`, глубокая проверка FPKG/Retail/PRO/HDR/Keystone, FSELF-бэкпорт и перепривязка обновлений (`Remarry`), хаб GoldHEN (плагины, патчи, `config.ini`), менеджер сохранений (трофеи и Keystone), 5-вкладочный центр управления PS4 с живым `klog`, интерфейс и инсталлятор по единому стандарту оформления, 438 ключей x 16 языков и Android `versionCode=20200`.*
+> **Релиз 2.3.0** - *Полная унификация интерфейса и установщика в стиле экосистемы STORM SOFT, 11 встроенных шрифтов (`Century Gothic` по умолчанию), локализация контекстного меню трея, переход на официальный GoldHEN `2.4b19.2` с Ko-fi SiSTRo, все 61 прошивки PS4 (`1.76 - 14.05`) с пакетным бэкпортом и интерактивным редактором `param.sfo`, рекурсивным слиянием `Image0`/`Sc0` и `gengp4`, исправленный гид без обрезки, полная интеграция со `STORM TORRENT`, оффлайн-индекс RuTracker PS4 с DoH/Cloudflare-обходом, 492 ключа x 16 языков и Android `versionCode=20300`.*
 
 ---
 
@@ -7,16 +7,14 @@
 
 ### Wichtige Änderungen und Verbesserungen
 
-- **Virtuelles Streaming, Split PKG und Katalog-API**: HTTP-Range-Streaming für geteilte PKG-Dateien (`.pkg.001`/`.part`), direktes Streaming unkomprimierter `ZIP-Store`-Archive ohne Entpacken und `/api/catalog`-Endpunkt für `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Tiefe PKG-Prüfung, Backport und Remarry**: Validierung von `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `VR`, `Keystone`, `PT_SCE_MODULE_PARAM`- und Fake-SELF-Patching (`4F 15 3D 1D`), `Remarry Update to Base` gegen `CE-36434-0` sowie Sony-Changelog-Abruf.
-- **GoldHEN-Hub, Save-Tools und 5-Tab-Konsole**: Verwaltung von GoldHEN-Plugins, Patches und `config.ini`, Trophäen-/Keystone-Werkzeuge für Spielstände (`CE-33116-4`), `FPKGi`-JSON-Export sowie Live-`klog`-SSE-Stream, APU/SoC-Temperaturen und getrennte Laufwerkszeilen.
-- **Oberfläche, Installer und Android**: 438 übersetzte Schlüssel in 16 Sprachen, 9 kanonische Designs, 10 Schriftarten, Live-Design-Vorschau, interaktive Tour und Guide (`F1`), aktualisierter `StormInstaller` (alle Themes inklusive `DAY`) und Android-Build (`versionCode=20200`) mit OTG-SAF-Unterstützung.
+- **Oberfläche, Schriften und Installer**: 1-zu-1-Angleichung von Einstellungen, Vorschau, Mehrfarben-SVG-Icons und `StormInstaller` (inkl. Firewall-Regeln), 11 eingebettete Schriften mit `Century Gothic` als Standard sowie lokalisiertes Tray-Menü.
+- **GoldHEN von Ko-fi SiSTRo**: Offizielles GoldHEN `2.4b19.2` direkt über SiSTRo Ko-fi mit integriertem Download-Fenster, lokalem Archiv-Import und GitHub-Archiv (`<= 2.4b18`).
+- **61 PS4-Firmwares, Backport und SFO-Editor**: Unterstützung für `1.76 - 14.05`, Extract-once-Stapel-Backport mit Fortschrittsbalken, interaktiver `param.sfo`-In-Place-Editor, rekursive Zusammenführung von `Image0`/`Sc0` (`keystone` bleibt erhalten) und `gengp4`-Projektgenerator.
+- **STORM TORRENT, RuTracker und Portale**: Live-Panel und Auto-Routing für `STORM TORRENT`, eingebetteter RuTracker-PS4-Index (`f=973`) mit DoH/TLS-SNI-Split-Bypass, gefilterte Guides auf `torfiles.ru`, lokalisierte Fehlermeldungen und unbeschnittene Anleitung (`guide.png` / `backport.png`).
 
 ### Vollständige Änderungsliste
 
-- `Cargo.toml`, `src/models.rs`, `src/storage.rs`: Version `2.2.0` und neue Datenmodelle für Virtual Streaming, GoldHEN-Hub, Saves und Konsole.
-- `src/services/{http_pkg_server,pkg,backport,patches,ps4_client,saves,goldhen_hub,ps4_tools}.rs`: Split/ZIP-Streaming, `/api/catalog`, tiefe PKG-Prüfung, FSELF-Backport, Remarry, GoldHEN-Hub, Konsolensteuerung und Saves.
-- `src/{ipc,web,main,android}.rs`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs`: 16-sprachige UI, Offline-Screenshots, korrigiertes Theme-Matching im Installer und 11 bestandene Integrationstests.
+- `src/*`, `embedded_fonts.rs`, `assets/fonts/*`, `assets/rutracker_ps4_index.json.gz`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` und `README.md`.
 
 </details>
 
@@ -25,17 +23,15 @@
 
 ### Key changes and improvements
 
-- **Virtual PKG streaming and catalog API**: Seamless HTTP Range streaming across split PKG parts (`.pkg.001`/`.part`), zero-extract streaming inside `ZIP-Store` archives, and the `/api/catalog` endpoint paired with `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Deep PKG validation, FSELF backport, and Remarry**: Strict `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `VR`, and `Keystone` checks, `PT_SCE_MODULE_PARAM` and Fake SELF (`4F 15 3D 1D`) SDK patching, `Remarry Update to Base` to resolve `CE-36434-0`, and Sony patch changelog fetching.
-- **GoldHEN Hub, saves suite, and 5-tab Console**: Manage GoldHEN plugins, patches, and `config.ini`, inspect save trophies and `Keystone` (`CE-33116-4`), generate `FPKGi` JSON feeds, and monitor live APU/SoC temperatures, separate internal/external volume rows, and the `klog` SSE ring buffer.
-- **Unified UI, StormInstaller, and Android**: 438 keys across 16 languages, 9 canonical ALL CAPS themes, 10 fonts, live appearance preview, 6-chapter visual guide (`F1`) and localized tour, custom dropdown scale picker, `StormInstaller` case-insensitive theme fix (`DAY`/`MIDNIGHT`/`FANTASY`), and Android `versionCode=20200` with OTG SAF roots.
+- **Unified UI, fonts, and StormInstaller**: 1-to-1 parity for Appearance settings with live `#appearancePreview`, multi-color SVG icons, centered dropdowns, 3-block About tab, `StormInstaller` with Century Gothic and firewall rules, 11 embedded WOFF2/TTF fonts (`Century Gothic` default), and OS-resolved tray context menu.
+- **Official GoldHEN from SiSTRo Ko-fi**: Switched latest GoldHEN source to official SiSTRo Ko-fi (`2.4b19.2`) with built-in WebView2 download popup, local archive import, and archival GitHub releases (`<= 2.4b18`).
+- **All 61 PS4 firmwares, batch backport, and SFO editor**: Expanded to `1.76 - 14.05`, added extract-once batch backport with live progress bar and `PUBTOOLINFO` `sdk_ver` patching, interactive `param.sfo` in-place editor, recursive `Image0`/`Sc0` merge preserving `keystone` and `right.sprx`, `FORMAT=obs`/`DD.DD` normalization, and `gengp4_app`/`gengp4_patch` integration.
+- **STORM TORRENT, RuTracker PS4, portals, and Guide**: Integrated live `STORM TORRENT` panel and auto-routing pipeline, embedded authentic RuTracker PS4 offline index (`f=973`, 79 verified topics) with DoH and Cloudflare TLS-SNI-Split bypass, fixed Unicode Cyrillic guide filtering on `torfiles.ru`, localized error messages (`492` keys x `16` languages), fixed non-cropped interactive Guide with DOM-measured overlays, and shipped Android `versionCode=20300`.
 
 ### Full changelog
 
-- `Cargo.toml`, `src/models.rs`, `src/storage.rs`: Bumped to `2.2.0` with models for streaming, console telemetry, GoldHEN Hub, and saves.
-- `src/services/{http_pkg_server,pkg,backport,patches,ps4_client,saves,goldhen_hub,ps4_tools}.rs`: Split/ZIP Range server, `/api/catalog`, deep PKG checks, FSELF patching, Remarry, GoldHEN Hub, PS4 tools, and Sony changelogs.
-- `src/{ipc,web,main,android}.rs`, `ui/{index.html,styles.css,i18n.js,guide.js,app.js}`: Full 16-language rewrite, explicit `DD.MM.YYYY` date parser, embedded offline screenshots, and 438-key i18n dictionary.
-- `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs`, `README.md`: Case-insensitive `ApplyTheme`, OTG SAF support, refreshed compressed PNG screenshots, and 11 passing integration tests (including `STORM=86.7 ms` vs `7z=202.1 ms` extraction benchmark).
+- `Cargo.toml`, `src/{embedded_fonts,models,ipc,web,main,android,tray,storage}.rs`, `src/services/{cf_bypass,goldhen,rutracker,portals,torrent_engine,backport,pkg,ps4_tools}.rs`.
+- `ui/{index.html,styles.css,fonts.css,i18n.js,guide.js,app.js}`, `assets/{fonts,screenshots,rutracker_ps4_index.json.gz}`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs`, `README.md`.
 
 </details>
 
@@ -44,14 +40,14 @@
 
 ### Cambios clave y mejoras
 
-- **Streaming virtual y API de catálogo**: Lectura HTTP Range para PKG divididos, streaming directo desde archivos `ZIP-Store` sin extraer y endpoint `/api/catalog` para `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Validación profunda, FSELF backport y Remarry**: Detección `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, parcheo `PT_SCE_MODULE_PARAM` y Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) y notas de cambios de Sony.
-- **GoldHEN Hub, partidas y consola de 5 pestañas**: Plugins, parches y `config.ini` de GoldHEN, trofeos y `Keystone` de partidas (`CE-33116-4`), exportación JSON `FPKGi`, temperaturas APU/SoC, volúmenes separados y `klog` en vivo.
-- **Interfaz, instalador y Android**: 438 claves en 16 idiomas, 9 temas, 10 fuentes, vista previa en vivo, guía visual (`F1`), corrección de tema en `StormInstaller` y Android `versionCode=20200` con OTG SAF.
+- **Interfaz, fuentes e instalador**: Paridad 1 a 1 en Apariencia con vista previa en vivo, iconos SVG multicolor, 11 fuentes integradas (`Century Gothic` por defecto), menú de bandeja localizado y `StormInstaller` actualizado.
+- **GoldHEN oficial en Ko-fi SiSTRo**: Última versión GoldHEN `2.4b19.2` desde Ko-fi de SiSTRo con ventana de descarga integrada, importación de archivos locales y archivo en GitHub (`<= 2.4b18`).
+- **61 firmwares PS4, backport y editor SFO**: Soporte completo `1.76 - 14.05`, backport por lotes con progreso en vivo, editor interactivo `param.sfo`, fusión recursiva `Image0`/`Sc0` (conserva `keystone`) y `gengp4`.
+- **STORM TORRENT, RuTracker y portales**: Panel en vivo y enrutamiento automático a `STORM TORRENT`, índice offline RuTracker PS4 con bypass DoH/Cloudflare, filtro cirílico en `torfiles.ru`, guía sin recorte y Android `versionCode=20300`.
 
 ### Lista completa de cambios
 
-- Actualización completa de `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` y `README.md`.
+- Actualización de `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` y `README.md`.
 
 </details>
 
@@ -60,14 +56,14 @@
 
 ### Changements clés et améliorations
 
-- **Streaming virtuel et API catalogue**: HTTP Range pour PKG découpés, diffusion directe depuis `ZIP-Store` sans extraction et route `/api/catalog` pour `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Vérification approfondie, backport FSELF et Remarry**: Détection `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, patch `PT_SCE_MODULE_PARAM` et Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) et journaux Sony.
-- **GoldHEN Hub, sauvegardes et console 5 onglets**: Plugins, patchs et `config.ini` GoldHEN, trophées et `Keystone` (`CE-33116-4`), export JSON `FPKGi`, températures APU/SoC, volumes séparés et flux `klog` en direct.
-- **Interface, installateur et Android**: 438 clés dans 16 langues, 9 thèmes, 10 polices, aperçu en direct, guide visuel (`F1`), correctif thème `StormInstaller` et Android `versionCode=20200` avec OTG SAF.
+- **Interface, polices et installateur**: Parité 1 pour 1 de l'Apparence avec aperçu en direct, icônes SVG multicolores, 11 polices intégrées (`Century Gothic` par défaut), menu système localisé et `StormInstaller` mis à jour.
+- **GoldHEN officiel sur Ko-fi SiSTRo**: Passage à GoldHEN `2.4b19.2` sur Ko-fi SiSTRo avec fenêtre de téléchargement intégrée, import d'archive locale et archives GitHub (`<= 2.4b18`).
+- **61 firmwares PS4, backport et éditeur SFO**: Prise en charge de `1.76 - 14.05`, backport par lot avec barre de progression, éditeur interactif `param.sfo`, fusion récursive `Image0`/`Sc0` (`keystone` préservé) et `gengp4`.
+- **STORM TORRENT, RuTracker et portails**: Panneau en direct et routage `STORM TORRENT`, index hors ligne RuTracker PS4 avec contournement DoH/Cloudflare, filtrage des guides sur `torfiles.ru`, guide non recadré et Android `versionCode=20300`.
 
 ### Liste complète des modifications
 
-- Mise à jour complète de `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` et `README.md`.
+- Mise à jour de `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` et `README.md`.
 
 </details>
 
@@ -76,14 +72,14 @@
 
 ### Modifiche principali e miglioramenti
 
-- **Streaming virtuale e API catalogo**: HTTP Range per PKG suddivisi, streaming diretto da archivi `ZIP-Store` senza estrazione ed endpoint `/api/catalog` per `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Verifica PKG, backport FSELF e Remarry**: Controlli `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, patch `PT_SCE_MODULE_PARAM` e Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) e changelog Sony.
-- **GoldHEN Hub, salvataggi e console a 5 schede**: Plugin, patch e `config.ini` GoldHEN, trofei e `Keystone` (`CE-33116-4`), JSON `FPKGi`, temperature APU/SoC, volumi separati e stream `klog` live.
-- **UI, installer e Android**: 438 chiavi in 16 lingue, 9 temi, 10 font, anteprima live, guida visiva (`F1`), fix tema `StormInstaller` e Android `versionCode=20200` con OTG SAF.
+- **Interfaccia, font e installer**: Parità 1 a 1 per Aspetto con anteprima live, icone SVG multicolore, 11 font integrati (`Century Gothic` predefinito), menu tray localizzato e `StormInstaller` aggiornato.
+- **GoldHEN ufficiale su Ko-fi SiSTRo**: Ultima versione GoldHEN `2.4b19.2` da Ko-fi SiSTRo con popup di download integrato, importazione archivio locale e archivio GitHub (`<= 2.4b18`).
+- **61 firmware PS4, backport ed editor SFO**: Supporto `1.76 - 14.05`, backport multiplo con barra di avanzamento, editor interattivo `param.sfo`, merge ricorsivo `Image0`/`Sc0` (`keystone` preservato) e `gengp4`.
+- **STORM TORRENT, RuTracker e portali**: Pannello live e instradamento `STORM TORRENT`, indice offline RuTracker PS4 con bypass DoH/Cloudflare, filtro guide su `torfiles.ru`, guida non ritagliata e Android `versionCode=20300`.
 
 ### Elenco completo delle modifiche
 
-- Aggiornamenti in `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` e `README.md`.
+- Aggiornamenti in `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` e `README.md`.
 
 </details>
 
@@ -92,14 +88,14 @@
 
 ### Principais mudanças e melhorias
 
-- **Streaming virtual e API de catálogo**: HTTP Range para PKG divididos, streaming direto de `ZIP-Store` sem extrair e endpoint `/api/catalog` para `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Validação profunda, backport FSELF e Remarry**: Checagens `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, patch `PT_SCE_MODULE_PARAM` e Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) e changelog da Sony.
-- **GoldHEN Hub, saves e console de 5 abas**: Plugins, patches e `config.ini`, troféus e `Keystone` (`CE-33116-4`), JSON `FPKGi`, temperaturas APU/SoC, volumes separados e `klog` em tempo real.
-- **Interface, instalador e Android**: 438 chaves em 16 idiomas, 9 temas, 10 fontes, prévia ao vivo, guia visual (`F1`), correção de tema no `StormInstaller` e Android `versionCode=20200` com OTG SAF.
+- **Interface, fontes e instalador**: Paridade 1 para 1 na Aparência com prévia ao vivo, ícones SVG coloridos, 11 fontes embutidas (`Century Gothic` padrão), menu da bandeja localizado e `StormInstaller` atualizado.
+- **GoldHEN oficial no Ko-fi SiSTRo**: GoldHEN `2.4b19.2` direto do Ko-fi SiSTRo com janela de download integrada, importação local de arquivo e histórico no GitHub (`<= 2.4b18`).
+- **61 firmwares PS4, backport e editor SFO**: Suporte completo `1.76 - 14.05`, backport em lote com progresso ao vivo, editor interativo `param.sfo`, mesclagem recursiva `Image0`/`Sc0` (mantém `keystone`) e `gengp4`.
+- **STORM TORRENT, RuTracker e portais**: Painel ao vivo e roteamento `STORM TORRENT`, índice offline RuTracker PS4 com bypass DoH/Cloudflare, filtro de guias no `torfiles.ru`, guia sem corte e Android `versionCode=20300`.
 
 ### Lista completa de alterações
 
-- Atualizações em `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` e `README.md`.
+- Atualizações em `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` e `README.md`.
 
 </details>
 
@@ -108,30 +104,30 @@
 
 ### Thay đổi chính và cải tiến
 
-- **Truyền phát ảo và API danh mục**: HTTP Range cho PKG chia nhỏ, stream trực tiếp từ `ZIP-Store` không cần giải nén và `/api/catalog` tương thích `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Kiểm tra PKG sâu, FSELF backport và Remarry**: Phát hiện `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, vá `PT_SCE_MODULE_PARAM` và Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) và nhật ký cập nhật Sony.
-- **GoldHEN Hub, save và Console 5 tab**: Quản lý plugin, patch và `config.ini` GoldHEN, cúp và `Keystone` (`CE-33116-4`), xuất JSON `FPKGi`, nhiệt độ APU/SoC, tách dòng dung lượng và `klog` trực tiếp.
-- **Giao diện, trình cài đặt và Android**: 438 khóa trên 16 ngôn ngữ, 9 chủ đề, 10 phông chữ, xem trước trực tiếp, hướng dẫn trực quan (`F1`), sửa chủ đề `StormInstaller` và Android `versionCode=20200` hỗ trợ OTG SAF.
+- **Giao diện, phông chữ và trình cài đặt**: Đồng bộ 1-1 giao diện Cài đặt với xem trước trực tiếp, biểu tượng SVG đa sắc, 11 phông chữ tích hợp (`Century Gothic` mặc định), menu khay hệ thống bản địa hóa và `StormInstaller` mới.
+- **GoldHEN chính thức từ Ko-fi SiSTRo**: Chuyển sang GoldHEN `2.4b19.2` trên Ko-fi SiSTRo kèm cửa sổ tải tích hợp, nhập tệp lưu trữ cục bộ và kho lưu trữ GitHub (`<= 2.4b18`).
+- **61 firmware PS4, backport và trình sửa SFO**: Hỗ trợ `1.76 - 14.05`, backport hàng loạt có thanh tiến trình, trình sửa `param.sfo` trực tiếp, gộp đệ quy `Image0`/`Sc0` giữ nguyên `keystone` và `gengp4`.
+- **STORM TORRENT, RuTracker và cổng game**: Bảng điều khiển trực tiếp `STORM TORRENT`, chỉ mục ngoại tuyến RuTracker PS4 kèm vượt chặn DoH/Cloudflare, lọc bài hướng dẫn trên `torfiles.ru`, hướng dẫn không cắt ảnh và Android `versionCode=20300`.
 
 ### Danh sách thay đổi đầy đủ
 
-- Cập nhật toàn bộ `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` và `README.md`.
+- Cập nhật `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` và `README.md`.
 
 </details>
 
 <details>
 <summary><b>Беларуская</b></summary>
 
-### Ключавыя змены і паляпшэнні
+### Галоўныя змены і паляпшэнні
 
-- **Віртуальны стрымінг і API каталога**: HTTP Range для разбітых PKG, стрымінг непасрэдна з `ZIP-Store` без распакоўкі і эндпоінт `/api/catalog` для `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Глыбокая праверка PKG, FSELF-бэкпорт і Remarry**: Вызначэнне `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, патчынг `PT_SCE_MODULE_PARAM` і Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) і спіс зменаў Sony.
-- **GoldHEN Hub, захаванні і кансоль з 5 укладкамі**: Плагіны, патчы і `config.ini` GoldHEN, трафеі і `Keystone` (`CE-33116-4`), экспарт `FPKGi` JSON, тэмпературы APU/SoC, асобныя радкі тамоў і жывы `klog`.
-- **Інтэрфейс, інсталятар і Android**: 438 ключоў на 16 мовах, 9 тэм, 10 шрыфтоў, жывы перадпрагляд, візуальны гід (`F1`), выпраўленне тэм у `StormInstaller` і Android `versionCode=20200` з OTG SAF.
+- **Інтэрфейс, шрыфты і ўсталёўшчык**: Поўная адпаведнасць адзінаму стылю афармлення з жывым праглядам, шматколернымі SVG-іконкамі, 11 убудаванымі шрыфтамі (`Century Gothic` па змаўчанні), лакалізаваным меню трэя і абноўленым `StormInstaller`.
+- **Афіцыйны GoldHEN з Ko-fi SiSTRo**: Актуальная версія GoldHEN `2.4b19.2` з Ko-fi SiSTRo, убудаванае акно спампоўкі, імпарт лакальнага архіва і архіў GitHub (`<= 2.4b18`).
+- **61 прашыўка PS4, бэкпорт і рэдактар SFO**: Падтрымка `1.76 - 14.05`, пакетны бэкпорт з жывым прагрэсам, інтэрактыўны рэдактар `param.sfo`, рэкурсіўнае зліццё `Image0`/`Sc0` (з захаваннем `keystone`) і `gengp4`.
+- **STORM TORRENT, RuTracker і парталы**: Жывая панэль `STORM TORRENT`, афлайн-індэкс RuTracker PS4 з абыходам DoH/Cloudflare, фільтрацыя інструкцый на `torfiles.ru`, выпраўленая інструкцыя без абрэзкі і Android `versionCode=20300`.
 
-### Поўны спіс зменаў
+### Поўны спіс змен
 
-- Абноўлены `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` і `README.md`.
+- Абноўлены `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` і `README.md`.
 
 </details>
 
@@ -140,20 +136,15 @@
 
 ### Ключевые изменения и улучшения
 
-- **Виртуальная потоковая передача Split PKG, ZIP-Store и `/api/catalog`**: Реализовано бесшовное чтение HTTP Range для многотомных PKG (`.pkg.001`/`.part`), потоковая передача несжатых архивов `ZIP-Store` без распаковки на диск и эндпоинт `/api/catalog` для совместной работы с `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Глубокая проверка PKG, FSELF-бэкпорт и Remarry**: Добавлена строгая диагностика `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `VR` и `Keystone`, патч SDK-версий `PT_SCE_MODULE_PARAM` и контейнеров Fake SELF (`4F 15 3D 1D`), инструмент `Remarry Update to Base` для устранения ошибки `CE-36434-0`, инъекция/экспорт Keystone и загрузка истории изменений Sony.
-- **GoldHEN Hub, менеджер сохранений и 5-вкладочный центр PS4**: Управление плагинами, патчами и `config.ini` GoldHEN, проверка трофеев и Keystone сохранений (`CE-33116-4`), экспорт `FPKGi` JSON, цветовые индикаторы температур APU и SoC, раздельные строки внутреннего и внешнего накопителей без обрезания в сайдбаре и живой кольцевой буфер `klog` по SSE.
-- **Единый интерфейс, локализация и надежный инсталлятор**: Обновлены все 438 ключей в 16 языках (7 008 строк), 9 канонических тем, 10 шрифтов, живой предпросмотр оформления, кастомный выпадающий список масштаба, 6-главный визуальный гид (`F1`) и локализованный тур; исправлен разбор дат `DD.MM.YYYY` в `fmtDateTime`, регистронезависимое применение тем в `StormInstaller` (включая `DAY`), а также добавлен Android `versionCode=20200` с поддержкой OTG SAF.
+- **Единый интерфейс, шрифты и установщик**: Приведено оформление настроек, живого предпросмотра (`#appearancePreview`), многоцветных векторных SVG-иконок, выпадающих списков, раздела «О программе» и установщика `StormInstaller` (с правилами Брандмауэра). Встроены 11 шрифтов с `Century Gothic` по умолчанию, исправлена локализация контекстного меню трея.
+- **Официальный GoldHEN с Ko-fi SiSTRo**: Добавлен источник SiSTRo Ko-fi с актуальной версией GoldHEN `2.4b19.2`, встроенным окном загрузки WebView2, автоматическим импортом скачанного архива, ручным импортом локальных архивов и архивом старых версий на GitHub (`<= 2.4b18`).
+- **Все 61 прошивки PS4, пакетный бэкпорт и редактор SFO**: Расширен список до `1.76 - 14.05`, добавлен быстрый пакетный бэкпорт с однократной распаковкой и живым прогресс-баром, правка `sdk_ver` в `PUBTOOLINFO`, интерактивный редактор `param.sfo` прямо внутри PKG, рекурсивное слияние `Image0`/`Sc0` (сохраняет `keystone` и `right.sprx`), нормализация `FORMAT=obs` / `DD.DD` и генерация проектов через `gengp4_app`/`gengp4_patch`.
+- **STORM TORRENT, RuTracker PS4, порталы и инструкция**: Добавлена живая панель управления `STORM TORRENT` с автомаршрутизацией magnet и торрентов, встроенный оффлайн-индекс RuTracker PS4 (`f=973`, 79 проверенных релизов) с обходом Cloudflare (DoH и TLS SNI Split), вход и обновление ленты, исправлена кириллическая фильтрация гайдов на `torfiles.ru`, локализованы сообщения об ошибках (`492` ключа x `16` языков), исправлено отображение инструкции без обрезки со скриншотами `backport.png` и `guide.png`, обновлена сборка Android (`versionCode=20300`).
 
 ### Полный список изменений
 
-- `Cargo.toml`, `src/models.rs`, `src/storage.rs`: Версия `2.2.0`, расширенные структуры метаданных, телеметрии, GoldHEN Hub и очередей.
-- `src/services/http_pkg_server.rs`, `src/services/pkg.rs`, `src/services/backport.rs`, `src/services/patches.rs`: Потоковый Range-сервер Split PKG и ZIP-Store, `/api/catalog`, глубокая валидация PKG, патчер `PT_SCE_MODULE_PARAM`/FSELF, `Remarry Update to Base` и changelog Sony.
-- `src/services/goldhen_hub.rs`, `src/services/ps4_tools.rs`, `src/services/ps4_client.rs`, `src/services/saves.rs`: Новые модули GoldHEN Hub и утилит PS4, температуры APU/SoC, живой `klog`, трофеи и Keystone сохранений.
-- `src/ipc.rs`, `src/web.rs`, `src/main.rs`, `src/android.rs`: Новые IPC-команды, встроенные офлайн-скриншоты `/assets/screenshots/*.png` и поддержка OTG SAF на Android.
-- `ui/{index.html,styles.css,i18n.js,guide.js,app.js}`: Переработанный интерфейс, 438 ключей x 16 языков, явный парсер дат `DD.MM.YYYY`, единицы измерения `ГБ` в предпросмотре и локализованный тур.
-- `installer/StormInstaller/{Program.cs,StormInstaller.csproj}`: Нормализация ключа темы в `ApplyTheme`, проверка всех 3 визуальных состояний (`MIDNIGHT`, `FANTASY`, `DAY`) и сборка с 0 предупреждений.
-- `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs`, `README.md`: `versionCode=20200`, 6 переснятых и сжатых скриншотов (`oxipng`), обновленный README на 16 языках и 11/11 пройденных интеграционных тестов (включая замер распаковки `STORM=86.7 ms` против `7z=202.1 ms`).
+- `Cargo.toml`, `src/{embedded_fonts,models,ipc,web,main,android,tray,storage}.rs`, `src/services/{cf_bypass,goldhen,rutracker,portals,torrent_engine,backport,pkg,ps4_tools}.rs`.
+- `ui/{index.html,styles.css,fonts.css,i18n.js,guide.js,app.js}`, `assets/{fonts,screenshots,rutracker_ps4_index.json.gz}`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs`, `README.md`.
 
 </details>
 
@@ -162,14 +153,14 @@
 
 ### Ключові зміни та покращення
 
-- **Віртуальний стрімінг і API каталогу**: HTTP Range для розділених PKG, стрімінг напряму з `ZIP-Store` без розпакування та `/api/catalog` для `STORM PS4 PKG INSTALLER 2.1.0`.
-- **Глибока перевірка PKG, FSELF-бекпорт і Remarry**: Виявлення `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, патч `PT_SCE_MODULE_PARAM` і Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) і changelog Sony.
-- **GoldHEN Hub, збереження і консоль із 5 вкладками**: Плагіни, патчі та `config.ini` GoldHEN, трофеї й `Keystone` (`CE-33116-4`), `FPKGi` JSON, температури APU/SoC, окремі рядки томів і живий `klog`.
-- **Інтерфейс, інсталятор і Android**: 438 ключів у 16 мовах, 9 тем, 10 шрифтів, попередній перегляд, візуальний гід (`F1`), виправлення тем у `StormInstaller` і Android `versionCode=20200` з OTG SAF.
+- **Інтерфейс, шрифти та інсталятор**: Єдине оформлення налаштувань із живим попереднім переглядом, кольоровими SVG-іконками, 11 вбудованими шрифтами (`Century Gothic` за замовчуванням), локалізованим меню трея та оновленим `StormInstaller`.
+- **Офіційний GoldHEN з Ko-fi SiSTRo**: Актуальна версія GoldHEN `2.4b19.2` із Ko-fi SiSTRo, вбудоване вікно завантаження, імпорт локального архіву та архів GitHub (`<= 2.4b18`).
+- **61 прошивка PS4, бекпорт і редактор SFO**: Підтримка `1.76 - 14.05`, пакетний бекпорт із прогрес-баром, інтерактивний редактор `param.sfo`, рекурсивне злиття `Image0`/`Sc0` (зі збереженням `keystone`) та `gengp4`.
+- **STORM TORRENT, RuTracker і портали**: Жива панель `STORM TORRENT`, офлайн-індекс RuTracker PS4 з обходом DoH/Cloudflare, кирилична фільтрація інструкцій на `torfiles.ru`, інструкція без обрізання та Android `versionCode=20300`.
 
 ### Повний список змін
 
-- Оновлено `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` і `README.md`.
+- Оновлено `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` і `README.md`.
 
 </details>
 
@@ -178,46 +169,46 @@
 
 ### اہم تبدیلیاں اور بہتری
 
-- **ورچوئل سٹریمنگ اور کیٹلاگ API**: تقسیم شدہ PKG کے لیے HTTP Range، بغیر ایکسٹریکٹ کیے `ZIP-Store` سٹریمنگ اور `STORM PS4 PKG INSTALLER 2.1.0` کے لیے `/api/catalog`۔
-- **گہری PKG جانچ، FSELF بیک پورٹ اور Remarry**: `FPKG`/`Retail`، `PS4 Pro`، `HDR`، `Keystone` کی تشخیص، `PT_SCE_MODULE_PARAM` اور Fake SELF (`4F 15 3D 1D`) پیچنگ، `Remarry Update to Base` (`CE-36434-0`) اور Sony چینج لاگ۔
-- **GoldHEN Hub، سیو ٹولز اور 5 ٹیب کنسول**: پلگ انز، پیچز اور `config.ini`، ٹرافی اور `Keystone` (`CE-33116-4`)، `FPKGi` JSON، APU/SoC درجہ حرارت، الگ والیوم قطاریں اور لائیو `klog`۔
-- **یو آئی، انسٹالر اور اینڈرائیڈ**: 16 زبانوں میں 438 کلیدیں، 9 تھیمز، 10 فونٹس، لائیو پیش نظارہ، گائیڈ (`F1`)، `StormInstaller` تھیم اصلاح اور OTG SAF کے ساتھ Android `versionCode=20200`۔
+- **انٹرفیس، فونٹس اور انسٹالر**: لائیو پیش نظارہ، کثیر رنگ SVG آئیکنز، 11 ایمبیڈڈ فونٹس (`Century Gothic` بطور ڈیفالٹ)، مقامی ٹرے مینو اور اپ ڈیٹ شدہ `StormInstaller`۔
+- **سرکاری GoldHEN از Ko-fi SiSTRo**: تازہ ترین GoldHEN `2.4b19.2` براہ راست Ko-fi SiSTRo سے، بلٹ ان ڈاؤن لوڈ ونڈو، لوکل آرکائیو امپورٹ اور GitHub آرکائیو (`<= 2.4b18`)۔
+- **61 PS4 فرم ویئرز، بیک پورٹ اور SFO ایڈیٹر**: `1.76 - 14.05` سپورٹ، بیچ بیک پورٹ، انٹرایکٹو `param.sfo` ایڈیٹر، `Image0`/`Sc0` مرج (`keystone` محفوظ) اور `gengp4`۔
+- **STORM TORRENT، RuTracker اور پورٹلز**: لائیو `STORM TORRENT` پینل، RuTracker PS4 آف لائن انڈیکس بمعہ DoH/Cloudflare بائی پاس، `torfiles.ru` فلٹر، درست گائیڈ اور Android `versionCode=20300`۔
 
 ### مکمل تبدیلیوں کی فہرست
 
-- `src/*`، `ui/*`، `installer/StormInstaller/*`، `android/*`، `assets/screenshots/*`، `tests/integration_tests.rs` اور `README.md` اپ ڈیٹ کیے گئے۔
+- `src/*`، `ui/*`، `assets/*`، `installer/StormInstaller/*`، `android/*`، `tests/integration_tests.rs` اور `README.md` اپ ڈیٹ کیے گئے۔
 
 </details>
 
 <details>
 <summary><b>العربية</b></summary>
 
-### التغييرات الرئيسية والتحسينات
+### أبرز التغييرات والتحسينات
 
-- **البث الافتراضي وواجهة الكتالوج**: دعم HTTP Range لملفات PKG المقسمة، والبث المباشر من أرشيفات `ZIP-Store` دون فك ضغط، والمسار `/api/catalog` المتوافق مع `STORM PS4 PKG INSTALLER 2.1.0`.
-- **فحص PKG العميق وFSELF وRemarry**: التحقق من `FPKG`/`Retail` و`PS4 Pro` و`HDR` و`Keystone`، وتعديل `PT_SCE_MODULE_PARAM` وFake SELF (`4F 15 3D 1D`)، وأداة `Remarry Update to Base` (`CE-36434-0`) وسجل تغييرات Sony.
-- **GoldHEN Hub وأدوات الحفظ ووحدة تحكم 5 تبويبات**: إدارة إضافات وتحديثات وملف `config.ini`، وفحص الجوائز و`Keystone` (`CE-33116-4`)، وتصدير `FPKGi` JSON، ودرجات حرارة APU/SoC، وسجل `klog` المباشر.
-- **الواجهة والمثبت وأندرويد**: 438 مفتاحا في 16 لغة، و9 سمات، و10 خطوط، ومعاينة فورية، ودليل مرئي (`F1`)، وإصلاح سمات `StormInstaller`، وإصدار أندرويد `versionCode=20200` مع دعم OTG SAF.
+- **الواجهة والخطوط والمثبت**: توحيد تصميم الإعدادات مع المعاينة المباشرة وأيقونات SVG متعددة الألوان و11 خطا مدمجا (`Century Gothic` افتراضيا) وقائمة صينية النظام المترجمة وتحديث `StormInstaller`.
+- **GoldHEN الرسمي من Ko-fi SiSTRo**: الإصدار الأحدث GoldHEN `2.4b19.2` من Ko-fi SiSTRo مع نافذة تنزيل مدمجة واستيراد أرشيف محلي وأرشيف GitHub (`<= 2.4b18`).
+- **61 إصدارا لـ PS4 وباكبورت ومحرر SFO**: دعم `1.76 - 14.05` وباكبورت دفعي مع شريط تقدم ومحرر `param.sfo` تفاعلي ودمج متكرر لـ `Image0`/`Sc0` مع حفظ `keystone` و`gengp4`.
+- **STORM TORRENT وRuTracker والبوابات**: لوحة تحكم مباشرة لـ `STORM TORRENT` وفهرس RuTracker PS4 دون اتصال مع تجاوز DoH/Cloudflare وتصفية الأدلة في `torfiles.ru` ودليل غير مقصوص وAndroid `versionCode=20300`.
 
 ### قائمة التغييرات الكاملة
 
-- تحديث `src/*` و`ui/*` و`installer/StormInstaller/*` و`android/*` و`assets/screenshots/*` و`tests/integration_tests.rs` و`README.md`.
+- تحديث `src/*` و`ui/*` و`assets/*` و`installer/StormInstaller/*` و`android/*` و`tests/integration_tests.rs` و`README.md`.
 
 </details>
 
 <details>
 <summary><b>हिन्दी</b></summary>
 
-### मुख्य बदलाव और सुधार
+### मुख्य परिवर्तन और सुधार
 
-- **वर्चुअल स्ट्रीमिंग और कैटलॉग API**: स्प्लिट PKG के लिए HTTP Range, बिना एक्सट्रैक्ट किए `ZIP-Store` स्ट्रीमिंग और `STORM PS4 PKG INSTALLER 2.1.0` के लिए `/api/catalog`।
-- **गहन PKG जांच, FSELF बैकपोर्ट और Remarry**: `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone` जांच, `PT_SCE_MODULE_PARAM` व Fake SELF (`4F 15 3D 1D`) पैचिंग, `Remarry Update to Base` (`CE-36434-0`) और Sony चेंजलॉग।
-- **GoldHEN Hub, सेव टूल्स और 5-टैब कंसोल**: प्लगइन्स, पैच और `config.ini`, ट्रॉफी व `Keystone` (`CE-33116-4`), `FPKGi` JSON, APU/SoC तापमान, अलग स्टोरेज पंक्तियां और लाइव `klog`।
-- **इंटरफेस, इंस्टॉलर और एंड्रॉयड**: 16 भाषाओं में 438 कीज, 9 थीम, 10 फॉन्ट, लाइव प्रीव्यू, विजुअल गाइड (`F1`), `StormInstaller` थीम सुधार और OTG SAF के साथ Android `versionCode=20200`।
+- **इंटरफ़ेस, फ़ॉन्ट और इंस्टॉलर**: लाइव प्रीव्यू, मल्टी-कलर SVG आइकन, 11 एम्बेडेड फ़ॉन्ट (`Century Gothic` डिफ़ॉल्ट), लोकलाइज़्ड ट्रे मेनू और अपडेटेड `StormInstaller`।
+- **आधिकारिक GoldHEN (Ko-fi SiSTRo)**: नवीनतम GoldHEN `2.4b19.2` सीधे SiSTRo Ko-fi से, इन-बिल्ट डाउनलोड पॉपअप, लोकल आर्काइव इम्पोर्ट और GitHub आर्काइव (`<= 2.4b18`)।
+- **61 PS4 फ़र्मवेयर, बैकपोर्ट और SFO एडिटर**: `1.76 - 14.05` सपोर्ट, प्रोग्रेस बार के साथ बैच बैकपोर्ट, इंटरैक्टिव `param.sfo` एडिटर, `Image0`/`Sc0` रिकर्सिव मर्ज (`keystone` सुरक्षित) और `gengp4`।
+- **STORM TORRENT, RuTracker और पोर्टल**: लाइव `STORM TORRENT` पैनल, DoH/Cloudflare बायपास के साथ RuTracker PS4 ऑफ़लाइन इंडेक्स, `torfiles.ru` गाइड फ़िल्टर, सही गाइड डिस्प्ले और Android `versionCode=20300`।
 
 ### पूर्ण परिवर्तन सूची
 
-- `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` और `README.md` अपडेट किए गए।
+- `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` और `README.md` अपडेट किए गए।
 
 </details>
 
@@ -226,14 +217,14 @@
 
 ### প্রধান পরিবর্তন ও উন্নতি
 
-- **ভার্চুয়াল স্ট্রিমিং ও ক্যাটালগ API**: স্প্লিট PKG-এর জন্য HTTP Range, এক্সট্র্যাক্ট না করেই `ZIP-Store` স্ট্রিমিং এবং `STORM PS4 PKG INSTALLER 2.1.0`-এর জন্য `/api/catalog`।
-- **গভীর PKG যাচাই, FSELF ব্যাকপোর্ট ও Remarry**: `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone` যাচাই, `PT_SCE_MODULE_PARAM` ও Fake SELF (`4F 15 3D 1D`) প্যাচিং, `Remarry Update to Base` (`CE-36434-0`) এবং Sony চেঞ্জলগ।
-- **GoldHEN Hub, সেভ টুলস ও 5-ট্যাব কনসোল**: প্লাগইন, প্যাচ ও `config.ini`, ট্রফি ও `Keystone` (`CE-33116-4`), `FPKGi` JSON, APU/SoC তাপমাত্রা, আলাদা ভলিউম সারি ও লাইভ `klog`।
-- **ইন্টারফেস, ইনস্টলার ও অ্যান্ড্রয়েড**: 16 ভাষায় 438 কী, 9 থিম, 10 ফন্ট, লাইভ প্রিভিউ, ভিজ্যুয়াল গাইড (`F1`), `StormInstaller` থিম ফিক্স ও OTG SAF সহ Android `versionCode=20200`।
+- **ইন্টারফেস, ফন্ট ও ইনস্টলার**: লাইভ প্রিভিউ, রঙিন SVG আইকন, 11টি এমবেডেড ফন্ট (`Century Gothic` ডিফল্ট), লোকালাইজড ট্রে মেনু এবং আপডেটকৃত `StormInstaller`।
+- **অফিসিয়াল GoldHEN (Ko-fi SiSTRo)**: সর্বশেষ GoldHEN `2.4b19.2` সরাসরি SiSTRo Ko-fi থেকে, বিল্ট-ইন ডাউনলোড উইন্ডো, লোকাল আর্কাইভ ইমপোর্ট ও GitHub আর্কাইভ (`<= 2.4b18`)।
+- **61টি PS4 ফার্মওয়্যার, ব্যাকপোর্ট ও SFO এডিটর**: `1.76 - 14.05` সাপোর্ট, প্রগ্রেস বারসহ ব্যাচ ব্যাকপোর্ট, ইন্টারেক্টিভ `param.sfo` এডিটর, `Image0`/`Sc0` মার্জ (`keystone` সংরক্ষিত) ও `gengp4`।
+- **STORM TORRENT, RuTracker ও পোর্টাল**: লাইভ `STORM TORRENT` প্যানেল, DoH/Cloudflare বাইপাসসহ RuTracker PS4 অফলাইন ইনডেক্স, `torfiles.ru` গাইড ফিল্টার, পূর্ণাঙ্গ গাইড এবং Android `versionCode=20300`।
 
 ### সম্পূর্ণ পরিবর্তনের তালিকা
 
-- `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` ও `README.md` আপডেট করা হয়েছে।
+- `src/*`, `ui/*`, `assets/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs` ও `README.md` আপডেট করা হয়েছে।
 
 </details>
 
@@ -242,14 +233,14 @@
 
 ### 主な変更点と改善
 
-- **仮想ストリーミングとカタログ API**: 分割 PKG の HTTP Range 配信、`ZIP-Store` アーカイブの無解凍ストリーミング、`STORM PS4 PKG INSTALLER 2.1.0` 向け `/api/catalog` を追加しました。
-- **詳細 PKG 検証・FSELF バックポート・Remarry**: `FPKG`/`Retail`、`PS4 Pro`、`HDR`、`Keystone` 判定、`PT_SCE_MODULE_PARAM` と Fake SELF (`4F 15 3D 1D`) パッチ、`CE-36434-0` 対策の `Remarry Update to Base`、Sony 更新履歴取得を実装しました。
-- **GoldHEN Hub・セーブ管理・5タブコンソール**: プラグイン、パッチ、`config.ini` 管理、トロフィー/Keystone (`CE-33116-4`)、`FPKGi` JSON 出力、APU/SoC 温度表示、内蔵/外付け別行表示、ライブ `klog` SSE に対応しました。
-- **UI・インストーラー・Android**: 16言語 438 キー、9 テーマ、10 フォント、ライブプレビュー、6章ガイド (`F1`)、`StormInstaller` テーマ判定修正、OTG SAF 対応 Android `versionCode=20200` を収録しました。
+- **UI・フォント・インストーラー**: ライブプレビュー付き外観設定、マルチカラー SVG アイコン、11 種類の内蔵フォント（既定 `Century Gothic`）、多言語対応トレイメニュー、`StormInstaller` を統一仕様へ更新しました。
+- **SiSTRo Ko-fi 公式 GoldHEN**: 最新版 GoldHEN `2.4b19.2` を SiSTRo Ko-fi から取得する内蔵ダウンロード窓、ローカルアーカイブ取込、GitHub 過去版（`<= 2.4b18`）に対応しました。
+- **全 61 FW・一括バックポート・SFO エディター**: `1.76 - 14.05` 対応、進捗表示付き一括バックポート、`param.sfo` 直接編集、`keystone` を保持する `Image0`/`Sc0` 再帰マージ、`gengp4` 連携を実装しました。
+- **STORM TORRENT・RuTracker・ポータル・ガイド**: `STORM TORRENT` ライブ操作パネルと自動ルーティング、DoH/Cloudflare 回避付き RuTracker PS4 オフライン索引、`torfiles.ru` 解説記事除外、見切れ修正済みガイド、Android `versionCode=20300` を収録しました。
 
 ### 全変更一覧
 
-- `src/*`、`ui/*`、`installer/StormInstaller/*`、`android/*`、`assets/screenshots/*`、`tests/integration_tests.rs`、`README.md` を更新しました。
+- `src/*`、`ui/*`、`assets/*`、`installer/StormInstaller/*`、`android/*`、`tests/integration_tests.rs`、`README.md` を更新しました。
 
 </details>
 
@@ -258,14 +249,14 @@
 
 ### 核心更新与改进
 
-- **虚拟流式传输与目录 API**: 支持分卷 PKG 的 HTTP Range 流式传输、`ZIP-Store` 归档免解压直传，以及适配 `STORM PS4 PKG INSTALLER 2.1.0` 的 `/api/catalog` 接口。
-- **深度 PKG 校验、FSELF 降级与 Remarry**: 支持 `FPKG`/`Retail`、`PS4 Pro`、`HDR`、`Keystone` 检测、`PT_SCE_MODULE_PARAM` 与 Fake SELF (`4F 15 3D 1D`) 补丁、修复 `CE-36434-0` 的 `Remarry Update to Base` 以及 Sony 更新日志获取。
-- **GoldHEN Hub、存档工具与 5 标签控制台**: 管理插件、补丁与 `config.ini`，支持奖杯与 `Keystone`（`CE-33116-4`）、`FPKGi` JSON 导出、APU/SoC 温度显示、内置/外置卷分行显示和实时 `klog` SSE 日志流。
-- **界面、安装器与 Android**: 完整 16 语言 438 键词库、9 套主题、10 款字体、实时外观预览、6 章可视化指南（`F1`）、修复 `StormInstaller` 主题大小写匹配，并发布支持 OTG SAF 的 Android `versionCode=20200`。
+- **界面、字体与安装器**: 统一外观设置与实时预览、多色 SVG 图标、11 款内置字体（默认 `Century Gothic`）、本地化托盘菜单以及全新 `StormInstaller`（含防火墙规则）。
+- **SiSTRo Ko-fi 官方 GoldHEN**: 切换至官方 SiSTRo Ko-fi 的最新 GoldHEN `2.4b19.2`，支持内置下载窗口、本地归档导入与 GitHub 历史版本（`<= 2.4b18`）。
+- **全部 61 个 PS4 固件、批量降级与 SFO 编辑器**: 扩展至 `1.76 - 14.05`，支持带进度条的单次解包批量降级、交互式 `param.sfo` 原位编辑、保留 `keystone` 的 `Image0`/`Sc0` 递归合并及 `gengp4` 项目生成。
+- **STORM TORRENT、RuTracker、门户与指南**: 新增 `STORM TORRENT` 实时面板与自动路由、内嵌 RuTracker PS4 离线索引并支持 DoH/Cloudflare 绕过、修复 `torfiles.ru` 教程过滤、修复未裁剪的交互指南，以及发布 Android `versionCode=20300`。
 
 ### 完整更新日志
 
-- 更新 `src/*`、`ui/*`、`installer/StormInstaller/*`、`android/*`、`assets/screenshots/*`、`tests/integration_tests.rs` 与 `README.md`。
+- 更新 `src/*`、`ui/*`、`assets/*`、`installer/StormInstaller/*`、`android/*`、`tests/integration_tests.rs` 与 `README.md`。
 
 </details>
 
@@ -274,19 +265,15 @@
 <details>
 <summary><b>Файлы и вложения к релизу (нажмите, чтобы развернуть)</b></summary>
 
-- **Прикрепленные файлы:**
-  - `STORM_PS4_PKG_SENDER_2.2.0_Setup.exe` (71614512 байт / 68.30 МБ) - Полный автономный установщик Windows (x64, UAC Administrator, цифровая подпись STORM TEAM).
-  - `STORM_PS4_PKG_SENDER_2.2.0_Portable.zip` (19565283 байт / 18.66 МБ) - Портативная версия Windows (`STORM PS4 PKG SENDER.exe` и маркер `.portable`).
-  - `STORM_PS4_PKG_SENDER_2.2.0.apk` (16050136 байт / 15.31 МБ) - Мобильная версия Android (`arm64-v8a` и `x86_64`, `versionCode=20200`, подпись STORM SERTIFICATE).
-
-- **Контроль целостности (SHA-256):**
-  - `STORM_PS4_PKG_SENDER_2.2.0_Setup.exe`: `bfa3963955c48508095ba07f2b73cd22408884e48648681865a8d189c92395aa`
-  - `STORM_PS4_PKG_SENDER_2.2.0_Portable.zip`: `2f3522ce617b0ceb81d68e3365a35d952522b4be3af3e2190d37dd50be0c742e`
-  - `STORM_PS4_PKG_SENDER_2.2.0.apk`: `b26f133681131e552d6c3c68e7341e3483f50577eac952caef5d8ae6b675ac50`
+| Файл | Размер | SHA-256 | Описание |
+| --- | --- | --- | --- |
+| `STORM_PS4_PKG_SENDER_2.3.0_Setup.exe` | 74545712 байт (71.09 МБ) | `61219cae637a13d657a4659eeb964c16f67c3ebdf331690ba2b29a342e4bbb45` | Автономный установщик Windows x64 (`StormInstaller`, подпись STORM TEAM) |
+| `STORM_PS4_PKG_SENDER_2.3.0_Portable.zip` | 20726449 байт (19.77 МБ) | `1b917cde85da57fd3ca77319d8f58c6b29a2dbb99955b8157c4fc4dca6dfe3b7` | Портативная версия Windows (`STORM PS4 PKG SENDER.exe`, маркер `.portable`) |
+| `STORM_PS4_PKG_SENDER_2.3.0.apk` | 18298084 байт (17.45 МБ) | `f900010760fcfadd7c014369316fce91c741b330555060445b0c5eac7aaafd69` | Android APK (`arm64-v8a`, `x86_64`, `versionCode=20300`, подпись STORM SERTIFICATE) |
 
 - **Установка и запуск:**
-  1. Windows (установка): скачайте `STORM_PS4_PKG_SENDER_2.2.0_Setup.exe` и запустите мастер установки.
-  2. Windows (портативно): распакуйте `STORM_PS4_PKG_SENDER_2.2.0_Portable.zip` и запустите `STORM PS4 PKG SENDER.exe`.
-  3. Android: установите `STORM_PS4_PKG_SENDER_2.2.0.apk` поверх предыдущей версии и выдайте разрешения на файлы и уведомления.
+  1. Windows (установка): скачайте `STORM_PS4_PKG_SENDER_2.3.0_Setup.exe` и запустите мастер установки.
+  2. Windows (портативно): распакуйте `STORM_PS4_PKG_SENDER_2.3.0_Portable.zip` и запустите `STORM PS4 PKG SENDER.exe`.
+  3. Android: установите `STORM_PS4_PKG_SENDER_2.3.0.apk` поверх предыдущей версии и выдайте разрешения на файлы и уведомления.
 
 </details>

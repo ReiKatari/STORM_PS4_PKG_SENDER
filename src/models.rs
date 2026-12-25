@@ -8,12 +8,14 @@ pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GITHUB_REPO: &str = "ReiKatari/STORM_PS4_PKG_SENDER";
 pub const UDP_DISCOVERY_PORT: u16 = 12814;
 
-/// Complete list of all known PS4 firmware versions from legacy homebrew 3.55 through 14.05.
+/// Complete list of all known PS4 firmware versions from 1.76 through 14.05.
 pub const ALL_PS4_FIRMWARES: &[&str] = &[
+    "1.76",
     "3.55", "4.05", "4.55", "4.74",
-    "5.05", "5.07", "6.50", "6.71", "6.72",
-    "7.00", "7.02", "7.35", "7.50", "7.51", "7.55",
-    "8.00", "8.03", "8.50", "8.52",
+    "5.00", "5.01", "5.03", "5.05", "5.07", "5.50", "5.53", "5.55", "5.56",
+    "6.00", "6.02", "6.20", "6.50", "6.51", "6.70", "6.71", "6.72",
+    "7.00", "7.01", "7.02", "7.50", "7.51", "7.55",
+    "8.00", "8.01", "8.03", "8.50", "8.52",
     "9.00", "9.03", "9.04", "9.50", "9.51", "9.60",
     "10.00", "10.01", "10.50", "10.70", "10.71",
     "11.00", "11.02", "11.50", "11.52",
@@ -100,7 +102,9 @@ fn default_true() -> bool { true }
 fn default_http_port() -> u16 { 8899 }
 fn default_theme() -> String { "midnight".to_string() }
 fn default_accent() -> String { "#8B5CF6".to_string() }
-fn default_font() -> String { "Inter".to_string() }
+fn default_font() -> String { "Century Gothic".to_string() }
+fn default_torrent_client_mode() -> String { "auto".to_string() }
+fn default_storm_torrent_url() -> String { "http://127.0.0.1:18090".to_string() }
 fn default_ui_scale() -> u32 { 100 }
 fn default_rutracker_mirror() -> String { "https://rutracker.org".to_string() }
 fn default_dl_conns() -> usize { 16 }
@@ -222,6 +226,10 @@ pub struct AppSettings {
     pub rutracker_cf_clearance: String,
     #[serde(default)]
     pub rutracker_user_agent: String,
+    #[serde(default = "default_true")]
+    pub rutracker_use_doh: bool,
+    #[serde(default)]
+    pub rutracker_proxy: String,
     // pshome.org auth session
     #[serde(default)]
     pub pshome_cookie: String,
@@ -230,6 +238,19 @@ pub struct AppSettings {
     // dlpsgame.com mirror cookies (e.g. after WebView human check)
     #[serde(default)]
     pub dlps_cookie: String,
+    // STORM TORRENT integration
+    #[serde(default = "default_torrent_client_mode")]
+    pub torrent_client_mode: String, // "auto", "storm_torrent", "builtin", "qbittorrent"
+    #[serde(default = "default_storm_torrent_url")]
+    pub storm_torrent_url: String,
+    #[serde(default)]
+    pub storm_torrent_pin: String,
+    #[serde(default)]
+    pub storm_torrent_user: String,
+    #[serde(default)]
+    pub storm_torrent_pass: String,
+    #[serde(default = "default_true")]
+    pub storm_torrent_auto_import: bool,
     // External qBittorrent / Torznab
     #[serde(default)]
     pub qbit_url: String,
@@ -254,7 +275,7 @@ impl AppSettings {
             language: lang.to_string(),
             theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
-            font: "Inter Variable".to_string(),
+            font: "Century Gothic".to_string(),
             ui_scale: 100,
             ui_scale_mode: "auto".to_string(),
             post_queue_action: "none".to_string(),
@@ -303,9 +324,17 @@ impl AppSettings {
             rutracker_cookie: String::new(),
             rutracker_cf_clearance: String::new(),
             rutracker_user_agent: String::new(),
+            rutracker_use_doh: true,
+            rutracker_proxy: String::new(),
             pshome_cookie: String::new(),
             pshome_username: String::new(),
             dlps_cookie: String::new(),
+            torrent_client_mode: default_torrent_client_mode(),
+            storm_torrent_url: default_storm_torrent_url(),
+            storm_torrent_pin: String::new(),
+            storm_torrent_user: String::new(),
+            storm_torrent_pass: String::new(),
+            storm_torrent_auto_import: true,
             qbit_url: "http://127.0.0.1:8080".to_string(),
             qbit_username: String::new(),
             qbit_password: String::new(),
@@ -514,6 +543,9 @@ pub enum UserEvent {
     UpdateDownloadProgress { downloaded: u64, total: u64, percent: f32, status: String },
     OpenAuthBrowser { site: String, url: String },
     KlogLine(Box<Value>),
+    BackportProgress { percent: u8, stage: String },
+    GoldHenUpdated,
+    OpenKofiGoldHen { tag: String, url: String },
     WindowCmd(String),
     TrayOpen,
     TrayCheckUpdates,

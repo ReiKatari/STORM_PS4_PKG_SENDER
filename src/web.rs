@@ -13,10 +13,13 @@ use axum::{Json, Router};
 use futures_util::stream::unfold;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha1::{Digest, Sha1};
 use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
 
+use crate::embedded_fonts;
 use crate::ipc::{AppController, IpcResponse};
+use crate::services::cf_bypass;
 
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
@@ -31,6 +34,7 @@ const SHOT_PORTALS: &[u8] = include_bytes!("../assets/screenshots/portals.png");
 const SHOT_GOLDHEN: &[u8] = include_bytes!("../assets/screenshots/goldhen.png");
 const SHOT_SAVES: &[u8] = include_bytes!("../assets/screenshots/saves.png");
 const SHOT_SETTINGS: &[u8] = include_bytes!("../assets/screenshots/settings.png");
+const SHOT_BACKPORT: &[u8] = include_bytes!("../assets/screenshots/backport.png");
 const SHOT_TOUR: &[u8] = include_bytes!("../assets/screenshots/tour.png");
 
 #[derive(Clone)]
@@ -118,7 +122,7 @@ async fn security_headers_mw(req: Request<axum::body::Body>, next: Next) -> Resp
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert(
         "content-security-policy",
-        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"),
+        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"),
     );
     resp
 }
@@ -147,6 +151,8 @@ pub fn start_server(
         let app = Router::new()
             .route("/", get(serve_index))
             .route("/styles.css", get(|| async { bytes_resp("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()) }))
+            .route("/fonts.css", get(|| async { bytes_resp("text/css; charset=utf-8", embedded_fonts::UI_FONTS_CSS.as_bytes().to_vec()) }))
+            .route("/fonts/{name}", get(serve_font))
             .route("/i18n.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_I18N_JS.as_bytes().to_vec()) }))
             .route("/guide.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_GUIDE_JS.as_bytes().to_vec()) }))
             .route("/app.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_APP_JS.as_bytes().to_vec()) }))
@@ -158,6 +164,7 @@ pub fn start_server(
             .route("/assets/screenshots/goldhen.png", get(|| async { bytes_resp("image/png", SHOT_GOLDHEN.to_vec()) }))
             .route("/assets/screenshots/saves.png", get(|| async { bytes_resp("image/png", SHOT_SAVES.to_vec()) }))
             .route("/assets/screenshots/settings.png", get(|| async { bytes_resp("image/png", SHOT_SETTINGS.to_vec()) }))
+            .route("/assets/screenshots/backport.png", get(|| async { bytes_resp("image/png", SHOT_BACKPORT.to_vec()) }))
             .route("/assets/screenshots/tour.png", get(|| async { bytes_resp("image/png", SHOT_TOUR.to_vec()) }))
             .route("/api/cmd", post(handle_cmd))
             .route("/api/events", get(handle_events))
@@ -236,15 +243,56 @@ async fn handle_pkg_icon(State(st): State<WebState>, AxPath(id): AxPath<String>)
     bytes_resp("image/png", ICON_128_PNG.to_vec())
 }
 
+async fn serve_font(AxPath(name): AxPath<String>) -> Response {
+    let key = format!("/fonts/{name}");
+    if let Some(bytes) = embedded_fonts::get_font(&key) {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, "font/woff2")
+            .header(CACHE_CONTROL, "public, max-age=86400")
+            .body(axum::body::Body::from(bytes.to_vec()))
+            .unwrap();
+    }
+    (StatusCode::NOT_FOUND, "Font not found").into_response()
+}
+
+fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() < 12 { return None; }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("image/png") }
+    else if bytes.starts_with(b"\xff\xd8\xff") { Some("image/jpeg") }
+    else if &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { Some("image/webp") }
+    else if bytes.starts_with(b"GIF8") { Some("image/gif") }
+    else { None }
+}
+
 async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQuery>) -> Response {
     let u = q.url.trim();
     if !(u.starts_with("https://") || u.starts_with("http://")) || is_ssrf_blocked(u) {
         return bytes_resp("image/png", ICON_128_PNG.to_vec());
     }
-    let cookie = st.ctrl.lock().unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|c| c.get_site_cookie(&q.site))
-        .unwrap_or_default();
+    let (cookie, cache_dir) = {
+        let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = g.as_ref() {
+            (c.get_site_cookie(&q.site), Some(c.icons_cache_dir()))
+        } else {
+            (String::new(), None)
+        }
+    };
+    let hash = format!("{:x}", Sha1::digest(u.as_bytes()));
+    let cache_file = cache_dir.as_ref().map(|d| d.join(format!("portal_{hash}.img")));
+    if let Some(ref cf) = cache_file {
+        if let Ok(cached) = std::fs::read(cf) {
+            if let Some(ct) = detect_image_mime(&cached) {
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header(CONTENT_TYPE, ct)
+                    .header(CACHE_CONTROL, "public, max-age=604800")
+                    .body(axum::body::Body::from(cached))
+                    .unwrap();
+            }
+        }
+    }
+
     let referer = match q.site.as_str() {
         "dlpsgame" => "https://dlpsgame.com/",
         "catorrent" => "https://catorrent.net/",
@@ -253,10 +301,9 @@ async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQu
         "pshome" => "https://pshome.org/",
         _ => "",
     };
+    let ua = cf_bypass::DEFAULT_UA;
     let mut headers = reqwest::header::HeaderMap::new();
-    if let Ok(v) = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36".parse() {
-        headers.insert(reqwest::header::USER_AGENT, v);
-    }
+    if let Ok(v) = ua.parse() { headers.insert(reqwest::header::USER_AGENT, v); }
     if !referer.is_empty() {
         if let Ok(v) = referer.parse() { headers.insert(reqwest::header::REFERER, v); }
     }
@@ -265,26 +312,44 @@ async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQu
     }
     if let Ok(client) = reqwest::Client::builder()
         .default_headers(headers)
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(6))
         .build()
     {
         if let Ok(resp) = client.get(u).send().await {
             if resp.status().is_success() {
-                let ct = resp.headers().get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("image/jpeg")
-                    .to_string();
                 if let Ok(bytes) = resp.bytes().await {
-                    if !bytes.is_empty() {
+                    if let Some(ct) = detect_image_mime(&bytes) {
+                        if let Some(ref cf) = cache_file {
+                            if let Some(par) = cf.parent() { let _ = std::fs::create_dir_all(par); }
+                            let _ = std::fs::write(cf, &bytes);
+                        }
                         return Response::builder()
                             .status(StatusCode::OK)
                             .header(CONTENT_TYPE, ct)
-                            .header(CACHE_CONTROL, "public, max-age=3600")
+                            .header(CACHE_CONTROL, "public, max-age=604800")
                             .body(axum::body::Body::from(bytes.to_vec()))
                             .unwrap();
                     }
                 }
             }
+        }
+    }
+    // Fallback via Cloudflare TLS-split bypass (for pshome.org / dlpsgame.com / blocked CDNs)
+    let mut extra: Vec<(&str, &str)> = vec![("User-Agent", ua)];
+    if !referer.is_empty() { extra.push(("Referer", referer)); }
+    if !cookie.trim().is_empty() { extra.push(("Cookie", cookie.trim())); }
+    if let Ok((200, bytes)) = cf_bypass::smart_fetch_bytes(u, &extra, "", true, 8).await {
+        if let Some(ct) = detect_image_mime(&bytes) {
+            if let Some(ref cf) = cache_file {
+                if let Some(par) = cf.parent() { let _ = std::fs::create_dir_all(par); }
+                let _ = std::fs::write(cf, &bytes);
+            }
+            return Response::builder()
+                .status(StatusCode::OK)
+                .header(CONTENT_TYPE, ct)
+                .header(CACHE_CONTROL, "public, max-age=604800")
+                .body(axum::body::Body::from(bytes))
+                .unwrap();
         }
     }
     bytes_resp("image/png", ICON_128_PNG.to_vec())

@@ -26,20 +26,21 @@
 
 - **Ядро и сеть**: Rust, Tokio, Axum с заголовками безопасности, `TCP_NODELAY`, HTTP Range Streaming (до 4 МБ на буфер), виртуальные источники (`Split PKG`, `ZIP Store`, `Proxy URL`), эндпоинт `/api/catalog`, UDP-обнаружение консоли и чистый Rust FTP-клиент.
 - **Архивы и скорость**: Memmap2, Rayon, Libdeflater (SIMD), Sevenz-rust2, Zip, Tar, Zstd, LZ4, Bzip2, XZ и Unrar.
-- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF), живой предпросмотр оформления, 9 тем, 13 акцентов, 10 канонических шрифтов и 16 языков (включая RTL и режим автоопределения).
-- **Данные и метаданные**: Бинарный парсер Sony Orbis PKG (строгий `is_fpkg`, `PRO`, `HDR`, `VR`, `keystone`), `param.sfo`, `playgo-chunk.dat`, `PUBTOOLINFO`, Rusqlite (`app.db`), HMAC-SHA256 проверка официальных обновлений Sony с `changeinfo.xml` и SHA-256 контроль сборок GoldHEN.
+- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF), оформление в едином стиле экосистемы **STORM SOFT**, живой предпросмотр, 9 тем, 13 акцентов, 11 встроенных шрифтов (по умолчанию `Century Gothic`), многоцветные векторные иконки и 16 языков (включая RTL и режим автоопределения).
+- **Данные и метаданные**: Бинарный парсер Sony Orbis PKG (строгий `is_fpkg`, `PRO`, `HDR`, `VR`, `keystone`), интерактивный редактор `param.sfo` без полной пересборки, `playgo-chunk.dat`, `PUBTOOLINFO`, Rusqlite (`app.db`), HMAC-SHA256 проверка официальных обновлений Sony с `changeinfo.xml`, встроенный оффлайн-индекс RuTracker PS4, обход блокировок DoH и TLS SNI Split и SHA-256 контроль сборок GoldHEN.
 
 ## **Ключевые возможности**
 
 - **Потоковая установка без временных файлов**: Прямая отправка многотомных Split PKG, нежатых файлов внутри `.zip` (`Store`) и удаленных HTTP/HTTPS-ссылок (`Proxy URL`), а также встроенная раздача `/api/catalog` для консоли `STORM PS4 PKG INSTALLER`.
 - **Кнопка-бутерброд и карточка консоли с температурами**: Сворачиваемый сайдбар, нижняя карточка PS4 с IP, портом, прошивкой, температурами APU и SoC, томами хранения (внутренний и внешний), индикаторами сервисов (`12813`, `12801`, `12800`, `FTP`, `9090`) и кнопками поиска и настройки.
 - **Интеллектуальный контроль очереди**: Автоматическая проверка связки Base и Update по хэшу `keystone` (предупреждение о конфликте `CE-36434-0`), детектор дубликатов патчей и несовпадений регионов, бейджи `PRO`, `HDR`, `VR`, глубокий валидатор PKG, кликабельная расшифровка кодов ошибок PS4 и действия после завершения очереди (уведомление на ТВ, режим покоя PS4, сон ПК).
-- **Экосистема GoldHEN и сервисные утилиты**: Загрузчик официальных релизов SiSTR0 (строгий allowlist GitHub + SHA-256), патчи 60 FPS и читы, редактор `config.ini` (включая порог кулера 60-79 C), менеджер плагинов и `plugins.ini`, живой просмотр `klog` (`TCP 3232`), бэкап и восстановление баз данных (`app.db`, `addcont.db`), проверка и установка блокера обновлений, дамп установленных игр на ПК и управление питанием консоли.
-- **Бэкпорт, remarry, keystone и USB**: Патчинг Fake SELF в памяти (`PT_SCE_PROCPARAM` и `PT_SCE_MODULE_PARAM`) с резервным вызовом `unfself`, одиночный и пакетный бэкпорт под свой список прошивок, извлечение passcode из Base PKG, привязка обновлений к базе, извлечение и внедрение `keystone` и помощник подготовки USB/exFAT-дисков.
-- **RuTracker PS4, 5 порталов и FPKGi JSON**: Разделы только PlayStation 4 на `RuTracker`, `dlpsgame.com`, `catorrent.net`, `ps4torrent.net`, `torfiles.ru` и `pshome.org` (с авторизацией), а также загрузчик JSON-лент `FPKGi` с прямой потоковой постановкой в очередь.
+- **Интеграция со STORM TORRENT**: Живая панель состояния и управления загрузками внутри раздела загрузок, автоматическая передача magnet-ссылок и торрентов из RuTracker и игровых порталов, а также быстрые кнопки отправки.
+- **Экосистема GoldHEN и сервисные утилиты**: Загрузчик официальных релизов SiSTR0 с Ko-fi (включая встроенное окно загрузки и импорт локальных архивов) и архив релизов GitHub с проверкой SHA-256, патчи 60 FPS и читы, редактор `config.ini` (включая порог кулера 60-79 C), менеджер плагинов и `plugins.ini`, живой просмотр `klog` (`TCP 3232`), бэкап и восстановление баз данных (`app.db`, `addcont.db`), проверка и установка блокера обновлений, дамп установленных игр на ПК и управление питанием консоли.
+- **Бэкпорт, редактор SFO, remarry, keystone и USB**: Поддержка всех 61 прошивок PlayStation 4 (от ранних до актуальных), патчинг Fake SELF в памяти (`PT_SCE_PROCPARAM` и `PT_SCE_MODULE_PARAM`) с резервным вызовом `unfself`, одиночный и пакетный бэкпорт с однократной распаковкой и живым прогресс-баром, интерактивное редактирование `param.sfo` прямо внутри PKG, рекурсивное сохранение `keystone` и `right.sprx`, генерация проектов через `gengp4_app` и `gengp4_patch`, извлечение passcode из Base PKG, привязка обновлений к базе и помощник подготовки USB/exFAT-дисков.
+- **RuTracker PS4, 5 порталов и FPKGi JSON**: Мгновенный поиск по встроенному оффлайн-индексу RuTracker PS4, живое обновление с обходом Cloudflare (DoH и TLS SNI Split), вход по аккаунту или cookie, разделы только PlayStation 4 на `dlpsgame.com`, `catorrent.net`, `ps4torrent.net`, `torfiles.ru` (с фильтрацией инструкций) и `pshome.org` (с авторизацией), а также загрузчик JSON-лент `FPKGi` с прямой потоковой постановкой в очередь.
 - **Сохранения, трофеи и перенос**: Отображение наличия `keystone`, опциональное включение трофеев в ZIP-копии, одиночный и массовый бэкап, восстановление и перенос на другую консоль с Apollo Save Tool и проверкой риска `CE-33116-4`.
 - **Двухпанельный FTP-проводник**: ПК слева и PlayStation 4 справа, диски (включая USB OTG на Android), быстрые пути, рекурсивный поиск, предпросмотр изображений и отправка PKG в очередь.
-- **Интерактивное руководство и канонические настройки**: Встроенный раздел «Инструкция» с главами, интерактивной подсветкой скриншотов и живым 10-шаговым туром, живой предпросмотр оформления (9 тем, 13 акцентов, 10 шрифтов), 16 языков с автоопределением, масштаб 75%-200% и двойное зеркало обновлений (GitHub и STORM GAMES WORLD).
+- **Интерактивное руководство и канонические настройки**: Встроенный раздел «Инструкция» с главами, полноразмерными скриншотами без обрезки, калиброванной подсветкой и живым 10-шаговым туром, локализованное контекстное меню трея, живой предпросмотр оформления (9 тем, 13 акцентов, 11 встроенных шрифтов с `Century Gothic` по умолчанию), 16 языков с автоопределением, масштаб 75%-200% и двойное зеркало обновлений (GitHub и STORM GAMES WORLD).
 
 ## **Скриншоты интерфейса**
 
@@ -48,7 +49,11 @@
 
 <p align="center">
   <img src="assets/screenshots/sender.png" alt="Очередь отправки PKG с температурами, томами, PRO/HDR и статусами" width="49%" />
-  <img src="assets/screenshots/goldhen.png" alt="Официальный загрузчик GoldHEN и хаб экосистемы" width="49%" />
+  <img src="assets/screenshots/goldhen.png" alt="Официальный загрузчик GoldHEN с Ko-fi SiSTRo и GitHub" width="49%" />
+</p>
+<p align="center">
+  <img src="assets/screenshots/backport.png" alt="Бэкпорт на 61 прошивку и интерактивный редактор param.sfo" width="49%" />
+  <img src="assets/screenshots/guide.png" alt="Интерактивная инструкция с главами и калиброванной подсветкой" width="49%" />
 </p>
 <p align="center">
   <img src="assets/screenshots/tour.png" alt="Интерактивное обучение и карточка PS4" width="49%" />
@@ -56,7 +61,7 @@
 </p>
 <p align="center">
   <img src="assets/screenshots/saves.png" alt="Менеджер сохранений PS4 с проверкой keystone" width="49%" />
-  <img src="assets/screenshots/settings.png" alt="Настройки оформления с живым предпросмотром" width="49%" />
+  <img src="assets/screenshots/settings.png" alt="Настройки оформления с живым предпросмотром и шрифтом Century Gothic" width="49%" />
 </p>
 
 </details>
@@ -100,8 +105,8 @@
 
 ## **Благодарности**
 
-- **Rust**, **Tokio**, **Axum**, **Rayon**, **Reqwest**, **Memmap2**, **Libdeflater**, **Sevenz-rust2**, **Zip**, **Tar**, **Zstd**, **LZ4**, **Bzip2**, **XZ**, **Unrar**, **Rusqlite**, **Sysinfo** и **Librqbit** за высокопроизводительное ядро и работу с архивами и сетью.
+- **Rust**, **Tokio**, **Axum**, **Rayon**, **Reqwest**, **Rustls**, **Memmap2**, **Libdeflater**, **Sevenz-rust2**, **Zip**, **Tar**, **Zstd**, **LZ4**, **Bzip2**, **XZ**, **Unrar**, **Rusqlite**, **Sysinfo** и **Librqbit** за высокопроизводительное ядро и работу с архивами и сетью.
 - **Tao**, **Wry**, **Microsoft WebView2**, **Android NDK**, **Kotlin** и **Gradle** за кроссплатформенный интерфейс Windows и Android.
-- **SiSTR0** и команда **GoldHEN** за официальный homebrew-энэблер, репозитории патчей, читов и плагинов, FTP-сервер, `klog` и BinLoader для PlayStation 4.
-- **flatz** (Remote Package Installer), **PackageFlow**, **Apollo Save Tool**, **FPKGi**, **unfself** и **OpenOrbis** за открытые протоколы и экосистему PlayStation 4.
-- **STORM TEAM** за дизайн-систему **STORM AURORA FLUID**, инфраструктуру сборки и единые стандарты качества.
+- **SiSTR0** и команда **GoldHEN** за официальный homebrew-энэблер (Ko-fi и GitHub), репозитории патчей, читов и плагинов, FTP-сервер, `klog` и BinLoader для PlayStation 4.
+- **flatz** (Remote Package Installer), **PackageFlow**, **Apollo Save Tool**, **FPKGi**, **gengp4**, **unfself** и **OpenOrbis** за открытые протоколы и экосистему PlayStation 4.
+- **STORM TEAM** за дизайн-систему **STORM AURORA FLUID**, интеграцию со **STORM TORRENT**, инфраструктуру сборки и единые стандарты качества.

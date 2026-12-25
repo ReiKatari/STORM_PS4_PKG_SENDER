@@ -1,4 +1,5 @@
 pub mod archive;
+pub mod embedded_fonts;
 pub mod ipc;
 pub mod models;
 pub mod services;

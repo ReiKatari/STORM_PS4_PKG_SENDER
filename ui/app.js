@@ -1,26 +1,37 @@
-// STORM PS4 PKG SENDER 2.2.0 - Unified Frontend Controller (Laws 1-62, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.3.0 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.2.0",
+    version: "2.3.0",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
     resolvedLanguage: "ru",
+    rutrackerIndexCount: 0,
     patchesCache: {},
     settings: {
-      language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Inter Variable",
+      language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Century Gothic",
       uiScale: 100, uiScaleMode: "auto", postQueueAction: "none", fanThresholdC: 70,
       myFirmware: "9.00", manualPort: 0, manualFtpPort: 2121,
       manualPayloadPort: 9090, overwriteInstalled: false, hidePinned: false,
       concurrentInstalls: 1, sidebarCollapsed: false, autoBackportSmall: true,
       autoBackportMaxMb: 25, groupByGame: true, tourCompleted: true,
+      autoCheckUpdates: true, rutrackerUseDoh: true, rutrackerProxy: "",
+      torrentClientMode: "auto", stormTorrentUrl: "http://127.0.0.1:18090",
+      stormTorrentPin: "", stormTorrentUser: "", stormTorrentPass: "", stormTorrentAutoImport: true,
       hiddenColumns: [], myBackportFirmwares: ["5.05", "6.72", "9.00", "11.00"],
       updateMirror: "github", skippedVersion: "", fpkgiFeedUrls: [], consoles: [],
     },
     queue: [], pipelineJobs: [], installedApps: [], firmwares: [], logs: [], pshomeLoggedIn: false,
   };
+
+  let stFilterPs4 = true;
+  let stPollTimer = null;
+  let rtSearchTimer = null;
+  let bpStartTs = 0;
+  let bpTimer = null;
+  let sfoCurrentPath = "";
 
   let activePage = "sender";
   let activeConsoleTab = "apps";
@@ -66,9 +77,15 @@
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
   const FONTS = [
-    "Inter Variable", "Plus Jakarta Sans", "Geist Sans", "Manrope", "Outfit",
+    "Century Gothic", "Inter", "Plus Jakarta Sans", "Geist", "Manrope", "Outfit",
     "Montserrat", "Rubik", "Rajdhani", "JetBrains Mono", "Cascadia Code",
   ];
+  const normalizeFont = f => {
+    const raw = String(f || "").trim();
+    if (!raw || raw === "Inter Variable") return raw === "Inter Variable" ? "Inter" : "Century Gothic";
+    if (raw === "Geist Sans") return "Geist";
+    return FONTS.includes(raw) ? raw : "Century Gothic";
+  };
   const QUEUE_COLS = [
     { key: "cover", i18n: "col_cover", w: "58px" },
     { key: "title", i18n: "col_title", sort: "title" },
@@ -169,12 +186,26 @@
     return r.json();
   }
 
+  function localizeError(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return t("err_network");
+    const low = s.toLowerCase();
+    if (low.includes("error decoding response body")) return t("err_decode_body");
+    if (low.includes("timed out") || low.includes("timeout")) return t("err_timeout");
+    if (low.includes("cloudflare") || low.includes("cf-challenge") || low.includes("just a moment")) return t("err_cloudflare");
+    if (low.includes("auth required") || low.includes("login_failed") || low.includes("unauthorized")) return t("err_auth_required");
+    if (low.includes("ps4 offline")) return t("err_ps4_offline");
+    if (low.includes("storm torrent") && (low.includes("refused") || low.includes("error sending") || low.includes("offline"))) return t("err_st_offline");
+    if (low.includes("dns") || low.includes("error sending request") || low.includes("connection refused")) return t("err_network");
+    return s;
+  }
+
   function toast(kind, text) {
     const wrap = $("toastWrap");
     if (!wrap) return;
     const el = document.createElement("div");
     el.className = `toast ${kind || ""}`;
-    el.textContent = String(text || "");
+    el.textContent = kind === "err" ? localizeError(text) : String(text || "");
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 4200);
   }
@@ -250,55 +281,78 @@
     }
   });
 
-  function renderDropdown(mountId, options, currentVal, onChange) {
+  function closeDropdownPortal() {
+    document.querySelectorAll(".ss-portal").forEach(el => el.remove());
+  }
+
+  function renderDropdown(mountId, options, currentVal, onChange, title = "") {
     const wrap = $(mountId);
     if (!wrap) return;
     const cur = options.find(o => o.value === currentVal) || options[0] || { value: "", label: "-" };
-    wrap.innerHTML = `<div class="s-dd"><button type="button" class="s-dd-btn"><span>${esc(cur.label)}</span><span>▾</span></button><div class="s-dd-menu hidden"></div></div>`;
-    const btn = wrap.querySelector(".s-dd-btn");
-    const menu = wrap.querySelector(".s-dd-menu");
-    options.forEach(opt => {
-      const d = document.createElement("div");
-      d.className = `s-dd-opt ${opt.value === currentVal ? "sel" : ""}`;
-      d.textContent = opt.label;
-      d.onclick = e => {
-        e.stopPropagation();
-        menu.classList.add("hidden");
-        onChange(opt.value);
-      };
-      menu.appendChild(d);
-    });
+    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-label">${esc(cur.label)}</span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`;
+    const btn = wrap.querySelector(".storm-select-trigger");
     btn.onclick = e => {
       e.stopPropagation();
-      document.querySelectorAll(".s-dd-menu").forEach(m => { if (m !== menu) m.classList.add("hidden"); });
-      menu.classList.toggle("hidden");
+      closeDropdownPortal();
+      const portal = document.createElement("div");
+      portal.className = "ss-portal";
+      const menu = document.createElement("div");
+      menu.className = "ss-menu";
+      if (title) {
+        const hd = document.createElement("div");
+        hd.className = "ss-head";
+        hd.textContent = title;
+        menu.appendChild(hd);
+      }
+      const list = document.createElement("div");
+      list.className = "ss-list";
+      options.forEach(opt => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = `ss-item ${opt.value === currentVal ? "selected" : ""}`;
+        item.innerHTML = `<span class="ss-mark"></span><span>${esc(opt.label)}</span>`;
+        item.onclick = ev => {
+          ev.stopPropagation();
+          closeDropdownPortal();
+          onChange(opt.value);
+        };
+        list.appendChild(item);
+      });
+      menu.appendChild(list);
+      portal.appendChild(menu);
+      portal.onclick = ev => { if (ev.target === portal) closeDropdownPortal(); };
+      document.body.appendChild(portal);
     };
   }
-  document.addEventListener("click", () => document.querySelectorAll(".s-dd-menu").forEach(m => m.classList.add("hidden")));
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeDropdownPortal(); });
 
-  // Live Appearance Preview updater (Law 61)
+  // Live Appearance Preview updater (STORM LIMITS 1-to-1)
   function updateAppearancePreview(overrides = null) {
     const el = $("appearancePreview");
     const badge = $("previewStateBadge");
+    const sample = $("previewFontSample");
     if (!el) return;
     const s = state.settings;
     const tId = (overrides && overrides.theme) || s.theme || "midnight";
     const acc = (overrides && overrides.accent) || s.accent || "#8B5CF6";
-    const fnt = (overrides && overrides.font) || s.font || "Inter Variable";
+    const fnt = normalizeFont((overrides && overrides.font) || s.font || "Century Gothic");
     const td = themeDef(tId);
     const pal = td[2];
+    el.dataset.previewTheme = tId;
     el.style.setProperty("--prev-bg", pal.bg);
     el.style.setProperty("--prev-bg-2", pal.bg2);
     el.style.setProperty("--prev-surface", pal.surface);
     el.style.setProperty("--prev-text", pal.text);
     el.style.setProperty("--prev-muted", pal.muted);
+    el.style.setProperty("--prev-border", `rgba(${hexToRgb(acc)}, 0.36)`);
     el.style.setProperty("--prev-accent", acc);
+    el.style.setProperty("--prev-accent-rgb", hexToRgb(acc));
     el.style.setProperty("--prev-accent-fg", accentFgFor(acc));
-    el.style.setProperty("--prev-font", `'${fnt}', 'Segoe UI', system-ui, sans-serif`);
+    el.style.setProperty("--prev-font", `"${fnt}", "Inter", "Segoe UI", system-ui, sans-serif`);
+    if (sample) sample.textContent = fnt;
     if (badge) {
-      const isPrev = !!overrides;
-      badge.textContent = isPrev ? `${t("prev_state_preview")}: ${td[1]}` : td[1];
-      badge.className = `badge xs ${isPrev ? "amber" : "cyan"}`;
+      badge.textContent = `${td[1]} - ${String(acc).toUpperCase()} - ${fnt}`;
+      badge.className = `preview-state-badge${overrides ? " is-hovering" : ""}`;
     }
   }
 
@@ -306,11 +360,13 @@
     const s = state.settings;
     const activeLang = lang();
     const acc = s.accent || "#8B5CF6";
+    const fnt = normalizeFont(s.font);
+    s.font = fnt;
     document.body.className = `theme-${s.theme || "midnight"}${s.sidebarCollapsed ? " sidebar-collapsed" : ""}`;
     document.documentElement.style.setProperty("--accent", acc);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
     document.documentElement.style.setProperty("--accent-fg", accentFgFor(acc));
-    document.documentElement.style.setProperty("--font-family", `'${s.font || "Inter Variable"}', 'Segoe UI', system-ui, sans-serif`);
+    document.documentElement.style.setProperty("--font-family", `"${fnt}", "Inter", "Segoe UI", system-ui, sans-serif`);
     const effectiveScale = s.uiScaleMode === "auto" ? 100 : Number(s.uiScale || 100);
     document.documentElement.style.setProperty("--ui-scale", String(effectiveScale / 100));
     document.documentElement.lang = activeLang;
@@ -472,8 +528,14 @@
     document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
     const target = $(`page-${pageId}`);
     if (target) target.classList.add("active");
+    if (stPollTimer) { clearInterval(stPollTimer); stPollTimer = null; }
     renderSidebar();
+    if (pageId === "rutracker") runRuTrackerInstant();
     if (pageId === "portals") loadPortal();
+    if (pageId === "downloads") {
+      loadStormTorrentState();
+      stPollTimer = setInterval(loadStormTorrentState, 2000);
+    }
     if (pageId === "ftp" && !localEntriesCache.length) initDualFtp();
     if (pageId === "console") {
       renderVolumesBox();
@@ -988,12 +1050,70 @@
     ctx.fill();
   }
 
+  // ---------- STORM TORRENT Live Panel ----------
+  async function loadStormTorrentState() {
+    const tb = $("stTbody");
+    const dot = $("stDot");
+    const ver = $("stVersion");
+    const stats = $("stStatsLine");
+    if (!tb) return;
+    const r = await ipc("storm_torrent_state");
+    if (!r.ok || !r.data || !r.data.online) {
+      if (dot) dot.className = "dot";
+      if (ver) ver.textContent = t("st_offline");
+      if (stats) stats.textContent = "";
+      tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("err_st_offline"))}</td></tr>`;
+      return;
+    }
+    if (dot) dot.className = "dot ok";
+    if (ver) ver.textContent = r.data.version ? `${r.data.version}` : t("st_online");
+    if (stats) stats.textContent = `DL ${fmtBytes(r.data.totalDlBps)}/s · UL ${fmtBytes(r.data.totalUpBps)}/s · ${t("st_dht")}: ${r.data.dhtNodes || 0}`;
+    const all = r.data.torrents || [];
+    const list = stFilterPs4
+      ? all.filter(x => {
+          const cat = String(x.category || "").toUpperCase();
+          const nm = String(x.name || "").toUpperCase();
+          const tags = (x.tags || []).join(" ").toUpperCase();
+          return cat.includes("PS4") || tags.includes("PS4") || nm.includes("PS4") || nm.includes("CUSA") || nm.includes(".PKG");
+        })
+      : all;
+    if (!list.length) {
+      tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("st_empty"))}</td></tr>`;
+      return;
+    }
+    tb.innerHTML = list.slice(0, 80).map((it, i) => `
+      <tr>
+        <td><b>${esc(it.name)}</b><div class="muted mono" style="font-size:10px">${esc(it.state)} · ${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.sizeBytes)}</div></td>
+        <td><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, Number(it.progress || 0)).toFixed(1)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${Number(it.progress || 0).toFixed(1)}%</div></td>
+        <td class="c-center mono nowrap">${it.dlSpeed > 0 ? fmtBytes(it.dlSpeed) + "/s" : "-"}</td>
+        <td class="c-center"><span class="badge xs">${esc(it.category || "-")}</span></td>
+        <td class="c-center nowrap"><div class="act-row">
+          <button class="icon-btn xs pause" data-sta="pause" data-sth="${esc(it.hash)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
+          <button class="icon-btn xs play" data-sta="resume" data-sth="${esc(it.hash)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
+          <button class="btn xs" data-sta="boost" data-sth="${esc(it.hash)}">${esc(t("st_boost"))}</button>
+          <button class="btn xs ok" data-stimp="${i}">${esc(t("st_import_pkg"))}</button>
+          <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" title="${esc(t("btn_delete"))}">${SVG.x}</button>
+        </div></td>
+      </tr>`).join("");
+    const shown = list.slice(0, 80);
+    tb.querySelectorAll("[data-sta]").forEach(b => b.onclick = async () => {
+      await ipc("storm_torrent_action", { action: b.dataset.sta, hashes: [b.dataset.sth], deleteFiles: false });
+      loadStormTorrentState();
+    });
+    tb.querySelectorAll("[data-stimp]").forEach(b => b.onclick = async () => {
+      const it = shown[Number(b.dataset.stimp)];
+      const r2 = await ipc("storm_torrent_import_pkg", { savePath: it.savePath, contentPath: it.contentPath, deleteAfter: false });
+      if (r2.ok) { toast("ok", `+${r2.data.added} PKG`); switchPage("sender"); }
+      else toast("err", r2.error);
+    });
+  }
+
   // ---------- GoldHEN Releases & Ecosystem Hub ----------
   async function loadGoldhenReleases() {
     const tb = $("ghTbody");
-    tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_loading_portal"))}</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="8" class="empty-state">${esc(t("msg_loading_portal"))}</td></tr>`;
     const r = await ipc("goldhen_list");
-    if (!r.ok) { tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(r.error)}</td></tr>`; return; }
+    if (!r.ok) { tb.innerHTML = `<tr><td colspan="8" class="empty-state">${esc(localizeError(r.error))}</td></tr>`; return; }
     goldhenCache = r.data.releases || [];
     renderGoldhenTable();
   }
@@ -1002,8 +1122,9 @@
     const tb = $("ghTbody");
     const myFw = (activeCon() && activeCon().firmware) || state.settings.myFirmware || "9.00";
     const list = goldhenFilterMyFw ? goldhenCache.filter(r => (r.supportedFws || []).includes(myFw)) : goldhenCache;
-    if (!list.length) { tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
+    if (!list.length) { tb.innerHTML = `<tr><td colspan="8" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
     tb.innerHTML = list.map(rel => {
+      const isKofi = rel.source === "kofi";
       const fwsHtml = (rel.supportedFws || []).map(f => `<span class="lang-pill ${f === myFw ? "rus" : ""}">${esc(f)}</span>`).join(" ");
       const binsHtml = (rel.extractedBins || []).map(b => `
         <div class="gh-bin-chip">
@@ -1015,17 +1136,23 @@
         <td class="c-center mono"><b>${esc(rel.version)}</b></td>
         <td class="c-center mono nowrap">${esc(fmtDt(rel.publishedAt))}</td>
         <td class="c-center"><span class="badge xs ${rel.prerelease ? "amber" : "ok"}">${esc(rel.prerelease ? t("gh_beta") : t("gh_stable"))}</span></td>
+        <td class="c-center"><span class="badge xs ${isKofi ? "cyan" : ""}">${esc(isKofi ? t("gh_src_kofi") : t("gh_src_github"))}</span></td>
         <td class="c-center"><div class="meta-strip" style="justify-content:center">${fwsHtml}</div></td>
-        <td class="c-center mono nowrap">${fmtBytes(rel.assetSize)}</td>
+        <td class="c-center mono nowrap">${rel.assetSize > 0 ? fmtBytes(rel.assetSize) : "-"}</td>
         <td class="c-center">${binsHtml ? `<div class="gh-bins">${binsHtml}</div>` : `<span class="muted">-</span>`}</td>
         <td class="c-center nowrap">
-          <button class="btn sm primary" data-gh-dl="${esc(rel.tag)}" data-gh-url="${esc(rel.downloadUrl)}" data-gh-name="${esc(rel.assetName)}">${SVG.dl} ${esc(t("gh_dl_btn"))}</button>
+          <button class="btn sm ${isKofi ? "warn" : "primary"}" data-gh-dl="${esc(rel.tag)}" data-gh-src="${esc(rel.source || "github")}" data-gh-url="${esc(rel.downloadUrl || rel.htmlUrl)}" data-gh-name="${esc(rel.assetName)}" title="${isKofi ? esc(t("gh_kofi_popup_tip")) : ""}">${SVG.dl} ${esc(isKofi ? "Ko-fi" : t("gh_dl_btn"))}</button>
           <button class="btn sm" data-gh-ext="${esc(rel.htmlUrl)}" title="${esc(t("tip_open_ext"))}">↗</button>
         </td>
       </tr>`;
     }).join("");
     tb.querySelectorAll("[data-gh-ext]").forEach(b => b.onclick = () => ipc("open_external", { url: b.dataset.ghExt }));
     tb.querySelectorAll("[data-gh-dl]").forEach(b => b.onclick = async () => {
+      if (b.dataset.ghSrc === "kofi") {
+        await ipc("goldhen_open_kofi_download", { tag: b.dataset.ghDl, url: b.dataset.ghUrl });
+        toast("ok", t("gh_kofi_popup_tip"));
+        return;
+      }
       b.disabled = true;
       const r = await ipc("goldhen_download", { tag: b.dataset.ghDl, downloadUrl: b.dataset.ghUrl, assetName: b.dataset.ghName });
       b.disabled = false;
@@ -1213,35 +1340,54 @@
   }
 
   // ---------- RuTracker / Portals / FPKGi ----------
-  async function runRuTrackerSearch() {
-    const q = $("rtSearchInput").value.trim();
+  function renderRuTrackerRows(hits, isLive, fallbackReason, indexTotal) {
     const tb = $("rtTbody");
-    tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("msg_loading_rt"))}</td></tr>`;
-    const r = await ipc("rutracker_search", { query: q });
-    if (!r.ok) { tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(r.error)}</td></tr>`; return; }
-    if (r.data.needsBrowser) { tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("btn_auth_cf"))}</td></tr>`; return; }
-    const hits = r.data.hits || [];
-    if (!hits.length) { tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
-    tb.innerHTML = hits.map(h => `
+    const badge = $("rtStatusBadge");
+    if (badge) {
+      const cnt = Number(indexTotal || state.rutrackerIndexCount || 0);
+      badge.textContent = isLive ? t("rt_status_live") : `${t("rt_status_index")}: ${cnt}`;
+      badge.className = `badge xs ${isLive ? "ok" : "cyan"}`;
+    }
+    if (!hits.length) {
+      tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
+      return;
+    }
+    tb.innerHTML = hits.map((h, i) => `
       <tr>
-        <td><b>${esc(h.title)}</b></td>
+        <td><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
         <td class="c-center mono">${esc(h.titleId || "-")}</td>
         <td class="c-center mono">${esc(h.firmware || "-")}</td>
         <td class="c-center">${h.hasRus ? '<span class="badge ok">RUS</span>' : '<span class="badge">ENG</span>'}</td>
-        <td class="c-center nowrap">
-          <button class="btn sm primary" data-rt-dl="${esc(h.topicId)}" data-rt-t="${esc(h.title)}">${esc(t("download"))}</button>
-          <button class="btn sm" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
-        </td>
+        <td class="c-center mono nowrap">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
+        <td class="c-center mono">${h.seeds || 0}</td>
+        <td class="c-center nowrap"><div class="act-row">
+          <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
+          <button class="btn xs" data-rt-dl="${esc(h.topicId)}" data-rt-t="${esc(h.title)}">${esc(t("download"))}</button>
+          <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
+        </div></td>
       </tr>`).join("");
     tb.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = () => ipc("open_external", { url: b.dataset.rtOpen }));
+    tb.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async () => {
+      const h = hits[Number(b.dataset.rtSt)];
+      const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "" });
+      if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
+      else toast("err", r2.error);
+    });
     tb.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = async () => {
+      const h = hits.find(x => x.topicId === b.dataset.rtDl);
+      const del = $("chkRtDeleteAfter").checked;
+      if (h && h.infoHash && h.infoHash.length === 40) {
+        const mag = `magnet:?xt=urn:btih:${h.infoHash}&dn=${encodeURIComponent(h.title)}`;
+        await ipc("start_pipeline", { title: h.title, source: "rutracker", url: mag, kind: "magnet", deleteAfter: del, autoInstall: true });
+        switchPage("downloads");
+        return;
+      }
       const info = await ipc("rutracker_topic", { topicId: b.dataset.rtDl });
       if (!info.ok || info.data.needsBrowser) {
-        toast("err", t("btn_auth_cf"));
+        toast("err", t("err_cloudflare"));
         ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${b.dataset.rtDl}` });
         return;
       }
-      const del = $("chkRtDeleteAfter").checked;
       if (info.data.magnet) {
         await ipc("start_pipeline", { title: b.dataset.rtT, source: "rutracker", url: info.data.magnet, kind: "magnet", deleteAfter: del, autoInstall: true });
         switchPage("downloads");
@@ -1252,6 +1398,52 @@
         ipc("open_external", { url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${b.dataset.rtDl}` });
       }
     });
+  }
+
+  async function runRuTrackerInstant() {
+    const q = $("rtSearchInput").value.trim();
+    const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
+    const r = await ipc("rutracker_instant_search", { query: q, rusOnly, limit: 150 });
+    if (r.ok && r.data) {
+      renderRuTrackerRows(r.data.hits || [], false, "", r.data.indexTotal);
+    }
+  }
+
+  async function runRuTrackerSearch() {
+    const q = $("rtSearchInput").value.trim();
+    const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
+    const tb = $("rtTbody");
+    tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_loading_rt"))}</td></tr>`;
+    const r = await ipc("rutracker_search", { query: q, rusOnly });
+    if (!r.ok) { tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(localizeError(r.error))}</td></tr>`; return; }
+    renderRuTrackerRows(r.data.hits || [], !!r.data.live, r.data.fallbackReason || "", r.data.indexTotal);
+    if (!r.data.live && r.data.needsBrowser) {
+      toast("info", t("err_cloudflare"));
+    }
+  }
+
+  function showRuTrackerLoginModal() {
+    openModal(t("rt_login_title"), `
+      <input class="input" id="rtUserIn" placeholder="${esc(t("lbl_qbit_user_ph"))}"/>
+      <input class="input" id="rtPassIn" type="password" placeholder="${esc(t("lbl_qbit_pass_ph"))}"/>
+      <div class="muted" style="font-size:11px;margin-top:4px">${esc(t("rt_cookie_ph"))}</div>
+      <input class="input mono" id="rtCookieIn" placeholder="${esc(t("rt_cookie_ph"))}"/>
+    `, [
+      { label: t("cancel"), onClick: closeModal },
+      { label: t("btn_auth_cf"), onClick: () => ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewforum.php?f=973` }) },
+      { label: t("login_btn"), cls: "primary", onClick: async () => {
+        const ck = $("rtCookieIn").value.trim();
+        if (ck) {
+          const rc = await ipc("save_site_cookies", { site: "rutracker", cookie: ck, userAgent: navigator.userAgent });
+          if (rc.ok) { closeModal(); runRuTrackerSearch(); }
+          else toast("err", rc.error);
+          return;
+        }
+        const r = await ipc("rutracker_login", { username: $("rtUserIn").value.trim(), password: $("rtPassIn").value });
+        if (r.ok) { toast("ok", t("st_online")); closeModal(); runRuTrackerSearch(); }
+        else toast("err", r.error);
+      } },
+    ]);
   }
 
   function showPshomeAuthModal() {
@@ -1334,7 +1526,7 @@
     const q = $("portalSearchInput").value.trim();
     grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
     const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalPage });
-    if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(r.error)}</div>`; return; }
+    if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`; return; }
     if (r.data.needsAuth) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("auth_title"))}</div>`; showPshomeAuthModal(); return; }
     const games = r.data.games || [];
     if (!games.length) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`; return; }
@@ -1356,7 +1548,7 @@
   async function openPortalDetail(url) {
     openModal(t("msg_loading_portal"), `<div class="muted">${esc(url)}</div>`);
     const r = await ipc("portal_detail", { site: activePortal, url });
-    if (!r.ok) { openModal(t("st_ERROR"), `<div style="color:var(--err)">${esc(r.error)}</div>`); return; }
+    if (!r.ok) { openModal(t("st_ERROR"), `<div style="color:var(--err)">${esc(localizeError(r.error))}</div>`); return; }
     const d = r.data;
     if (d.needsAuth) { closeModal(); showPshomeAuthModal(); return; }
     const delDefault = $("chkPortalDeleteAfter").checked;
@@ -1364,6 +1556,7 @@
       <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px">
         <div><b>${esc(l.label)}</b><div class="muted mono" style="font-size:10.5px">${esc(l.provider)} · ${esc(l.kind)}</div></div>
         <div style="display:flex;gap:6px">
+          ${(l.kind === "magnet" || l.kind === "torrent") ? `<button class="btn sm ok" data-st-idx="${i}">ST</button>` : ""}
           <button class="btn sm primary" data-dl-idx="${i}">${esc(t("download"))}</button>
           <button class="btn sm" data-ext-idx="${i}">↗</button>
         </div>
@@ -1383,6 +1576,12 @@
       { label: t("close"), onClick: closeModal },
     ]);
     document.querySelectorAll("[data-ext-idx]").forEach(b => b.onclick = () => ipc("open_external", { url: d.links[b.dataset.extIdx].url }));
+    document.querySelectorAll("[data-st-idx]").forEach(b => b.onclick = async () => {
+      const l = d.links[b.dataset.stIdx];
+      const r2 = await ipc("storm_torrent_add", { url: l.url, title: d.title });
+      if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${d.title}`); closeModal(); switchPage("downloads"); }
+      else toast("err", r2.error);
+    });
     document.querySelectorAll("[data-dl-idx]").forEach(b => b.onclick = async () => {
       const l = d.links[b.dataset.dlIdx];
       if (l.kind === "page") { ipc("open_auth_browser", { site: activePortal, url: l.url }); return; }
@@ -1562,16 +1761,17 @@
     $("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
   }
 
-  // ---------- Canonical Settings & About ----------
+  // ---------- Canonical Settings & About (STORM LIMITS 1-to-1) ----------
   function renderAboutTab() {
-    $("aboutVer").textContent = state.version || "";
+    $("aboutVer").textContent = state.version || "2.3.0";
     $("aboutSysGrid").innerHTML = [
-      [t("about_platform"), state.platform],
-      [t("ft_http"), String(state.httpServerPort || telemetry.httpServerPort || 0)],
-      [t("ft_ram"), telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-"],
-      [t("ft_threads"), String(telemetry.cpuThreads || "-")],
-      [t("about_mode"), (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed")],
-    ].map(([k, v]) => `<div class="about-kv"><div class="k">${esc(k)}</div><div class="v mono">${esc(v)}</div></div>`).join("");
+      [t("about_platform"), state.platform, false],
+      [t("ft_http"), String(state.httpServerPort || telemetry.httpServerPort || 0), true],
+      [t("ft_ram"), telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-", true],
+      [t("ft_threads"), String(telemetry.cpuThreads || "-"), true],
+      [t("about_mode"), (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed"), false],
+      [t("rt_status_index"), String(state.rutrackerIndexCount || 0), true],
+    ].map(([k, v, mono]) => `<div class="about-sys-row"><span class="about-sys-lbl">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
   }
 
   function renderSettingsControls() {
@@ -1662,12 +1862,19 @@
     ], s.updateMirror || "github", v => { s.updateMirror = v; ipc("save_settings", { updateMirror: v }); });
 
     const fwOpts = (state.firmwares || []).map(f => ({ value: f, label: `${t("fw_short")} ${f}` }));
-    renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); });
-    renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); });
+    renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("target_fw_lbl"));
+    renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("fw_lbl"));
+    renderDropdown("ddTorrentModeWrap", [
+      { value: "auto", label: t("st_mode_auto") },
+      { value: "storm_torrent", label: t("st_mode_st") },
+      { value: "builtin", label: t("st_mode_builtin") },
+      { value: "qbittorrent", label: t("st_mode_qbit") },
+    ], s.torrentClientMode || "auto", v => { s.torrentClientMode = v; ipc("save_settings", { torrentClientMode: v }); }, t("st_mode_lbl"));
 
     const myFws = new Set(s.myBackportFirmwares || ["5.05", "6.72", "9.00", "11.00"]);
+    const allFws = (state.firmwares && state.firmwares.length) ? state.firmwares : ["5.05", "6.72", "7.02", "7.55", "9.00", "10.00", "11.00", "11.50", "12.00", "13.00", "14.00", "14.05"];
     const bpChips = $("bpMyListChips");
-    bpChips.innerHTML = ["5.05", "6.72", "7.02", "7.55", "9.00", "10.00", "11.00", "11.50", "12.00", "13.00", "14.00", "14.05"]
+    bpChips.innerHTML = allFws
       .map(f => `<button class="fw-chip ${myFws.has(f) ? "active" : ""}" data-myfw="${f}">${f}</button>`).join("");
     bpChips.querySelectorAll("[data-myfw]").forEach(b => b.onclick = () => {
       if (myFws.has(b.dataset.myfw)) myFws.delete(b.dataset.myfw); else myFws.add(b.dataset.myfw);
@@ -1694,6 +1901,8 @@
     $("setFtpPort").value = String(s.manualFtpPort || 2121);
     $("setPayloadPort").value = String(s.manualPayloadPort || 9090);
     $("chkCloseToTray").checked = s.closeToTray !== false;
+    if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").checked = s.autoCheckUpdates !== false;
+    if ($("sysDataDirLine")) $("sysDataDirLine").textContent = s.downloadDir || "";
     $("chkOverwrite").checked = !!s.overwriteInstalled;
     $("chkSetOverwrite").checked = !!s.overwriteInstalled;
     $("chkHidePinned").checked = !!s.hidePinned;
@@ -1705,6 +1914,12 @@
     $("setExDir").value = s.extractDir || "";
     $("setSavesDir").value = s.saveBackupDir || "";
     $("setRtMirror").value = s.rutrackerMirror || "https://rutracker.org";
+    if ($("chkRtUseDoh")) $("chkRtUseDoh").checked = s.rutrackerUseDoh !== false;
+    if ($("setRtProxy")) $("setRtProxy").value = s.rutrackerProxy || "";
+    if ($("setStormTorrentUrl")) $("setStormTorrentUrl").value = s.stormTorrentUrl || "http://127.0.0.1:18090";
+    if ($("setStormTorrentPin")) $("setStormTorrentPin").value = s.stormTorrentPin || "";
+    if ($("setStormTorrentUser")) $("setStormTorrentUser").value = s.stormTorrentUser || "";
+    if ($("chkStormTorrentAutoImport")) $("chkStormTorrentAutoImport").checked = s.stormTorrentAutoImport !== false;
     $("setQbitUrl").value = s.qbitUrl || "";
     $("setQbitUser").value = s.qbitUsername || "";
     $("setTorznabUrl").value = s.torznabUrl || "";
@@ -1799,7 +2014,24 @@
 
   $("btnRtSearch").onclick = runRuTrackerSearch;
   $("rtSearchInput").onkeydown = e => { if (e.key === "Enter") runRuTrackerSearch(); };
+  $("rtSearchInput").oninput = () => {
+    if (rtSearchTimer) clearTimeout(rtSearchTimer);
+    rtSearchTimer = setTimeout(runRuTrackerInstant, 120);
+  };
+  if ($("chkRtRusOnly")) $("chkRtRusOnly").onchange = runRuTrackerInstant;
+  if ($("btnRtRefreshIndex")) $("btnRtRefreshIndex").onclick = async () => {
+    $("btnRtRefreshIndex").disabled = true;
+    const r = await ipc("rutracker_refresh_index");
+    $("btnRtRefreshIndex").disabled = false;
+    if (r.ok) { toast("ok", `${t("rt_status_index")}: ${r.data.total}`); runRuTrackerInstant(); }
+    else toast("err", r.error);
+  };
+  if ($("btnRtLogin")) $("btnRtLogin").onclick = showRuTrackerLoginModal;
   $("btnRtAuth").onclick = () => ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewforum.php?f=973` });
+  if ($("btnStFilterPs4")) $("btnStFilterPs4").onclick = () => { stFilterPs4 = true; $("btnStFilterPs4").classList.add("active-toggle"); $("btnStFilterAll").classList.remove("active-toggle"); loadStormTorrentState(); };
+  if ($("btnStFilterAll")) $("btnStFilterAll").onclick = () => { stFilterPs4 = false; $("btnStFilterAll").classList.add("active-toggle"); $("btnStFilterPs4").classList.remove("active-toggle"); loadStormTorrentState(); };
+  if ($("btnStRefresh")) $("btnStRefresh").onclick = loadStormTorrentState;
+  if ($("btnStOpen")) $("btnStOpen").onclick = () => ipc("storm_torrent_open");
 
   document.querySelectorAll(".portal-tab").forEach(btn => btn.onclick = () => {
     document.querySelectorAll(".portal-tab").forEach(x => x.classList.remove("active"));
@@ -1929,6 +2161,7 @@
 
   // GoldHEN Releases & Hub
   $("btnGhRefresh").onclick = loadGoldhenReleases;
+  if ($("btnGhImport")) $("btnGhImport").onclick = () => ipc("pick_files", { mode: "goldhen" });
   $("btnGhKofi").onclick = () => ipc("open_external", { url: "https://ko-fi.com/sistro/shop" });
   $("btnGhRepo").onclick = () => ipc("open_external", { url: "https://github.com/GoldHEN/GoldHEN/releases" });
   $("btnGhFilterAll").onclick = () => { goldhenFilterMyFw = false; $("btnGhFilterAll").classList.add("active-toggle"); $("btnGhFilterMyFw").classList.remove("active-toggle"); renderGoldhenTable(); };
@@ -2025,8 +2258,86 @@
     ]);
   };
 
-  // Backport, Remarry, Keystone, USB
+  // Backport, Remarry, Keystone, USB & Interactive SFO Editor
+  function startBpProgress() {
+    bpStartTs = Date.now();
+    const wrap = $("bpProgressWrap");
+    if (wrap) wrap.classList.remove("hidden");
+    if ($("bpPostActions")) { $("bpPostActions").classList.add("hidden"); $("bpPostActions").innerHTML = ""; }
+    if ($("bpProgFill")) $("bpProgFill").style.width = "5%";
+    if ($("bpProgStage")) $("bpProgStage").textContent = t("bp_stage_extracting");
+    if (bpTimer) clearInterval(bpTimer);
+    bpTimer = setInterval(() => {
+      const sec = Math.max(0, Math.floor((Date.now() - bpStartTs) / 1000));
+      if ($("bpProgElapsed")) $("bpProgElapsed").textContent = `${sec}s`;
+    }, 500);
+  }
+  function stopBpProgress(ok, outputs = []) {
+    if (bpTimer) { clearInterval(bpTimer); bpTimer = null; }
+    if ($("bpProgFill")) $("bpProgFill").style.width = ok ? "100%" : "0%";
+    if ($("bpProgStage")) $("bpProgStage").textContent = ok ? t("bp_stage_done") : t("st_ERROR");
+    const box = $("bpPostActions");
+    if (box && ok && outputs.length) {
+      box.classList.remove("hidden");
+      box.innerHTML = `<button class="btn xs primary" id="bpBtnQueue">${esc(t("bp_add_to_queue"))}</button><button class="btn xs" id="bpBtnFolder">${esc(t("tip_folder"))}</button>`;
+      $("bpBtnQueue").onclick = () => { ipc("add_paths", { paths: outputs }); switchPage("sender"); };
+      $("bpBtnFolder").onclick = () => ipc("show_in_folder", { path: outputs[0] });
+    }
+  }
+  function renderSfoEditor(path, meta) {
+    sfoCurrentPath = path;
+    const wrap = $("sfoEditTableWrap");
+    if (!wrap || !meta) return;
+    const fields = [
+      ["TITLE", meta.title || ""],
+      ["TITLE_ID", meta.titleId || ""],
+      ["APP_VER", meta.appVer || meta.version || ""],
+      ["VERSION", meta.version || ""],
+      ["MIN_FW", meta.minFw || ""],
+      ["SDK_VER", meta.sdkVer || ""],
+      ["CATEGORY", meta.sfoCategory || ""],
+    ];
+    wrap.innerHTML = `<table class="sfo-edit-table"><thead><tr><th>${esc(t("sfo_key"))}</th><th>${esc(t("sfo_val"))}</th></tr></thead><tbody>${fields.map(([k, v]) => `<tr><td class="mono"><b>${esc(k)}</b></td><td><input class="input sfo-field" data-sfok="${esc(k)}" value="${esc(v)}"/></td></tr>`).join("")}</tbody></table>`;
+    if ($("sfoOut")) $("sfoOut").textContent = `${meta.fileName || path} · ${meta.isFpkg ? "FPKG" : "RETAIL"} · ${fmtBytes(meta.sizeBytes || 0)}`;
+  }
+
   $("btnBpPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
+  if ($("btnSfoPickPkg")) $("btnSfoPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
+  if ($("btnBpPresetHen")) $("btnBpPresetHen").onclick = () => {
+    state.settings.myBackportFirmwares = ["5.05", "6.72", "7.02", "7.55", "9.00", "11.00"];
+    renderSettingsControls(); ipc("save_settings", { myBackportFirmwares: state.settings.myBackportFirmwares });
+  };
+  if ($("btnBpPresetAll")) $("btnBpPresetAll").onclick = () => {
+    state.settings.myBackportFirmwares = (state.firmwares || []).slice();
+    renderSettingsControls(); ipc("save_settings", { myBackportFirmwares: state.settings.myBackportFirmwares });
+  };
+  if ($("btnBpPresetClear")) $("btnBpPresetClear").onclick = () => {
+    state.settings.myBackportFirmwares = [];
+    renderSettingsControls(); ipc("save_settings", { myBackportFirmwares: [] });
+  };
+  if ($("btnSfoValidate")) $("btnSfoValidate").onclick = async () => {
+    const p = sfoCurrentPath || $("bpPkgPath").value.trim();
+    if (!p) { toast("err", t("msg_select_pkg")); return; }
+    const r = await ipc("validate_pkg_deep", { path: p });
+    const box = $("sfoValidateOut");
+    if (!box) return;
+    box.classList.remove("hidden");
+    if (r.ok) {
+      const rep = r.data;
+      box.innerHTML = `<div class="card" style="border-color:${rep.valid ? "var(--ok)" : "var(--err)"}"><b>${esc(rep.valid ? t("validator_ok") : t("validator_fail"))}</b> · FPKG: ${rep.isFpkg} · SFO: ${rep.sfoOk} · Digests: ${rep.digestsChecked} (fail: ${rep.digestsFailed})</div>`;
+    } else box.innerHTML = `<div style="color:var(--err)">${esc(localizeError(r.error))}</div>`;
+  };
+  if ($("btnSfoSaveInplace")) $("btnSfoSaveInplace").onclick = async () => {
+    const p = sfoCurrentPath || $("bpPkgPath").value.trim();
+    if (!p) { toast("err", t("msg_select_pkg")); return; }
+    const updates = [];
+    document.querySelectorAll(".sfo-field").forEach(inp => {
+      const k = inp.dataset.sfok;
+      if (k && k !== "MIN_FW" && k !== "SDK_VER") updates.push({ key: k, value: inp.value });
+    });
+    const r = await ipc("save_pkg_sfo_inplace", { path: p, updates });
+    toast(r.ok ? "ok" : "err", r.ok ? t("sfo_saved_ok") : r.error);
+  };
   $("btnBpExtractPass").onclick = async () => {
     const p = $("bpPkgPath").value.trim();
     if (!p) { toast("err", t("msg_select_pkg")); return; }
@@ -2037,17 +2348,22 @@
   $("btnRunBackport").onclick = async () => {
     const p = $("bpPkgPath").value.trim();
     if (!p) { toast("err", t("msg_select_pkg")); return; }
+    startBpProgress();
     $("bpStatus").textContent = t("st_BACKPORTING");
     const r = await ipc("backport_pkg", { path: p, targetFw: state.settings.myFirmware || "9.00", passcode: $("bpPasscode").value.trim(), newTitle: $("bpNewTitle").value.trim() });
-    $("bpStatus").textContent = r.ok ? r.data.outputPath : r.error;
+    stopBpProgress(r.ok, r.ok ? [r.data.outputPath] : []);
+    $("bpStatus").textContent = r.ok ? r.data.outputPath : localizeError(r.error);
   };
   $("btnRunBackportMulti").onclick = async () => {
     const p = $("bpPkgPath").value.trim();
     const fws = state.settings.myBackportFirmwares || [];
     if (!p || !fws.length) { toast("err", t("msg_select_pkg")); return; }
+    startBpProgress();
     $("bpStatus").textContent = t("st_BACKPORTING");
     const r = await ipc("backport_pkg_multi", { path: p, targetFws: fws, passcode: $("bpPasscode").value.trim(), newTitle: $("bpNewTitle").value.trim() });
-    $("bpStatus").textContent = r.ok ? `${t("msg_bp_done")} ${(r.data.results || []).length}` : r.error;
+    const outs = r.ok ? (r.data.results || []).map(x => x.outputPath) : [];
+    stopBpProgress(r.ok, outs);
+    $("bpStatus").textContent = r.ok ? `${t("msg_bp_done")} ${outs.length}` : localizeError(r.error);
   };
   $("btnRunRemarry").onclick = async () => {
     const r = await ipc("remarry_update_pkg", {
@@ -2090,6 +2406,27 @@
   $("rngBpMaxMb").oninput = e => { updateRangePct(e.target); $("lblBpMaxMbVal").textContent = e.target.value; };
   $("rngConcurrent").oninput = e => { updateRangePct(e.target); $("lblConcurrentVal").textContent = e.target.value; };
   $("chkCloseToTray").onchange = e => ipc("save_settings", { closeToTray: e.target.checked });
+  if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").onchange = e => ipc("save_settings", { autoCheckUpdates: e.target.checked });
+  if ($("btnSetCheckUpd")) $("btnSetCheckUpd").onclick = () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" });
+  if ($("btnOpenDataDir")) $("btnOpenDataDir").onclick = () => ipc("show_in_folder", { path: state.settings.downloadDir || "" });
+  if ($("btnProbeStormTorrent")) $("btnProbeStormTorrent").onclick = async () => {
+    await ipc("save_settings", {
+      stormTorrentUrl: $("setStormTorrentUrl").value.trim(),
+      stormTorrentPin: $("setStormTorrentPin").value.trim(),
+      stormTorrentUser: $("setStormTorrentUser").value.trim(),
+      stormTorrentPass: $("setStormTorrentPass").value,
+    });
+    const r = await ipc("storm_torrent_probe");
+    const b = $("stProbeStatus");
+    if (r.ok && r.data && r.data.online) {
+      if (b) { b.textContent = `${t("st_online")} ${r.data.version}`; b.className = "badge xs ok"; }
+      toast("ok", `${r.data.app} ${r.data.version}`);
+    } else {
+      if (b) { b.textContent = t("st_offline"); b.className = "badge xs err"; }
+      toast("err", t("err_st_offline"));
+    }
+  };
+  if ($("btnOpenStormTorrentSet")) $("btnOpenStormTorrentSet").onclick = () => ipc("storm_torrent_open");
   $("btnPickDlDir").onclick = () => ipc("pick_folder", { target: "downloads" });
   $("btnPickExDir").onclick = () => ipc("pick_folder", { target: "extract" });
   $("btnPickSavesDir").onclick = () => ipc("pick_folder", { target: "saves" });
@@ -2117,6 +2454,13 @@
       extractDir: $("setExDir").value.trim(),
       saveBackupDir: $("setSavesDir").value.trim(),
       rutrackerMirror: $("setRtMirror").value.trim(),
+      rutrackerUseDoh: $("chkRtUseDoh") ? $("chkRtUseDoh").checked : true,
+      rutrackerProxy: $("setRtProxy") ? $("setRtProxy").value.trim() : "",
+      stormTorrentUrl: $("setStormTorrentUrl") ? $("setStormTorrentUrl").value.trim() : "http://127.0.0.1:18090",
+      stormTorrentPin: $("setStormTorrentPin") ? $("setStormTorrentPin").value.trim() : "",
+      stormTorrentUser: $("setStormTorrentUser") ? $("setStormTorrentUser").value.trim() : "",
+      stormTorrentPass: $("setStormTorrentPass") ? $("setStormTorrentPass").value : "",
+      stormTorrentAutoImport: $("chkStormTorrentAutoImport") ? $("chkStormTorrentAutoImport").checked : true,
       qbitUrl: $("setQbitUrl").value.trim(),
       qbitUsername: $("setQbitUser").value.trim(),
       qbitPassword: $("setQbitPass").value,
@@ -2143,6 +2487,18 @@
         klogLines.push(msg.payload);
         if (klogLines.length > 500) klogLines.shift();
         if (activePage === "console" && activeConsoleTab === "klog") renderKlog();
+      } else if (msg.event === "open_about") {
+        switchPage("settings");
+        switchSettingsTab("about");
+      } else if (msg.event === "goldhen_updated") {
+        loadGoldhenReleases();
+      } else if (msg.event === "backport_progress") {
+        const pct = Number(msg.payload.percent || 0);
+        const stg = String(msg.payload.stage || "");
+        if ($("bpProgFill")) $("bpProgFill").style.width = `${Math.min(100, pct)}%`;
+        const sk = `bp_stage_${stg}`;
+        const label = window.StormI18n.t(lang(), sk);
+        if ($("bpProgStage")) $("bpProgStage").textContent = label !== sk ? label : stg;
       } else if (msg.event === "confirm_exit") showExitConfirm();
       else if (msg.event === "update_checked") {
         if (msg.payload.hasUpdate) showUpdateModal(msg.payload);
@@ -2154,7 +2510,12 @@
         const mode = parts[1], path = parts.slice(2).join(":");
         if (mode === "backportPkg") {
           $("bpPkgPath").value = path;
-          ipc("inspect_pkg", { path }).then(r => { if (r.ok) $("sfoOut").textContent = JSON.stringify(r.data, null, 2); });
+          ipc("inspect_pkg", { path }).then(r => { if (r.ok) renderSfoEditor(path, r.data); });
+        } else if (mode === "goldhen") {
+          ipc("goldhen_import_archive", { tag: "", path }).then(r => {
+            if (r.ok) { toast("ok", `GoldHEN ${r.data.version} SHA-256: ${String(r.data.sha256 || "").slice(0, 12)}...`); loadGoldhenReleases(); }
+            else toast("err", r.error);
+          });
         } else if (mode === "fpkgi") {
           $("fpkgiSourceInput").value = path;
           loadFpkgiFeed();

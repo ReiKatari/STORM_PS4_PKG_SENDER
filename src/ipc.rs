@@ -42,6 +42,9 @@ pub trait HostBridge: Send + Sync {
     fn pick_folder(&self, ctrl: AppController, target: String);
     fn open_external(&self, url: String);
     fn open_auth_browser(&self, site: String, url: String);
+    fn open_kofi_goldhen(&self, _tag: String, url: String) {
+        self.open_external(url);
+    }
     fn window_cmd(&self, cmd: String);
     fn install_update_file(&self, path: String);
     fn set_clipboard(&self, text: String);
@@ -234,6 +237,7 @@ impl AppController {
         let pshome_logged_in = !safe_settings.pshome_cookie.trim().is_empty();
         let rutracker_has_auth = !safe_settings.rutracker_cookie.trim().is_empty() || !safe_settings.rutracker_cf_clearance.trim().is_empty();
         safe_settings.qbit_password = if safe_settings.qbit_password.is_empty() { String::new() } else { "********".into() };
+        safe_settings.storm_torrent_pass = if safe_settings.storm_torrent_pass.is_empty() { String::new() } else { "********".into() };
         safe_settings.pshome_cookie = String::new();
         safe_settings.rutracker_cookie = String::new();
         safe_settings.rutracker_cf_clearance = String::new();
@@ -244,6 +248,7 @@ impl AppController {
         let pipe_c = g.pipeline_jobs.clone();
         let logs_c: Vec<String> = g.logs.iter().rev().take(120).cloned().collect();
         let patches_c = g.patches_cache.clone();
+        let rt_idx_count = rutracker::cached_offline_index_len();
         drop(g);
 
         json!({
@@ -254,6 +259,7 @@ impl AppController {
             "isPortable": is_portable,
             "resolvedLanguage": resolved_lang,
             "firmwares": ALL_PS4_FIRMWARES,
+            "rutrackerIndexCount": rt_idx_count,
             "settings": safe_settings,
             "pshomeLoggedIn": pshome_logged_in,
             "rutrackerHasAuth": rutracker_has_auth,
@@ -538,6 +544,10 @@ impl AppController {
         None
     }
 
+    pub fn icons_cache_dir(&self) -> PathBuf {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone()
+    }
+
     pub fn get_site_cookie(&self, site: &str) -> String {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match site {
@@ -645,6 +655,26 @@ impl AppController {
                 if let Some(v) = payload.get("extractDir").and_then(|x| x.as_str()) { if !v.is_empty() { g.settings.extract_dir = v.to_string(); } }
                 if let Some(v) = payload.get("saveBackupDir").and_then(|x| x.as_str()) { if !v.is_empty() { g.settings.save_backup_dir = v.to_string(); } }
                 if let Some(v) = payload.get("rutrackerMirror").and_then(|x| x.as_str()) { g.settings.rutracker_mirror = v.to_string(); }
+                if let Some(v) = payload.get("rutrackerUseDoh").and_then(|x| x.as_bool()) { g.settings.rutracker_use_doh = v; }
+                if let Some(v) = payload.get("rutrackerProxy").and_then(|x| x.as_str()) { g.settings.rutracker_proxy = v.trim().to_string(); }
+                if let Some(v) = payload.get("torrentClientMode").and_then(|x| x.as_str()) {
+                    if matches!(v, "auto" | "storm_torrent" | "builtin" | "qbittorrent") {
+                        g.settings.torrent_client_mode = v.to_string();
+                    }
+                }
+                if let Some(v) = payload.get("stormTorrentUrl").and_then(|x| x.as_str()) {
+                    if !v.trim().is_empty() { g.settings.storm_torrent_url = v.trim().to_string(); }
+                }
+                if let Some(v) = payload.get("stormTorrentPin").and_then(|x| x.as_str()) { g.settings.storm_torrent_pin = v.trim().to_string(); }
+                if let Some(v) = payload.get("stormTorrentUser").and_then(|x| x.as_str()) { g.settings.storm_torrent_user = v.trim().to_string(); }
+                if let Some(v) = payload.get("stormTorrentPass").and_then(|x| x.as_str()) {
+                    if v.is_empty() {
+                        g.settings.storm_torrent_pass.clear();
+                    } else if v != "********" {
+                        g.settings.storm_torrent_pass = storage::protect_secret(v);
+                    }
+                }
+                if let Some(v) = payload.get("stormTorrentAutoImport").and_then(|x| x.as_bool()) { g.settings.storm_torrent_auto_import = v; }
                 if let Some(v) = payload.get("qbitUrl").and_then(|x| x.as_str()) { g.settings.qbit_url = v.to_string(); }
                 if let Some(v) = payload.get("qbitUsername").and_then(|x| x.as_str()) { g.settings.qbit_username = v.to_string(); }
                 if let Some(v) = payload.get("qbitPassword").and_then(|x| x.as_str()) {
@@ -1119,6 +1149,32 @@ impl AppController {
                 }
             }
 
+            "goldhen_import_archive" => {
+                let tag = s("tag");
+                let src = s("path");
+                let dir = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.root_dir.clone();
+                let res = tokio::task::spawn_blocking(move || goldhen::import_goldhen_archive(&tag, Path::new(&src), &dir)).await;
+                match res {
+                    Ok(Ok(info)) => {
+                        self.log("INFO", &format!("GoldHEN {} imported (SHA-256: {})", info.version, info.sha256));
+                        self.host.emit_event(UserEvent::GoldHenUpdated);
+                        IpcResponse::ok(json!(info))
+                    }
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_open_kofi_download" => {
+                let tag = s("tag");
+                let url = s("url");
+                if !goldhen::is_official_goldhen_url(&url) {
+                    return IpcResponse::err("Blocked unofficial GoldHEN URL");
+                }
+                self.host.open_kofi_goldhen(tag, url);
+                IpcResponse::ok(json!({ "opened": true }))
+            }
+
             "extract_passcode" => {
                 let path = s("path");
                 let res = tokio::task::spawn_blocking(move || backport::extract_passcode_from_base_pkg(Path::new(&path))).await;
@@ -1136,16 +1192,57 @@ impl AppController {
                 let passcode = s("passcode");
                 let new_title = s("newTitle");
                 let cleanup = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.cleanup_backport_temp;
+                let host = self.host.clone();
                 let res = tokio::task::spawn_blocking(move || {
                     let p = PathBuf::from(&pkg_path);
                     let od = if out_dir.is_empty() { p.parent().unwrap_or_else(|| Path::new(".")).join("backports") } else { PathBuf::from(&out_dir) };
                     let nt = if new_title.trim().is_empty() { None } else { Some(new_title.as_str()) };
-                    backport::backport_pkg_multi(&p, &fws, &od, &passcode, nt, cleanup)
+                    backport::backport_pkg_multi_with_progress(&p, &fws, &od, &passcode, nt, cleanup, move |pct, stage| {
+                        host.emit_event(UserEvent::BackportProgress { percent: pct, stage: stage.to_string() });
+                    })
                 }).await;
                 match res {
                     Ok(Ok(items)) => IpcResponse::ok(json!({
                         "results": items.into_iter().map(|(fw, op, n)| json!({ "fw": fw, "outputPath": op.to_string_lossy(), "elfPatches": n })).collect::<Vec<_>>()
                     })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "save_pkg_sfo_inplace" => {
+                let path = s("path");
+                let mut updates: Vec<(String, String)> = Vec::new();
+                if let Some(arr) = payload.get("updates").and_then(|v| v.as_array()) {
+                    for row in arr {
+                        let k = row.get("key").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+                        let v = row.get("value").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        if !k.is_empty() { updates.push((k, v)); }
+                    }
+                } else if let Some(obj) = payload.get("updates").and_then(|v| v.as_object()) {
+                    for (k, v) in obj {
+                        updates.push((k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string())));
+                    }
+                }
+                let p_check = path.clone();
+                let res = tokio::task::spawn_blocking(move || {
+                    pkg::patch_pkg_sfo_inplace(Path::new(&path), &updates)
+                }).await;
+                match res {
+                    Ok(Ok(n)) => {
+                        if let Ok(meta) = pkg::parse_pkg_metadata(Path::new(&p_check)) {
+                            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(it) = g.queue.iter_mut().find(|x| x.path == p_check) {
+                                it.title = meta.title;
+                                it.version = meta.version;
+                                it.app_ver = meta.app_ver;
+                                it.min_fw = meta.min_fw;
+                            }
+                            drop(g);
+                            self.push_state();
+                        }
+                        IpcResponse::ok(json!({ "updated": n }))
+                    }
                     Ok(Err(e)) => IpcResponse::err(e),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -1599,11 +1696,14 @@ impl AppController {
                 let passcode = s("passcode");
                 let new_title = s("newTitle");
                 let cleanup = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.cleanup_backport_temp;
+                let host = self.host.clone();
                 let res = tokio::task::spawn_blocking(move || {
                     let p = PathBuf::from(&pkg_path);
                     let od = if out_dir.is_empty() { p.parent().unwrap_or_else(|| Path::new(".")).join("backports") } else { PathBuf::from(&out_dir) };
                     let nt = if new_title.trim().is_empty() { None } else { Some(new_title.as_str()) };
-                    backport::backport_pkg(&p, &target_fw, &od, &passcode, nt, cleanup)
+                    backport::backport_pkg_with_progress(&p, &target_fw, &od, &passcode, nt, cleanup, move |pct, stage| {
+                        host.emit_event(UserEvent::BackportProgress { percent: pct, stage: stage.to_string() });
+                    })
                 }).await;
                 match res {
                     Ok(Ok((op, n))) => IpcResponse::ok(json!({ "outputPath": op.to_string_lossy(), "elfPatches": n })),
@@ -1613,20 +1713,90 @@ impl AppController {
             }
 
             // ---------- RuTracker PS4 ----------
+            "rutracker_instant_search" => {
+                let q = s("query");
+                let rus_only = b("rusOnly", false);
+                let limit = payload.get("limit").and_then(|v| v.as_u64()).unwrap_or(150) as usize;
+                let hits = rutracker::search_ps4_instant(&q, rus_only, limit);
+                IpcResponse::ok(json!({
+                    "hits": hits,
+                    "needsBrowser": false,
+                    "live": false,
+                    "indexTotal": rutracker::cached_offline_index_len(),
+                }))
+            }
+
             "rutracker_search" => {
                 let q = s("query");
-                let (mirror, ck, cf, ua) = {
+                let rus_only = b("rusOnly", false);
+                let (mirror, ck, cf, ua, proxy, use_doh) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         g.settings.rutracker_mirror.clone(),
                         storage::unprotect_secret(&g.settings.rutracker_cookie),
                         storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
                         g.settings.rutracker_user_agent.clone(),
+                        g.settings.rutracker_proxy.clone(),
+                        g.settings.rutracker_use_doh,
                     )
                 };
-                match rutracker::search_ps4_live(&mirror, &q, &ck, &cf, &ua).await {
-                    Ok((hits, needs_browser)) => IpcResponse::ok(json!({ "hits": hits, "needsBrowser": needs_browser })),
+                let (mut hits, needs_browser, live, fallback_reason) =
+                    rutracker::search_ps4_live(&mirror, &q, &ck, &cf, &ua, &proxy, use_doh).await;
+                if rus_only {
+                    hits.retain(|h| h.has_rus);
+                }
+                IpcResponse::ok(json!({
+                    "hits": hits,
+                    "needsBrowser": needs_browser,
+                    "live": live,
+                    "fallbackReason": fallback_reason,
+                    "indexTotal": rutracker::cached_offline_index_len(),
+                }))
+            }
+
+            "rutracker_refresh_index" => {
+                let cache_dir = self.icons_cache_dir();
+                match rutracker::refresh_ps4_index_live(&cache_dir).await {
+                    Ok(total) => IpcResponse::ok(json!({ "total": total })),
                     Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "rutracker_login" => {
+                let user = s("username");
+                let pass = s("password");
+                let (mirror, proxy, use_doh) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (g.settings.rutracker_mirror.clone(), g.settings.rutracker_proxy.clone(), g.settings.rutracker_use_doh)
+                };
+                match rutracker::login_rutracker(&user, &pass, &mirror, &proxy, use_doh).await {
+                    Ok(cookie) => {
+                        self.apply_auth_cookies("rutracker", &cookie, "");
+                        IpcResponse::ok(json!({ "loggedIn": true }))
+                    }
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "rutracker_fetch_torrent" => {
+                let tid = s("topicId");
+                let ih = s("infoHash");
+                let (mirror, ck, cf, ua, cache_dir) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.settings.rutracker_mirror.clone(),
+                        storage::unprotect_secret(&g.settings.rutracker_cookie),
+                        storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
+                        g.settings.rutracker_user_agent.clone(),
+                        g.paths.icons_cache_dir.clone(),
+                    )
+                };
+                match rutracker::fetch_torrent_bytes_fast(&tid, &ih, &mirror, &ck, &cf, &ua, &cache_dir).await {
+                    Some(bytes) => {
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+                        IpcResponse::ok(json!({ "size": bytes.len(), "base64": b64 }))
+                    }
+                    None => IpcResponse::err("torrent_fetch_failed"),
                 }
             }
 
@@ -1780,7 +1950,131 @@ impl AppController {
                 }
             }
 
-            // ---------- qBittorrent / Torznab ----------
+            // ---------- STORM TORRENT / qBittorrent / Torznab ----------
+            "storm_torrent_probe" => {
+                let (u, usr, pwd, pin) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.settings.storm_torrent_url.clone(),
+                        g.settings.storm_torrent_user.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pass),
+                        g.settings.storm_torrent_pin.clone(),
+                    )
+                };
+                let probe = torrent_engine::storm_torrent_probe(&u, &usr, &pwd, &pin).await;
+                IpcResponse::ok(json!(probe))
+            }
+
+            "storm_torrent_state" => {
+                let (u, usr, pwd, pin) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.settings.storm_torrent_url.clone(),
+                        g.settings.storm_torrent_user.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pass),
+                        g.settings.storm_torrent_pin.clone(),
+                    )
+                };
+                match torrent_engine::storm_torrent_state(&u, &usr, &pwd, &pin).await {
+                    Ok(summary) => IpcResponse::ok(json!(summary)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "storm_torrent_add" => {
+                let mut src = s("url");
+                let topic_id = s("topicId");
+                let info_hash = s("infoHash");
+                let title = s("title");
+                let save_path = s("savePath");
+                let (u, usr, pwd, pin, dl_dir, mirror, ck, cf, ua, cache_dir) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.settings.storm_torrent_url.clone(),
+                        g.settings.storm_torrent_user.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pass),
+                        g.settings.storm_torrent_pin.clone(),
+                        g.settings.download_dir.clone(),
+                        g.settings.rutracker_mirror.clone(),
+                        storage::unprotect_secret(&g.settings.rutracker_cookie),
+                        storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
+                        g.settings.rutracker_user_agent.clone(),
+                        g.paths.icons_cache_dir.clone(),
+                    )
+                };
+                let mut raw_bytes: Option<Vec<u8>> = None;
+                if !topic_id.is_empty() || info_hash.len() == 40 {
+                    raw_bytes = rutracker::fetch_torrent_bytes_fast(&topic_id, &info_hash, &mirror, &ck, &cf, &ua, &cache_dir).await;
+                    if src.is_empty() && info_hash.len() == 40 {
+                        src = rutracker::build_magnet_with_trackers(&info_hash, if title.is_empty() { "PS4 Game" } else { &title });
+                    }
+                } else if src.starts_with("http://") || src.starts_with("https://") {
+                    if let Ok((200, b)) = crate::services::cf_bypass::smart_fetch_bytes(&src, &[], "", true, 8).await {
+                        if b.starts_with(b"d") { raw_bytes = Some(b); }
+                    }
+                }
+                let sp = if save_path.is_empty() { dl_dir } else { save_path };
+                match torrent_engine::storm_torrent_add(&u, &usr, &pwd, &pin, &src, raw_bytes, &sp, "PS4", &["storm-ps4", "ps4"]).await {
+                    Ok(()) => {
+                        self.log("INFO", &format!("Added to STORM TORRENT: {}", if title.is_empty() { &src } else { &title }));
+                        IpcResponse::ok(json!({ "added": true }))
+                    }
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "storm_torrent_action" => {
+                let action = s("action");
+                let hashes: Vec<String> = payload.get("hashes").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                let delete_files = b("deleteFiles", false);
+                let (u, usr, pwd, pin) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.settings.storm_torrent_url.clone(),
+                        g.settings.storm_torrent_user.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pass),
+                        g.settings.storm_torrent_pin.clone(),
+                    )
+                };
+                match torrent_engine::storm_torrent_action(&u, &usr, &pwd, &pin, &action, &hashes, delete_files).await {
+                    Ok(()) => IpcResponse::ok(json!({ "ok": true })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "storm_torrent_import_pkg" => {
+                let save_path = s("savePath");
+                let content_path = s("contentPath");
+                let delete_after = b("deleteAfter", false);
+                let (ex_dir, profile) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (PathBuf::from(&g.settings.extract_dir), g.settings.extract_profile.clone())
+                };
+                let found = torrent_engine::storm_torrent_find_installable_files(&save_path, &content_path);
+                if found.is_empty() {
+                    return IpcResponse::err("No PKG or archive files found in torrent folder");
+                }
+                let res = tokio::task::spawn_blocking(move || {
+                    pipeline::process_downloaded_files(&found, &ex_dir, &profile, true, delete_after, Arc::new(AtomicBool::new(false)))
+                }).await;
+                match res {
+                    Ok(Ok(pkgs)) => {
+                        let strs: Vec<String> = pkgs.iter().map(|p| p.to_string_lossy().to_string()).collect();
+                        let added = self.add_paths_to_queue(strs.clone());
+                        IpcResponse::ok(json!({ "added": added, "files": strs }))
+                    }
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "storm_torrent_open" => {
+                match torrent_engine::storm_torrent_launch_or_focus() {
+                    Ok(exe) => IpcResponse::ok(json!({ "launched": exe })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
             "qbit_list" => {
                 let (u, usr, pwd) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -2665,7 +2959,7 @@ impl AppController {
         auto_install: bool,
         cancel: Arc<AtomicBool>,
     ) {
-        let (dl_dir, ex_dir, conns, extract_profile, auto_extract, cookie) = {
+        let (dl_dir, ex_dir, conns, extract_profile, auto_extract, cookie, t_mode, st_url, st_usr, st_pwd, st_pin, mirror, rt_ck, rt_cf, rt_ua, cache_dir) = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let ck = match source.as_str() {
                 "pshome" => storage::unprotect_secret(&g.settings.pshome_cookie),
@@ -2684,10 +2978,51 @@ impl AppController {
                 g.settings.extract_profile.clone(),
                 g.settings.auto_extract_archives,
                 ck,
+                g.settings.torrent_client_mode.clone(),
+                g.settings.storm_torrent_url.clone(),
+                g.settings.storm_torrent_user.clone(),
+                storage::unprotect_secret(&g.settings.storm_torrent_pass),
+                g.settings.storm_torrent_pin.clone(),
+                g.settings.rutracker_mirror.clone(),
+                storage::unprotect_secret(&g.settings.rutracker_cookie),
+                storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
+                g.settings.rutracker_user_agent.clone(),
+                g.paths.icons_cache_dir.clone(),
             )
         };
 
         self.set_job_stage(&job_id, "downloading", 0.0, "");
+
+        // Route magnet/.torrent jobs to STORM TORRENT when selected or auto-detected online!
+        let is_torrent_job = kind == "magnet" || kind == "torrent" || url.starts_with("magnet:");
+        if is_torrent_job && (t_mode == "storm_torrent" || t_mode == "auto") {
+            let probe = torrent_engine::storm_torrent_probe(&st_url, &st_usr, &st_pwd, &st_pin).await;
+            if probe.online || t_mode == "storm_torrent" {
+                let mut raw_t: Option<Vec<u8>> = None;
+                if kind == "torrent" && source == "rutracker" {
+                    let re_tid = regex::Regex::new(r"[?&]t=(\d+)").ok();
+                    if let Some(tid) = re_tid.and_then(|r| r.captures(&url)).map(|c| c[1].to_string()) {
+                        raw_t = rutracker::fetch_torrent_bytes_fast(&tid, "", &mirror, &rt_ck, &rt_cf, &rt_ua, &cache_dir).await;
+                    }
+                } else if kind == "torrent" && (url.starts_with("http://") || url.starts_with("https://")) {
+                    if let Ok((200, b)) = crate::services::cf_bypass::smart_fetch_bytes(&url, &[], "", true, 8).await {
+                        if b.starts_with(b"d") { raw_t = Some(b); }
+                    }
+                }
+                match torrent_engine::storm_torrent_add(&st_url, &st_usr, &st_pwd, &st_pin, &url, raw_t, &dl_dir.to_string_lossy(), "PS4", &["storm-ps4", "ps4"]).await {
+                    Ok(()) => {
+                        self.set_job_stage(&job_id, "storm_torrent", 0.0, "");
+                        self.toast("ok", "Sent to STORM TORRENT");
+                        return;
+                    }
+                    Err(e) if t_mode == "storm_torrent" => {
+                        self.set_job_stage(&job_id, "error", 0.0, &e.to_string());
+                        return;
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
 
         let downloaded_files: Result<Vec<PathBuf>> = if kind == "magnet" || url.starts_with("magnet:") {
             let ctrl = self.clone();

@@ -1,6 +1,6 @@
 [package]
 name = "storm_ps4_pkg_sender"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2021"
 description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, and saves manager"
 
@@ -46,6 +46,10 @@ chardetng = "1.0"
 
 # HTTP client (pure Rust TLS - works identically on Windows & Android)
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies", "gzip", "brotli", "deflate"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = "0.26"
+webpki-roots = "1.0"
+rustls-pki-types = "1"
 
 # SQLite reader for PS4 savedata.db and app.db
 rusqlite = { version = "0.32", features = ["bundled"] }

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use storm_ps4_sender_core::ipc::{AppController, HostBridge};
 use storm_ps4_sender_core::models::{APP_NAME, UserEvent};
+use storm_ps4_sender_core::services::{goldhen, rutracker};
 use storm_ps4_sender_core::storage::{self, StoragePaths};
 use storm_ps4_sender_core::{taskbar, tray, web};
 use tao::dpi::{LogicalSize, Size};
@@ -74,6 +75,12 @@ impl HostBridge for WinHost {
             UserEvent::KlogLine(v) => {
                 self.emit_sse("klog_line", (**v).clone());
             }
+            UserEvent::BackportProgress { percent, stage } => {
+                self.emit_sse("backport_progress", json!({ "percent": percent, "stage": stage }));
+            }
+            UserEvent::GoldHenUpdated => {
+                self.emit_sse("goldhen_updated", json!({}));
+            }
             _ => {}
         }
         let _ = self.proxy.send_event(event);
@@ -95,6 +102,8 @@ impl HostBridge for WinHost {
                     dlg = dlg.add_filter("FPKGi JSON", &["json"]);
                 } else if m == "archive_stream" {
                     dlg = dlg.add_filter("Uncompressed ZIP PKGs", &["zip"]);
+                } else if m == "goldhen" {
+                    dlg = dlg.add_filter("GoldHEN Archive / Payload", &["7z", "zip", "bin"]);
                 } else {
                     dlg = dlg.add_filter("PS4 Packages", &["pkg", "zip"]);
                 }
@@ -156,6 +165,10 @@ impl HostBridge for WinHost {
     fn open_auth_browser(&self, site: String, url: String) {
         let _ = open::that(&url);
         let _ = self.proxy.send_event(UserEvent::OpenAuthBrowser { site, url });
+    }
+
+    fn open_kofi_goldhen(&self, tag: String, url: String) {
+        let _ = self.proxy.send_event(UserEvent::OpenKofiGoldHen { tag, url });
     }
 
     fn window_cmd(&self, cmd: String) {
@@ -220,6 +233,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let paths = StoragePaths::resolve(None);
+    rutracker::load_delta_cache(&paths.icons_cache_dir);
     let host: Arc<dyn HostBridge> = Arc::new(WinHost { proxy: proxy.clone(), events_tx: events_tx.clone() });
     let ctrl = AppController::new(paths.clone(), None, host, rt.clone());
     *web_state.ctrl.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctrl.clone());
@@ -230,8 +244,15 @@ fn main() {
         ctrl.add_paths_to_queue(cli_args);
     }
 
-    let init_lang = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.language.clone();
-    let tray_handle = tray::TrayHandle::spawn(proxy.clone(), init_lang);
+    let (init_lang, init_theme, init_accent) = {
+        let g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            storage::resolve_effective_lang(&g.settings.language),
+            g.settings.theme.clone(),
+            g.settings.accent.clone(),
+        )
+    };
+    let tray_handle = tray::TrayHandle::spawn(proxy.clone(), init_lang, init_theme, init_accent);
     let taskbar_ctrl = taskbar::TaskbarController::new();
 
     let window = WindowBuilder::new()
@@ -288,14 +309,27 @@ fn main() {
 
     let quitting = Arc::new(Mutex::new(false));
     let _ = Size::Logical(LogicalSize::new(1280.0, 800.0));
+    let main_window_id = window.id();
+    let root_dir_for_kofi = paths.root_dir.clone();
+    let mut kofi_popup: Option<(tao::window::Window, wry::WebView)> = None;
 
-    event_loop.run(move |event, _, flow| {
+    event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
+                if let Some((ref pw, _)) = kofi_popup {
+                    if window_id == pw.id() {
+                        kofi_popup = None;
+                        return;
+                    }
+                }
+                if window_id != main_window_id {
+                    return;
+                }
                 let is_quit = *quitting.lock().unwrap_or_else(|e| e.into_inner());
                 let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
                 if is_quit {
+                    kofi_popup = None;
                     tray_handle.shutdown();
                     *flow = ControlFlow::Exit;
                 } else if to_tray {
@@ -355,13 +389,80 @@ fn main() {
                     taskbar_ctrl.set_tooltip(hwnd, &tip);
                 }
                 UserEvent::PushState(v) => {
-                    let lang = v.pointer("/settings/language").and_then(|x| x.as_str()).unwrap_or("");
+                    let lang = v.pointer("/resolvedLanguage").and_then(|x| x.as_str()).unwrap_or("");
                     let theme = v.pointer("/settings/theme").and_then(|x| x.as_str()).unwrap_or("");
                     let accent = v.pointer("/settings/accent").and_then(|x| x.as_str()).unwrap_or("");
                     tray_handle.set_theme_and_lang(lang, theme, accent);
                 }
+                UserEvent::OpenKofiGoldHen { tag, url } => {
+                    if !goldhen::is_official_goldhen_url(&url) {
+                        ctrl.toast("err", "Blocked unofficial GoldHEN URL");
+                        return;
+                    }
+                    kofi_popup = None;
+                    let safe_tag = goldhen::sanitize_tag(&tag);
+                    let dl_dir = root_dir_for_kofi.join("GoldHEN").join(&safe_tag);
+                    let _ = std::fs::create_dir_all(&dl_dir);
+                    if let Ok(pop_win) = WindowBuilder::new()
+                        .with_title(&format!("GoldHEN {safe_tag} - SiSTRo Official Ko-fi"))
+                        .with_inner_size(LogicalSize::new(1040.0, 740.0))
+                        .with_window_icon(load_icon())
+                        .build(target)
+                    {
+                        let dl_dir_c = dl_dir.clone();
+                        let ctrl_done = ctrl.clone();
+                        let tag_done = safe_tag.clone();
+                        let root_done = root_dir_for_kofi.clone();
+                        let pop_res = WebViewBuilder::new_with_web_context(&mut web_ctx)
+                            .with_url(&url)
+                            .with_download_started_handler(move |_req_url, dest_path| {
+                                let fname = dest_path
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .unwrap_or("GoldHEN.7z")
+                                    .to_string();
+                                *dest_path = dl_dir_c.join(fname);
+                                true
+                            })
+                            .with_download_completed_handler(move |_req_url, path_opt, ok| {
+                                if !ok {
+                                    ctrl_done.toast("err", "GoldHEN download failed");
+                                    return;
+                                }
+                                if let Some(p) = path_opt {
+                                    let c = ctrl_done.clone();
+                                    let rt_c = c.rt.clone();
+                                    let t = tag_done.clone();
+                                    let r = root_done.clone();
+                                    rt_c.spawn(async move {
+                                        match tokio::task::spawn_blocking(move || goldhen::import_goldhen_archive(&t, &p, &r)).await {
+                                            Ok(Ok(res)) => {
+                                                c.log("INFO", &format!("GoldHEN {} imported from Ko-fi (SHA-256: {})", res.version, res.sha256));
+                                                c.toast("ok", &format!("GoldHEN {} imported", res.version));
+                                                c.host.emit_event(UserEvent::GoldHenUpdated);
+                                            }
+                                            Ok(Err(e)) => c.toast("err", &format!("GoldHEN import failed: {e}")),
+                                            Err(e) => c.toast("err", &format!("GoldHEN import failed: {e}")),
+                                        }
+                                    });
+                                }
+                            })
+                            .build(&pop_win);
+                        if let Ok(pop_wv) = pop_res {
+                            kofi_popup = Some((pop_win, pop_wv));
+                        } else {
+                            let _ = open::that(&url);
+                        }
+                    } else {
+                        let _ = open::that(&url);
+                    }
+                }
                 UserEvent::ExternalArg(s) => {
-                    let _ = events_tx.send(json!({ "event": "picked", "payload": s }).to_string());
+                    if s == "open_about" {
+                        let _ = events_tx.send(json!({ "event": "open_about", "payload": {} }).to_string());
+                    } else {
+                        let _ = events_tx.send(json!({ "event": "picked", "payload": s }).to_string());
+                    }
                 }
                 _ => {}
             },

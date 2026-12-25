@@ -4737,6 +4737,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
+ "log",
  "once_cell",
  "ring",
  "rustls-pki-types",
@@ -5236,7 +5237,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "storm_ps4_pkg_sender"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -5268,6 +5269,8 @@ dependencies = [
  "reqwest 0.12.28",
  "rfd",
  "rusqlite",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sevenz-rust2",
@@ -5277,10 +5280,12 @@ dependencies = [
  "tao",
  "tar",
  "tokio",
+ "tokio-rustls",
  "tower-http",
  "unrar",
  "url",
  "walkdir",
+ "webpki-roots",
  "windows-sys 0.61.2",
  "winres",
  "wry",

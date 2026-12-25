@@ -10,7 +10,7 @@ use std::process::Command;
 use anyhow::{anyhow, Result};
 use regex::Regex;
 
-use crate::services::pkg::{hide_win, write_gp4, SfoDocument};
+use crate::services::pkg::{generate_gp4, hide_win, merge_extracted_pkg_dirs, SfoDocument};
 use crate::storage::find_tool_exe;
 
 #[inline]
@@ -317,18 +317,8 @@ pub fn remarry_update_to_base(
         let _ = ex2.output()?;
     }
 
-    let sc0 = work_dir.join("Sc0");
+    merge_extracted_pkg_dirs(&work_dir)?;
     let sce_sys = work_dir.join("sce_sys");
-    if sc0.exists() && !sce_sys.exists() { let _ = fs::rename(&sc0, &sce_sys); }
-    let img0 = work_dir.join("Image0");
-    if img0.exists() {
-        for e in fs::read_dir(&img0)?.flatten() {
-            let dst = work_dir.join(e.file_name());
-            if !dst.exists() { let _ = fs::rename(e.path(), dst); }
-        }
-        let _ = fs::remove_dir_all(&img0);
-    }
-
     let sfo_path = sce_sys.join("param.sfo");
     if !sfo_path.is_file() {
         let _ = fs::remove_dir_all(&work_dir);
@@ -343,7 +333,7 @@ pub fn remarry_update_to_base(
     let cid = doc.get_str("CONTENT_ID");
     let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
     let gp4_path = work_dir.join("project.gp4");
-    write_gp4(&work_dir, &gp4_path, &cid, &cat)?;
+    generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
     // Apply Base passcode into generated GP4
     if let Ok(gp4_txt) = fs::read_to_string(&gp4_path) {
         let patched = gp4_txt.replace(
@@ -366,65 +356,103 @@ pub fn remarry_update_to_base(
     Ok(out_pkg)
 }
 
-pub fn backport_pkg(
+fn patch_pubtoolinfo_sdk_ver(doc: &mut SfoDocument, ver_u32: u32) {
+    let pti = doc.get_str("PUBTOOLINFO");
+    if pti.is_empty() {
+        return;
+    }
+    let hex_ver = format!("{ver_u32:08x}");
+    let re = Regex::new(r"(?i)sdk_ver=[0-9a-f]+").unwrap();
+    let updated = if re.is_match(&pti) {
+        re.replace(&pti, format!("sdk_ver={hex_ver}")).into_owned()
+    } else {
+        pti
+    };
+    doc.set_str("PUBTOOLINFO", &updated, false);
+}
+
+fn apply_passcode_to_gp4(gp4_path: &Path, passcode: &str) {
+    if passcode.len() != 32 {
+        return;
+    }
+    if let Ok(gp4_txt) = fs::read_to_string(gp4_path) {
+        let patched = gp4_txt.replace(
+            "passcode=\"00000000000000000000000000000000\"",
+            &format!("passcode=\"{passcode}\""),
+        );
+        let _ = fs::write(gp4_path, patched);
+    }
+}
+
+pub fn backport_pkg_with_progress<F>(
     pkg_path: &Path,
     target_fw: &str,
     out_dir: &Path,
     passcode: &str,
     optional_new_title: Option<&str>,
     cleanup_temp: bool,
-) -> Result<(PathBuf, usize)> {
+    on_progress: F,
+) -> Result<(PathBuf, usize)>
+where
+    F: Fn(u8, &str),
+{
     let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
         .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
     let work_dir = std::env::temp_dir().join(format!("storm_bp_{}_{}", target_fw.replace('.', "_"), rand::random::<u64>()));
     fs::create_dir_all(&work_dir)?;
     fs::create_dir_all(out_dir)?;
 
+    on_progress(10, "extracting");
     let pass = if passcode.len() == 32 { passcode } else { "00000000000000000000000000000000" };
     let mut ex = Command::new(&cmd_exe);
     hide_win(&mut ex);
     ex.args(["img_extract", "--passcode", pass]).arg(pkg_path).arg(&work_dir);
     let out = ex.output()?;
+    let mut extract_diag = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     if !out.status.success() {
         let mut ex2 = Command::new(&cmd_exe);
         hide_win(&mut ex2);
         ex2.args(["img_extract", "--no_passcode"]).arg(pkg_path).arg(&work_dir);
-        let _ = ex2.output()?;
+        let out2 = ex2.output()?;
+        extract_diag.push_str(&format!(
+            "\n--no_passcode:\n{}\n{}",
+            String::from_utf8_lossy(&out2.stdout),
+            String::from_utf8_lossy(&out2.stderr)
+        ));
     }
 
-    let sc0 = work_dir.join("Sc0");
+    merge_extracted_pkg_dirs(&work_dir)?;
     let sce_sys = work_dir.join("sce_sys");
-    if sc0.exists() && !sce_sys.exists() { let _ = fs::rename(&sc0, &sce_sys); }
-    let img0 = work_dir.join("Image0");
-    if img0.exists() {
-        for e in fs::read_dir(&img0)?.flatten() {
-            let dst = work_dir.join(e.file_name());
-            if !dst.exists() { let _ = fs::rename(e.path(), dst); }
-        }
-        let _ = fs::remove_dir_all(&img0);
-    }
-
     let sfo_path = sce_sys.join("param.sfo");
     if !sfo_path.is_file() {
         if cleanup_temp { let _ = fs::remove_dir_all(&work_dir); }
-        return Err(anyhow!("Extraction failed or invalid passcode (param.sfo missing)"));
+        let detail = extract_diag.trim().lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+        return Err(anyhow!("Extraction failed or invalid passcode (param.sfo missing): {detail}"));
     }
 
+    on_progress(45, "patching_sfo");
     let sfo_bytes = fs::read(&sfo_path)?;
     let mut doc = SfoDocument::parse(&sfo_bytes)?;
     let ver_u32 = fw_version_to_u32(target_fw);
     doc.set_int("PUBTOOL_VER", ver_u32);
     doc.set_int("SDK_VER", ver_u32);
     doc.set_int("SYSTEM_VER", ver_u32);
+    patch_pubtoolinfo_sdk_ver(&mut doc, ver_u32);
     if let Some(nt) = optional_new_title {
         if !nt.trim().is_empty() {
             doc.rename_all_titles(nt.trim(), false);
         }
     }
+    doc.normalize_for_orbis_build();
     let cid = doc.get_str("CONTENT_ID");
     let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
     fs::write(&sfo_path, doc.serialize(None)?)?;
 
+    on_progress(65, "patching_elf");
     let mut patch_count = 0usize;
     for entry in walkdir::WalkDir::new(&work_dir).into_iter().filter_map(|e| e.ok()) {
         if !entry.file_type().is_file() { continue; }
@@ -434,9 +462,12 @@ pub fn backport_pkg(
         }
     }
 
+    on_progress(80, "generating_gp4");
     let gp4_path = work_dir.join("project.gp4");
-    write_gp4(&work_dir, &gp4_path, &cid, &cat)?;
+    generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
+    apply_passcode_to_gp4(&gp4_path, pass);
 
+    on_progress(92, "building_pkg");
     let out_name = format!("{}-BP-{}.pkg", if cid.is_empty() { "PACKAGE" } else { &cid }, target_fw);
     let out_pkg = out_dir.join(out_name);
 
@@ -449,10 +480,140 @@ pub fn backport_pkg(
     if !bout.status.success() || !out_pkg.exists() {
         return Err(anyhow!("Backport build failed: {}", String::from_utf8_lossy(&bout.stderr)));
     }
+    on_progress(100, "done");
     Ok((out_pkg, patch_count))
 }
 
-/// Batch backport a single PKG for multiple target firmwares (e.g. user's "My List").
+pub fn backport_pkg(
+    pkg_path: &Path,
+    target_fw: &str,
+    out_dir: &Path,
+    passcode: &str,
+    optional_new_title: Option<&str>,
+    cleanup_temp: bool,
+) -> Result<(PathBuf, usize)> {
+    backport_pkg_with_progress(pkg_path, target_fw, out_dir, passcode, optional_new_title, cleanup_temp, |_, _| {})
+}
+
+/// Fast extract-once batch backport for multiple target firmwares (reuses extracted assets).
+pub fn backport_pkg_multi_with_progress<F>(
+    pkg_path: &Path,
+    target_fws: &[String],
+    out_dir: &Path,
+    passcode: &str,
+    optional_new_title: Option<&str>,
+    cleanup_temp: bool,
+    on_progress: F,
+) -> Result<Vec<(String, PathBuf, usize)>>
+where
+    F: Fn(u8, &str),
+{
+    let clean_fws: Vec<String> = target_fws.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    if clean_fws.is_empty() {
+        return Err(anyhow!("Target firmware list is empty"));
+    }
+    let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
+        .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
+    let work_dir = std::env::temp_dir().join(format!("storm_bp_batch_{}", rand::random::<u64>()));
+    fs::create_dir_all(&work_dir)?;
+    fs::create_dir_all(out_dir)?;
+
+    on_progress(8, "extracting");
+    let pass = if passcode.len() == 32 { passcode } else { "00000000000000000000000000000000" };
+    let mut ex = Command::new(&cmd_exe);
+    hide_win(&mut ex);
+    ex.args(["img_extract", "--passcode", pass]).arg(pkg_path).arg(&work_dir);
+    let out = ex.output()?;
+    let mut extract_diag = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    if !out.status.success() {
+        let mut ex2 = Command::new(&cmd_exe);
+        hide_win(&mut ex2);
+        ex2.args(["img_extract", "--no_passcode"]).arg(pkg_path).arg(&work_dir);
+        let out2 = ex2.output()?;
+        extract_diag.push_str(&format!(
+            "\n--no_passcode:\n{}\n{}",
+            String::from_utf8_lossy(&out2.stdout),
+            String::from_utf8_lossy(&out2.stderr)
+        ));
+    }
+
+    merge_extracted_pkg_dirs(&work_dir)?;
+    let sfo_path = work_dir.join("sce_sys").join("param.sfo");
+    if !sfo_path.is_file() {
+        if cleanup_temp { let _ = fs::remove_dir_all(&work_dir); }
+        let detail = extract_diag.trim().lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" | ");
+        return Err(anyhow!("Extraction failed or invalid passcode (param.sfo missing): {detail}"));
+    }
+
+    // Snapshot original param.sfo & executable binaries once so every target FW starts clean!
+    let orig_sfo = fs::read(&sfo_path)?;
+    let mut orig_bins: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    for entry in walkdir::WalkDir::new(&work_dir).into_iter().filter_map(|e| e.ok()) {
+        if !entry.file_type().is_file() { continue; }
+        let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if fname == "eboot.bin" || fname.ends_with(".prx") || fname.ends_with(".sprx") || fname.ends_with(".self") {
+            if let Ok(bytes) = fs::read(entry.path()) {
+                orig_bins.push((entry.path().to_path_buf(), bytes));
+            }
+        }
+    }
+
+    let mut results = Vec::new();
+    let total = clean_fws.len();
+    for (idx, fw) in clean_fws.iter().enumerate() {
+        let base_pct = 20u8 + ((idx * 75) / total) as u8;
+        on_progress(base_pct, fw);
+
+        let mut doc = SfoDocument::parse(&orig_sfo)?;
+        let ver_u32 = fw_version_to_u32(fw);
+        doc.set_int("PUBTOOL_VER", ver_u32);
+        doc.set_int("SDK_VER", ver_u32);
+        doc.set_int("SYSTEM_VER", ver_u32);
+        patch_pubtoolinfo_sdk_ver(&mut doc, ver_u32);
+        if let Some(nt) = optional_new_title {
+            if !nt.trim().is_empty() {
+                doc.rename_all_titles(nt.trim(), false);
+            }
+        }
+        doc.normalize_for_orbis_build();
+        let cid = doc.get_str("CONTENT_ID");
+        let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
+        fs::write(&sfo_path, doc.serialize(None)?)?;
+
+        let mut patch_count = 0usize;
+        for (bp, raw) in &orig_bins {
+            fs::write(bp, raw)?;
+            patch_count += patch_elf_firmware(bp, fw).unwrap_or(0);
+        }
+
+        let gp4_path = work_dir.join("project.gp4");
+        generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
+        apply_passcode_to_gp4(&gp4_path, pass);
+
+        let out_name = format!("{}-BP-{}.pkg", if cid.is_empty() { "PACKAGE" } else { &cid }, fw);
+        let out_pkg = out_dir.join(out_name);
+        let mut build = Command::new(&cmd_exe);
+        hide_win(&mut build);
+        build.args(["img_create", "--no_progress_bar"]).arg(&gp4_path).arg(&out_pkg);
+        let bout = build.output()?;
+        if !bout.status.success() || !out_pkg.exists() {
+            if cleanup_temp { let _ = fs::remove_dir_all(&work_dir); }
+            return Err(anyhow!("Backport build failed for {fw}: {}", String::from_utf8_lossy(&bout.stderr)));
+        }
+        results.push((fw.clone(), out_pkg, patch_count));
+    }
+
+    if cleanup_temp {
+        let _ = fs::remove_dir_all(&work_dir);
+    }
+    on_progress(100, "done");
+    Ok(results)
+}
+
 pub fn backport_pkg_multi(
     pkg_path: &Path,
     target_fws: &[String],
@@ -461,15 +622,5 @@ pub fn backport_pkg_multi(
     optional_new_title: Option<&str>,
     cleanup_temp: bool,
 ) -> Result<Vec<(String, PathBuf, usize)>> {
-    if target_fws.is_empty() {
-        return Err(anyhow!("Target firmware list is empty"));
-    }
-    let mut results = Vec::new();
-    for fw in target_fws {
-        let trimmed = fw.trim();
-        if trimmed.is_empty() { continue; }
-        let (out_pkg, patches) = backport_pkg(pkg_path, trimmed, out_dir, passcode, optional_new_title, cleanup_temp)?;
-        results.push((trimmed.to_string(), out_pkg, patches));
-    }
-    Ok(results)
+    backport_pkg_multi_with_progress(pkg_path, target_fws, out_dir, passcode, optional_new_title, cleanup_temp, |_, _| {})
 }

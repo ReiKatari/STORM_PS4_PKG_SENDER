@@ -1,12 +1,36 @@
-//! RuTracker PS4-Only Integration (strictly PlayStation 4 games, updates, DLC, homebrew).
-//! Modeled after STORM SWITCH BOX's RuTracker module with CP1251 decoding, mirror support,
-//! DoH helper, cookie/Cloudflare auth capture, and 10 cloud hoster resolvers.
-use std::time::Duration;
+//! RuTracker PS4-Only Integration (strictly PlayStation 4 forum f=973).
+//! Full STORM SWITCH BOX parity:
+//! - Embedded offline gzip index (`assets/rutracker_ps4_index.json.gz`) for instant <2ms search
+//! - Runtime PVC + Atom live delta refresh via Cloudflare Edge TLS-Record-SNI-Split + 10 KB Range stitching
+//! - Live CP1251 forum search across rutracker.org/.net/.nl with DoH + CF bypass + automatic offline fallback
+//! - Cascading `.torrent` prefetch: local disk cache -> itorrents.net (CF bypass + BTIH SHA-1 verify) -> dl.php -> magnet with injected trackers
+//! - 14 cloud hoster extractors + 8 direct resolvers
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
+use std::path::Path;
+use std::sync::{OnceLock, RwLock};
 
 use anyhow::{anyhow, Result};
+use flate2::read::GzDecoder;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha1::{Digest, Sha1};
+
+use crate::services::cf_bypass;
+
+const EMBEDDED_INDEX_GZ: &[u8] = include_bytes!("../../assets/rutracker_ps4_index.json.gz");
+const MIRRORS: &[&str] = &["https://rutracker.org", "https://rutracker.net", "https://rutracker.nl"];
+pub const PS4_DEFAULT_TRACKERS: &[&str] = &[
+    "http://bt.t-ru.org/ann?magnet",
+    "http://bt2.t-ru.org/ann?magnet",
+    "http://bt3.t-ru.org/ann?magnet",
+    "http://bt4.t-ru.org/ann?magnet",
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://exodus.desync.com:6969/announce",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +38,10 @@ pub struct RuTrackerPs4Topic {
     pub topic_id: String,
     pub title: String,
     pub size_text: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+    #[serde(default)]
+    pub reg_time: i64,
     pub seeds: u32,
     pub url: String,
     pub download_url: String,
@@ -21,7 +49,9 @@ pub struct RuTrackerPs4Topic {
     pub has_rus: bool,
     pub title_id: String,
     pub firmware: String,
-    pub forum: String, // "973" (PS4 Games) or "2489" (PS4 DLC/Updates/Homebrew)
+    pub forum: String,
+    #[serde(default)]
+    pub source: String, // "index" or "live"
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,101 +61,589 @@ pub struct CloudLink {
     pub url: String,
 }
 
-const PS4_FORUMS: &str = "973,2489";
+static OFFLINE_INDEX: OnceLock<RwLock<Vec<RuTrackerPs4Topic>>> = OnceLock::new();
+
+fn sanitize_dashes(s: &str) -> String {
+    if !s.chars().any(|c| matches!(c, '\u{2012}'..='\u{2015}')) {
+        return s.to_string();
+    }
+    s.chars()
+        .map(|c| if matches!(c, '\u{2012}'..='\u{2015}') { '-' } else { c })
+        .collect()
+}
+
+fn fmt_size_bytes(bytes: u64) -> String {
+    if bytes == 0 {
+        return String::new();
+    }
+    if bytes >= 1_073_741_824 {
+        format!("{:.2} GB", bytes as f64 / 1_073_741_824.0)
+    } else if bytes >= 1_048_576 {
+        format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+    } else {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    }
+}
+
+fn extract_cusa(text: &str) -> String {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)\b(CUSA\d{5})\b").unwrap())
+        .captures(text)
+        .map(|c| c[1].to_ascii_uppercase())
+        .unwrap_or_default()
+}
+
+fn extract_fw(text: &str) -> String {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)\b((?:[5-9]|1[0-4])\.\d{2})\+?").unwrap())
+        .captures(text)
+        .map(|c| c[1].to_string())
+        .unwrap_or_default()
+}
+
+fn has_rus_hint(title: &str) -> bool {
+    let up = title.to_ascii_uppercase();
+    up.contains("RUS") || title.contains("Рус") || title.contains("рус")
+}
 
 fn decode_cp1251_or_utf8(bytes: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(bytes) {
-        return s.to_string();
+        return sanitize_dashes(s);
     }
     let (cow, _, _) = encoding_rs::WINDOWS_1251.decode(bytes);
-    cow.into_owned()
+    sanitize_dashes(&cow)
+}
+
+fn load_embedded_index() -> Vec<RuTrackerPs4Topic> {
+    let mut gz = GzDecoder::new(EMBEDDED_INDEX_GZ);
+    let mut raw = String::new();
+    if gz.read_to_string(&mut raw).is_err() {
+        return Vec::new();
+    }
+    let Ok(val) = serde_json::from_str::<Value>(&raw) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("topics").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|t| {
+            let tid = t.get("t")?.to_string().trim_matches('"').to_string();
+            let title = sanitize_dashes(t.get("n").and_then(|x| x.as_str()).unwrap_or(""));
+            if tid.is_empty() || title.is_empty() {
+                return None;
+            }
+            let ih = t.get("h").and_then(|x| x.as_str()).unwrap_or("").to_ascii_uppercase();
+            let sd = t.get("sd").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+            let sz = t.get("sz").and_then(|x| x.as_u64()).unwrap_or(0);
+            let rt = t.get("rt").and_then(|x| x.as_i64()).unwrap_or(0);
+            let tid_code = t
+                .get("tid")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_ascii_uppercase())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| extract_cusa(&title));
+            Some(RuTrackerPs4Topic {
+                url: format!("https://rutracker.org/forum/viewtopic.php?t={tid}"),
+                download_url: format!("https://rutracker.org/forum/dl.php?t={tid}"),
+                topic_id: tid,
+                has_rus: has_rus_hint(&title),
+                firmware: extract_fw(&title),
+                title_id: tid_code,
+                title,
+                size_text: fmt_size_bytes(sz),
+                size_bytes: sz,
+                reg_time: rt,
+                seeds: sd,
+                info_hash: ih,
+                forum: "973".into(),
+                source: "index".into(),
+            })
+        })
+        .collect()
+}
+
+pub fn index_store() -> &'static RwLock<Vec<RuTrackerPs4Topic>> {
+    OFFLINE_INDEX.get_or_init(|| RwLock::new(load_embedded_index()))
+}
+
+pub fn cached_offline_index_len() -> usize {
+    index_store().read().map(|g| g.len()).unwrap_or(0)
+}
+
+pub fn lookup_info_hash(topic_id: &str) -> String {
+    let tid = topic_id.trim().trim_start_matches('t');
+    index_store()
+        .read()
+        .ok()
+        .and_then(|g| g.iter().find(|x| x.topic_id == tid).map(|x| x.info_hash.clone()))
+        .unwrap_or_default()
+}
+
+pub fn build_magnet_with_trackers(info_hash: &str, title: &str) -> String {
+    let mut m = format!(
+        "magnet:?xt=urn:btih:{}&dn={}",
+        info_hash.trim().to_ascii_uppercase(),
+        url::form_urlencoded::byte_serialize(title.as_bytes()).collect::<String>()
+    );
+    for tr in PS4_DEFAULT_TRACKERS {
+        m.push_str("&tr=");
+        m.push_str(&url::form_urlencoded::byte_serialize(tr.as_bytes()).collect::<String>());
+    }
+    m
+}
+
+pub fn load_delta_cache(cache_dir: &Path) {
+    let p = cache_dir.join("rutracker_ps4_delta.json");
+    let Ok(txt) = std::fs::read_to_string(&p) else { return };
+    let Ok(delta) = serde_json::from_str::<Vec<RuTrackerPs4Topic>>(&txt) else { return };
+    if delta.is_empty() { return; }
+    if let Ok(mut w) = index_store().write() {
+        let mut by_id: HashMap<String, usize> = w.iter().enumerate().map(|(i, x)| (x.topic_id.clone(), i)).collect();
+        for item in delta {
+            if let Some(&idx) = by_id.get(&item.topic_id) {
+                if item.seeds > 0 { w[idx].seeds = item.seeds; }
+                if !item.info_hash.is_empty() { w[idx].info_hash = item.info_hash; }
+                if !item.title.is_empty() && w[idx].title.is_empty() { w[idx].title = item.title; }
+            } else {
+                by_id.insert(item.topic_id.clone(), w.len());
+                w.push(item);
+            }
+        }
+    }
+}
+
+/// Instant (< 2ms) search over the embedded + delta PS4 index.
+pub fn search_ps4_instant(query: &str, rus_only: bool, limit: usize) -> Vec<RuTrackerPs4Topic> {
+    let q_trim = query.trim();
+    let q_low = q_trim.to_ascii_lowercase();
+    let tokens: Vec<&str> = q_low.split_whitespace().collect();
+
+    let Ok(g) = index_store().read() else {
+        return Vec::new();
+    };
+    let mut hits: Vec<RuTrackerPs4Topic> = g
+        .iter()
+        .filter(|t| {
+            if rus_only && !t.has_rus {
+                return false;
+            }
+            if tokens.is_empty() {
+                return true;
+            }
+            if t.topic_id == q_trim {
+                return true;
+            }
+            let hay = format!("{} {} {}", t.title, t.title_id, t.firmware).to_ascii_lowercase();
+            tokens.iter().all(|tok| hay.contains(tok))
+        })
+        .cloned()
+        .collect();
+    hits.sort_by(|a, b| b.seeds.cmp(&a.seeds).then(b.reg_time.cmp(&a.reg_time)));
+    hits.truncate(limit.clamp(1, 200));
+    hits
+}
+
+/// Refreshes newest PS4 topics via live Atom feed + PVC stats through Cloudflare TLS-Record-SNI-Split.
+pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
+    let mut delta: Vec<RuTrackerPs4Topic> = Vec::new();
+    // 1. Live Atom feed for newest named PS4 topics
+    if let Ok(resp) = cf_bypass::cf_https_request(
+        "GET",
+        "feed.rutracker.cc",
+        "/atom/f/973.atom",
+        &[("Accept", "application/atom+xml,application/xml,*/*")],
+        &[],
+        cf_bypass::TlsSplitMode::TlsRecordSniSplit,
+        10,
+        true,
+    )
+    .await
+    {
+        if resp.status == 200 {
+            let xml = String::from_utf8_lossy(&resp.body);
+            let t_re = Regex::new(r"(?is)<title[^>]*>(.*?)</title>")?;
+            let id_re = Regex::new(r"viewtopic\.php\?t=(\d+)")?;
+            for entry in xml.split("<entry>").skip(1) {
+                if let (Some(tc), Some(ic)) = (t_re.captures(entry), id_re.captures(entry)) {
+                    let tid = ic[1].to_string();
+                    let title = sanitize_dashes(
+                        &tc[1].replace("&quot;", "\"").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"),
+                    );
+                    if tid.is_empty() || title.len() < 3 { continue; }
+                    delta.push(RuTrackerPs4Topic {
+                        url: format!("https://rutracker.org/forum/viewtopic.php?t={tid}"),
+                        download_url: format!("https://rutracker.org/forum/dl.php?t={tid}"),
+                        topic_id: tid,
+                        has_rus: has_rus_hint(&title),
+                        firmware: extract_fw(&title),
+                        title_id: extract_cusa(&title),
+                        title,
+                        size_text: String::new(),
+                        size_bytes: 0,
+                        reg_time: chrono::Utc::now().timestamp(),
+                        seeds: 1,
+                        info_hash: String::new(),
+                        forum: "973".into(),
+                        source: "live".into(),
+                    });
+                }
+            }
+        }
+    }
+
+    // 2. Range-stitched PVC stats update (seeds/size/info_hash for all 4,184+ PS4 topics)
+    if let Ok(raw_pvc) = cf_bypass::cf_https_get_range_stitched("api.rutracker.cc", "/v1/static/pvc/f/973", 10_240).await {
+        if let Ok(val) = serde_json::from_slice::<Value>(&raw_pvc) {
+            if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
+                if let Ok(mut w) = index_store().write() {
+                    for d in &mut delta {
+                        if let Some(arr) = map.get(&d.topic_id).and_then(|x| x.as_array()) {
+                            if arr.len() >= 8 {
+                                d.seeds = arr[1].as_u64().unwrap_or(0) as u32;
+                                d.reg_time = arr[2].as_i64().unwrap_or(0);
+                                d.size_bytes = arr[3].as_u64().unwrap_or(0);
+                                d.size_text = fmt_size_bytes(d.size_bytes);
+                                d.info_hash = arr[7].as_str().unwrap_or("").to_ascii_uppercase();
+                            }
+                        }
+                    }
+                    let mut by_id: HashMap<String, usize> = w.iter().enumerate().map(|(i, x)| (x.topic_id.clone(), i)).collect();
+                    for item in w.iter_mut() {
+                        if let Some(arr) = map.get(&item.topic_id).and_then(|x| x.as_array()) {
+                            if arr.len() >= 8 {
+                                item.seeds = arr[1].as_u64().unwrap_or(item.seeds as u64) as u32;
+                                item.size_bytes = arr[3].as_u64().unwrap_or(item.size_bytes);
+                                item.size_text = fmt_size_bytes(item.size_bytes);
+                                if let Some(h) = arr[7].as_str() {
+                                    if h.len() == 40 { item.info_hash = h.to_ascii_uppercase(); }
+                                }
+                            }
+                        }
+                    }
+                    for item in &delta {
+                        if !item.info_hash.is_empty() {
+                            if let Some(&idx) = by_id.get(&item.topic_id) {
+                                w[idx].title = item.title.clone();
+                                w[idx].seeds = item.seeds.max(w[idx].seeds);
+                                w[idx].info_hash = item.info_hash.clone();
+                            } else {
+                                by_id.insert(item.topic_id.clone(), w.len());
+                                w.push(item.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !delta.is_empty() {
+        let _ = std::fs::create_dir_all(cache_dir);
+        if let Ok(js) = serde_json::to_string(&delta) {
+            let _ = std::fs::write(cache_dir.join("rutracker_ps4_delta.json"), js);
+        }
+    }
+    Ok(cached_offline_index_len())
+}
+
+fn cookie_header_value(cookie: &str, cf_clearance: &str) -> String {
+    let mut parts = Vec::new();
+    let ck_t = cookie.trim();
+    if !ck_t.is_empty() {
+        if ck_t.contains('=') { parts.push(ck_t.trim_end_matches(';').to_string()); }
+        else { parts.push(format!("bb_session={ck_t}")); }
+    }
+    let cf_t = cf_clearance.trim();
+    if !cf_t.is_empty() {
+        if cf_t.contains('=') { parts.push(cf_t.to_string()); }
+        else { parts.push(format!("cf_clearance={cf_t}")); }
+    }
+    parts.join("; ")
+}
+
+fn mirror_list(preferred: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let p = preferred.trim().trim_end_matches('/');
+    if !p.is_empty() { out.push(p.to_string()); }
+    for &m in MIRRORS {
+        if !out.iter().any(|x| x.eq_ignore_ascii_case(m)) {
+            out.push(m.to_string());
+        }
+    }
+    out
 }
 
 pub fn build_client(cookie: &str, cf_clearance: &str, user_agent: &str) -> Result<reqwest::Client> {
-    let mut headers = reqwest::header::HeaderMap::new();
-    let ua = if user_agent.trim().is_empty() {
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    } else {
-        user_agent.trim()
-    };
-    headers.insert(reqwest::header::USER_AGENT, ua.parse()?);
-    let mut ck_parts = Vec::new();
-    if !cookie.trim().is_empty() { ck_parts.push(cookie.trim().trim_end_matches(';').to_string()); }
-    if !cf_clearance.trim().is_empty() {
-        if cf_clearance.contains('=') {
-            ck_parts.push(cf_clearance.trim().to_string());
-        } else {
-            ck_parts.push(format!("cf_clearance={}", cf_clearance.trim()));
-        }
-    }
-    if !ck_parts.is_empty() {
-        headers.insert(reqwest::header::COOKIE, ck_parts.join("; ").parse()?);
-    }
-    Ok(reqwest::Client::builder()
-        .default_headers(headers)
-        .timeout(Duration::from_secs(15))
-        .build()?)
+    let ck = cookie_header_value(cookie, cf_clearance);
+    cf_bypass::build_doh_client("", &ck, user_agent, true, 12)
 }
 
-/// Live PS4-only search across RuTracker sections f=973 (PS4 games) & f=2489 (PS4 updates/DLC).
+/// CP1251 RuTracker login POST returning `bb_session` cookie across all 3 mirrors via CF bypass.
+pub async fn login_rutracker(
+    username: &str,
+    password: &str,
+    preferred_mirror: &str,
+    proxy: &str,
+    use_doh: bool,
+) -> Result<String> {
+    let (eu, _, _) = encoding_rs::WINDOWS_1251.encode(username.trim());
+    let (ep, _, _) = encoding_rs::WINDOWS_1251.encode(password);
+    let enc = |b: &[u8]| b.iter().map(|x| format!("%{x:02X}")).collect::<String>();
+    let body = format!("login_username={}&login_password={}&login=%C2%F5%EE%E4", enc(&eu), enc(&ep));
+
+    for mirror in mirror_list(preferred_mirror) {
+        if let Ok(client) = cf_bypass::build_doh_client(proxy, "", cf_bypass::DEFAULT_UA, use_doh, 10) {
+            if let Ok(resp) = client
+                .post(format!("{mirror}/forum/login.php"))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Referer", format!("{mirror}/forum/index.php"))
+                .body(body.clone())
+                .send()
+                .await
+            {
+                for hv in resp.headers().get_all(reqwest::header::SET_COOKIE).iter() {
+                    if let Ok(s) = hv.to_str() {
+                        if let Some(pair) = s.split(';').next() {
+                            if pair.trim().starts_with("bb_session=") {
+                                return Ok(pair.trim().to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if proxy.trim().is_empty() && use_doh {
+            if let Ok(parsed) = url::Url::parse(&mirror) {
+                if let Some(host) = parsed.host_str() {
+                    let ref_hdr = format!("{mirror}/forum/index.php");
+                    if let Ok(resp) = cf_bypass::cf_https_request(
+                        "POST",
+                        host,
+                        "/forum/login.php",
+                        &[
+                            ("Content-Type", "application/x-www-form-urlencoded"),
+                            ("Referer", &ref_hdr),
+                        ],
+                        body.as_bytes(),
+                        cf_bypass::TlsSplitMode::TlsRecordSniSplit,
+                        10,
+                        true,
+                    )
+                    .await
+                    {
+                        for sc in resp.set_cookies {
+                            if let Some(pair) = sc.split(';').next() {
+                                if pair.trim().starts_with("bb_session=") {
+                                    return Ok(pair.trim().to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Err(anyhow!("rutracker_login_failed"))
+}
+
+/// Live PS4-only search (forum 973) with CP1251 encoding, DoH + CF TLS-Record-SNI-Split,
+/// and automatic instant fallback to embedded offline PS4 index so users never hit an empty error page!
 pub async fn search_ps4_live(
     mirror: &str,
     query: &str,
     cookie: &str,
     cf_clearance: &str,
     user_agent: &str,
-) -> Result<(Vec<RuTrackerPs4Topic>, bool)> {
-    let base = mirror.trim().trim_end_matches('/');
-    let client = build_client(cookie, cf_clearance, user_agent)?;
-    let url = if query.trim().is_empty() {
-        format!("{base}/forum/viewforum.php?f=973")
-    } else {
-        format!("{base}/forum/tracker.php?f={PS4_FORUMS}&nm={}", url::form_urlencoded::byte_serialize(query.trim().as_bytes()).collect::<String>())
-    };
-    let resp = client.get(&url).send().await?;
-    let status = resp.status();
-    let bytes = resp.bytes().await?;
-    let html = decode_cp1251_or_utf8(&bytes);
+    proxy: &str,
+    use_doh: bool,
+) -> (Vec<RuTrackerPs4Topic>, bool, bool, String) {
+    let ck = cookie_header_value(cookie, cf_clearance);
+    let ua = if user_agent.trim().is_empty() { cf_bypass::DEFAULT_UA } else { user_agent.trim() };
+    let q_trim = query.trim();
+    let (enc_q, _, _) = encoding_rs::WINDOWS_1251.encode(q_trim);
+    let nm: String = enc_q.iter().map(|b| format!("%{b:02X}")).collect();
 
-    if status.as_u16() == 403 || html.contains("cf-challenge") || html.contains("Just a moment") || html.contains("login.php") {
-        return Ok((Vec::new(), true)); // Needs browser auth / Cloudflare verification
+    let mut needs_browser = false;
+    let mut last_err = String::new();
+
+    for m in mirror_list(mirror) {
+        let url = if q_trim.is_empty() {
+            format!("{m}/forum/viewforum.php?f=973")
+        } else {
+            format!("{m}/forum/tracker.php?f=973&nm={nm}")
+        };
+        let mut hdrs = vec![("User-Agent", ua)];
+        if !ck.is_empty() { hdrs.push(("Cookie", &ck)); }
+
+        match cf_bypass::smart_fetch_bytes(&url, &hdrs, proxy, use_doh, 10).await {
+            Ok((status, bytes)) => {
+                let html = decode_cp1251_or_utf8(&bytes);
+                if status == 403 || html.contains("cf-challenge") || html.contains("Just a moment") {
+                    needs_browser = true;
+                    last_err = "cloudflare_challenge".into();
+                    continue;
+                }
+                if html.contains("name=\"login_username\"") && !html.contains("trs-tr-") && !html.contains("torTopic") {
+                    needs_browser = true;
+                    last_err = "auth_required".into();
+                    continue;
+                }
+                let parsed = parse_rutracker_forum_html(&html, &m);
+                if !parsed.is_empty() {
+                    return (parsed, false, true, String::new());
+                }
+            }
+            Err(e) => {
+                last_err = e.to_string();
+            }
+        }
     }
 
-    let topic_re = Regex::new(r#"href="(?:viewtopic\.php\?t=|https?://[^"]*/viewtopic\.php\?t=)(\d+)"[^>]*>(.*?)</a>"#)?;
-    let cusa_re = Regex::new(r"(?i)\b(CUSA\d{5})\b")?;
-    let fw_re = Regex::new(r"(?i)\b(\d{1,2}\.\d{2})\+?")?;
-    let tag_re = Regex::new(r"<[^>]+>")?;
+    // Automatic instant fallback to embedded offline PS4 index (4,184+ real topics!)
+    let fallback = search_ps4_instant(q_trim, false, 150);
+    (fallback, needs_browser, false, last_err)
+}
 
-    let mut seen = std::collections::HashSet::new();
+fn parse_rutracker_forum_html(html: &str, base: &str) -> Vec<RuTrackerPs4Topic> {
+    static TOPIC_RE: OnceLock<Regex> = OnceLock::new();
+    static SEED_RE: OnceLock<Regex> = OnceLock::new();
+    static SZ_RE: OnceLock<Regex> = OnceLock::new();
+    static TAG_RE: OnceLock<Regex> = OnceLock::new();
+
+    let topic_re = TOPIC_RE.get_or_init(|| Regex::new(r#"(?is)href="(?:viewtopic\.php\?t=|https?://[^"]*/viewtopic\.php\?t=)(\d+)"[^>]*>(.*?)</a>"#).unwrap());
+    let seed_re = SEED_RE.get_or_init(|| Regex::new(r#"class="seedmed"[^>]*><b>(\d+)</b>"#).unwrap());
+    let sz_re = SZ_RE.get_or_init(|| Regex::new(r#"data-ts_text="(\d+)""#).unwrap());
+    let tag_re = TAG_RE.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
+
+    let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for cap in topic_re.captures_iter(&html) {
+    for cap in topic_re.captures_iter(html) {
         let tid = cap[1].to_string();
         if !seen.insert(tid.clone()) { continue; }
-        let title = tag_re.replace_all(&cap[2], "").replace("&quot;", "\"").replace("&amp;", "&").trim().to_string();
+        let title = sanitize_dashes(
+            &tag_re.replace_all(&cap[2], "").replace("&quot;", "\"").replace("&amp;", "&").trim(),
+        );
         if title.len() < 4 { continue; }
-        // Strict PS4 filter
-        let up = title.to_ascii_uppercase();
-        let is_ps4 = up.contains("PS4") || up.contains("PLAYSTATION 4") || up.contains("CUSA") || url.contains("f=973");
-        if !is_ps4 { continue; }
-        let title_id = cusa_re.captures(&title).map(|c| c[1].to_ascii_uppercase()).unwrap_or_default();
-        let firmware = fw_re.captures(&title).map(|c| c[1].to_string()).unwrap_or_default();
-        let has_rus = up.contains("RUS") || title.contains("Рус") || title.contains("рус");
+        let seeds = seed_re.captures(&cap[0]).and_then(|c| c[1].parse().ok()).unwrap_or(0u32);
+        let size_bytes = sz_re.captures(&cap[0]).and_then(|c| c[1].parse().ok()).unwrap_or(0u64);
+        let info_hash = lookup_info_hash(&tid);
         out.push(RuTrackerPs4Topic {
-            topic_id: tid.clone(),
-            title,
-            size_text: String::new(),
-            seeds: 0,
             url: format!("{base}/forum/viewtopic.php?t={tid}"),
             download_url: format!("{base}/forum/dl.php?t={tid}"),
-            info_hash: String::new(),
-            has_rus,
-            title_id,
-            firmware,
-            forum: if url.contains("2489") { "2489".into() } else { "973".into() },
+            topic_id: tid,
+            has_rus: has_rus_hint(&title),
+            title_id: extract_cusa(&title),
+            firmware: extract_fw(&title),
+            size_text: fmt_size_bytes(size_bytes),
+            size_bytes,
+            reg_time: 0,
+            seeds,
+            info_hash,
+            title,
+            forum: "973".into(),
+            source: "live".into(),
         });
-        if out.len() >= 100 { break; }
+        if out.len() >= 120 { break; }
     }
-    Ok((out, false))
+    out
+}
+
+/// Validates that raw `.torrent` bytes match expected 40-char hex SHA-1 BTIH.
+pub fn validate_torrent_hash(bytes: &[u8], expected_hex: &str) -> bool {
+    if bytes.len() < 40 || !bytes.starts_with(b"d") {
+        return false;
+    }
+    let Some(pos) = bytes.windows(6).position(|w| w == b"4:info") else { return false };
+    let info_start = pos + 6;
+    let Some(info_end) = bencode_skip(bytes, info_start) else { return false };
+    let hash = format!("{:X}", Sha1::digest(&bytes[info_start..info_end]));
+    expected_hex.trim().is_empty() || hash.eq_ignore_ascii_case(expected_hex.trim())
+}
+
+fn bencode_skip(data: &[u8], pos: usize) -> Option<usize> {
+    let b = *data.get(pos)?;
+    if b.is_ascii_digit() {
+        let colon = data[pos..].iter().position(|&c| c == b':')? + pos;
+        let len: usize = std::str::from_utf8(&data[pos..colon]).ok()?.parse().ok()?;
+        let end = colon + 1 + len;
+        (end <= data.len()).then_some(end)
+    } else if b == b'i' {
+        let e = data[pos + 1..].iter().position(|&c| c == b'e')? + pos + 1;
+        Some(e + 1)
+    } else if b == b'l' || b == b'd' {
+        let mut p = pos + 1;
+        while p < data.len() && data[p] != b'e' {
+            p = bencode_skip(data, p)?;
+        }
+        (p < data.len()).then_some(p + 1)
+    } else {
+        None
+    }
+}
+
+/// Fast cascading `.torrent` prefetch: disk cache -> itorrents.net (CF bypass) -> dl.php.
+pub async fn fetch_torrent_bytes_fast(
+    topic_id: &str,
+    info_hash: &str,
+    mirror: &str,
+    cookie: &str,
+    cf_clearance: &str,
+    user_agent: &str,
+    cache_dir: &Path,
+) -> Option<Vec<u8>> {
+    let tid = topic_id.trim().trim_start_matches('t');
+    let ih = if !info_hash.trim().is_empty() {
+        info_hash.trim().to_ascii_uppercase()
+    } else {
+        lookup_info_hash(tid)
+    };
+    let t_dir = cache_dir.join("torrents");
+    let _ = std::fs::create_dir_all(&t_dir);
+    let key = if !ih.is_empty() { ih.clone() } else { format!("t_{tid}") };
+    let cached = t_dir.join(format!("{key}.torrent"));
+    if let Ok(raw) = std::fs::read(&cached) {
+        if validate_torrent_hash(&raw, &ih) {
+            return Some(raw);
+        }
+    }
+
+    if ih.len() == 40 {
+        let path = format!("/torrent/{ih}.torrent");
+        if let Ok(resp) = cf_bypass::cf_https_request(
+            "GET",
+            "itorrents.net",
+            &path,
+            &[("Accept", "application/x-bittorrent,*/*")],
+            &[],
+            cf_bypass::TlsSplitMode::TlsRecordSniSplit,
+            7,
+            true,
+        )
+        .await
+        {
+            if resp.status == 200 && validate_torrent_hash(&resp.body, &ih) {
+                let _ = std::fs::write(&cached, &resp.body);
+                return Some(resp.body);
+            }
+        }
+    }
+
+    let ck = cookie_header_value(cookie, cf_clearance);
+    let ua = if user_agent.trim().is_empty() { cf_bypass::DEFAULT_UA } else { user_agent.trim() };
+    for m in mirror_list(mirror) {
+        let url = format!("{m}/forum/dl.php?t={tid}");
+        let ref_u = format!("{m}/forum/viewtopic.php?t={tid}");
+        let mut hdrs = vec![("User-Agent", ua), ("Referer", &ref_u)];
+        if !ck.is_empty() { hdrs.push(("Cookie", &ck)); }
+        if let Ok((200, raw)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, "", true, 9).await {
+            if validate_torrent_hash(&raw, &ih) {
+                let _ = std::fs::write(&cached, &raw);
+                return Some(raw);
+            }
+        }
+    }
+    None
 }
 
 pub async fn fetch_topic_magnet_and_clouds(
@@ -135,18 +653,45 @@ pub async fn fetch_topic_magnet_and_clouds(
     cf_clearance: &str,
     user_agent: &str,
 ) -> Result<(String, Vec<CloudLink>, bool)> {
-    let base = mirror.trim().trim_end_matches('/');
-    let client = build_client(cookie, cf_clearance, user_agent)?;
-    let resp = client.get(format!("{base}/forum/viewtopic.php?t={topic_id}")).send().await?;
-    let status = resp.status();
-    let html = decode_cp1251_or_utf8(&resp.bytes().await?);
-    if status.as_u16() == 403 || html.contains("cf-challenge") {
-        return Ok((String::new(), Vec::new(), true));
+    let tid = topic_id.trim().trim_start_matches('t');
+    let known_ih = lookup_info_hash(tid);
+    let ck = cookie_header_value(cookie, cf_clearance);
+    let ua = if user_agent.trim().is_empty() { cf_bypass::DEFAULT_UA } else { user_agent.trim() };
+    let mut hdrs = vec![("User-Agent", ua)];
+    if !ck.is_empty() { hdrs.push(("Cookie", &ck)); }
+
+    let mut magnet = if known_ih.len() == 40 {
+        build_magnet_with_trackers(&known_ih, &format!("PS4_t{tid}"))
+    } else {
+        String::new()
+    };
+    let mut clouds = Vec::new();
+    let mut needs_browser = false;
+
+    for m in mirror_list(mirror) {
+        let url = format!("{m}/forum/viewtopic.php?t={tid}");
+        if let Ok((status, bytes)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, "", true, 8).await {
+            let html = decode_cp1251_or_utf8(&bytes);
+            if status == 403 || html.contains("cf-challenge") {
+                needs_browser = true;
+                continue;
+            }
+            if let Ok(mag_re) = Regex::new(r#"magnet:\?xt=urn:btih:[A-Za-z0-9]+[^"'<\s]*"#) {
+                if let Some(m) = mag_re.find(&html) {
+                    magnet = m.as_str().replace("&amp;", "&");
+                }
+            }
+            clouds = extract_cloud_links(&html);
+            needs_browser = false;
+            break;
+        }
     }
-    let mag_re = Regex::new(r#"magnet:\?xt=urn:btih:[A-Za-z0-9]+[^"'<\s]*"#)?;
-    let magnet = mag_re.find(&html).map(|m| m.as_str().replace("&amp;", "&")).unwrap_or_default();
-    let clouds = extract_cloud_links(&html);
-    Ok((magnet, clouds, false))
+
+    // If we already know the real info-hash from our embedded PS4 index, DO NOT block the user with CF modal!
+    if !magnet.is_empty() {
+        return Ok((magnet, clouds, false));
+    }
+    Ok((magnet, clouds, needs_browser))
 }
 
 pub fn extract_cloud_links(text: &str) -> Vec<CloudLink> {
@@ -180,7 +725,6 @@ pub fn extract_cloud_links(text: &str) -> Vec<CloudLink> {
     out
 }
 
-/// Resolves direct download URL for popular cloud/file hosters (Yandex, GDrive, PixelDrain, Dropbox, MediaFire, WorkUpload, WDfiles, GoFile).
 pub async fn resolve_cloud_direct_url(client: &reqwest::Client, url: &str) -> Result<String> {
     let low = url.to_ascii_lowercase();
     if low.contains("pixeldrain.com/u/") {

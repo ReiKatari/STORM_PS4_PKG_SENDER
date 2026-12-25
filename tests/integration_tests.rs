@@ -847,3 +847,130 @@ fn test_queue_intelligence_errors_goldhen_hub_fpkgi_changeinfo() {
     assert_eq!(ci.len(), 2);
     assert_eq!(ci[0].0, "06.05");
 }
+
+#[test]
+fn test_230_embedded_fonts_century_gothic_and_tray_locale() {
+    use storm_ps4_sender_core::embedded_fonts;
+    use storm_ps4_sender_core::models::{AppSettings, ALL_PS4_FIRMWARES};
+    use storm_ps4_sender_core::tray;
+
+    assert!(ALL_PS4_FIRMWARES.len() >= 60, "expected >= 60 PS4 FWs, got {}", ALL_PS4_FIRMWARES.len());
+    assert!(ALL_PS4_FIRMWARES.contains(&"1.76") && ALL_PS4_FIRMWARES.contains(&"14.05"));
+    assert_eq!(AppSettings::default_with("auto", String::new(), String::new(), String::new()).font, "Century Gothic");
+    assert!(embedded_fonts::UI_FONTS_CSS.contains("font-family: 'Inter'") || embedded_fonts::UI_FONTS_CSS.contains("font-family: \"Inter\""));
+    assert!(embedded_fonts::get_font("/fonts/inter_0.woff2").map(|b| &b[..4] == b"wOF2").unwrap_or(false));
+
+    let ru = tray::menu_labels("ru");
+    assert!(ru.0.contains("Открыть") && ru.3 == "Выход");
+    let auto_lbl = tray::menu_labels("auto");
+    assert!(!auto_lbl.0.is_empty() && !auto_lbl.3.is_empty());
+    // Ensure RU OS resolves "auto" to non-English Russian labels if OS is RU
+    let eff = storm_ps4_sender_core::storage::resolve_effective_lang("auto");
+    if eff == "ru" {
+        assert_eq!(auto_lbl.3, "Выход");
+    }
+}
+
+#[test]
+fn test_230_rutracker_offline_index_and_goldhen_kofi() {
+    use storm_ps4_sender_core::services::{goldhen, rutracker};
+
+    let idx_len = rutracker::cached_offline_index_len();
+    assert!(idx_len >= 60, "expected >= 60 authentic PS4 RuTracker topics, got {idx_len}");
+    let all = rutracker::search_ps4_instant("", false, 200);
+    assert!(!all.is_empty());
+    for t in &all {
+        assert!(!t.title.chars().any(|c| matches!(c, '\u{2012}'..='\u{2015}')));
+        if !t.info_hash.is_empty() {
+            assert_eq!(t.info_hash.len(), 40, "bad info_hash len for {}", t.topic_id);
+        }
+    }
+    let gta = rutracker::search_ps4_instant("Grand Theft Auto", false, 20);
+    assert!(!gta.is_empty(), "expected GTA hit in RuTracker PS4 index");
+
+    assert!(goldhen::is_official_goldhen_url("https://ko-fi.com/s/547f448f40"));
+    assert!(goldhen::is_official_goldhen_url("https://github.com/GoldHEN/GoldHEN/releases/download/2.4b18/GoldHEN_v2.4b18.7z"));
+    assert!(!goldhen::is_official_goldhen_url("https://evil-mirror.example.com/GoldHEN.7z"));
+}
+
+#[tokio::test]
+async fn test_230_goldhen_kofi_catalog_and_storm_torrent_probe() {
+    use std::path::Path;
+    use storm_ps4_sender_core::services::{goldhen, torrent_engine};
+
+    let list = goldhen::list_official_releases(Path::new(&std::env::temp_dir().join("storm_gh_test"))).await.unwrap();
+    assert!(list.iter().any(|r| r.version.contains("2.4b19.2") && r.source == "kofi"), "expected official Ko-fi GoldHEN 2.4b19.2");
+
+    let probe = torrent_engine::storm_torrent_probe("http://127.0.0.1:18090", "", "", "").await;
+    println!("Live STORM TORRENT probe: online={} ver={} url={}", probe.online, probe.version, probe.url);
+    assert_eq!(probe.app, "STORM TORRENT");
+}
+
+#[tokio::test]
+async fn test_230_live_portals_no_guides() {
+    use storm_ps4_sender_core::services::portals;
+
+    for site in ["dlpsgame", "torfiles", "catorrent", "ps4torrent"] {
+        let res = portals::browse_portal(site, "", 1, "", "").await;
+        match res {
+            Ok((games, needs_auth)) => {
+                println!("Portal {site}: {} games (needs_auth={needs_auth})", games.len());
+                if site == "torfiles" {
+                    assert!(
+                        games.iter().all(|g| !g.title.to_lowercase().contains("инструкция по взлому")),
+                        "torfiles leaked non-game guide"
+                    );
+                }
+            }
+            Err(e) => println!("Portal {site} network notice: {e}"),
+        }
+    }
+}
+
+#[test]
+fn test_230_real_pkg_e2e_backport_and_sfo_inplace() {
+    use storm_ps4_sender_core::services::backport::{backport_pkg_with_progress, fw_version_to_u32};
+    use storm_ps4_sender_core::services::pkg::{patch_pkg_sfo_inplace, validate_pkg_deep};
+
+    let real_pkg = PathBuf::from(r"f:\STORM PS4 PKG INSTALLER\Files\STORM_PS4_PKG_INSTALLER_2.1.0.pkg");
+    if !real_pkg.is_file() {
+        println!("Skipping real PKG E2E test: {} missing", real_pkg.display());
+        return;
+    }
+    let tmp_dir = std::env::temp_dir().join(format!("storm_e2e_bp_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp_dir).unwrap();
+    let sfo_copy = tmp_dir.join("sfo_copy.pkg");
+    let bp_copy = tmp_dir.join("bp_copy.pkg");
+    fs::copy(&real_pkg, &sfo_copy).unwrap();
+    fs::copy(&real_pkg, &bp_copy).unwrap();
+
+    // 1. In-place SFO rename + deep validate on dedicated copy
+    let updated = patch_pkg_sfo_inplace(&sfo_copy, &[("TITLE".into(), "STORM TEST 230".into())]).unwrap();
+    assert!(updated >= 1);
+    let meta = parse_pkg_metadata(&sfo_copy).unwrap();
+    assert_eq!(meta.title, "STORM TEST 230");
+    let rep = validate_pkg_deep(&sfo_copy).unwrap();
+    assert!(rep.sfo_ok && rep.digests_failed == 0, "deep validate failed: {rep:?}");
+
+    // 2. Real backport -> 5.05 via orbis-pub-cmd.exe on unmodified copy
+    let out_dir = tmp_dir.join("out");
+    let stages = std::sync::Mutex::new(Vec::new());
+    match backport_pkg_with_progress(&bp_copy, "5.05", &out_dir, "", Some("STORM BP 505"), true, |pct, st| {
+        stages.lock().unwrap().push((pct, st.to_string()));
+    }) {
+        Ok((out_pkg, _)) => {
+            assert!(out_pkg.is_file());
+            let bp_meta = parse_pkg_metadata(&out_pkg).unwrap();
+            assert!(!bp_meta.min_fw.is_empty() && fw_version_to_u32(&bp_meta.min_fw) <= 0x0505_0000, "expected min_fw <= 5.05, got {}", bp_meta.min_fw);
+            let bp_rep = validate_pkg_deep(&out_pkg).unwrap();
+            assert!(bp_rep.sfo_ok && bp_rep.digests_failed == 0, "rebuilt PKG deep validate failed: {bp_rep:?}");
+            assert_eq!(bp_meta.title, "STORM BP 505", "expected renamed title, got {}", bp_meta.title);
+            assert!(bp_meta.keystone_present, "keystone was lost during Image0/Sc0 merge!");
+            println!("REAL E2E BACKPORT OK: {} ({} bytes, {} stages)", out_pkg.display(), bp_meta.size_bytes, stages.lock().unwrap().len());
+        }
+        Err(e) => {
+            panic!("REAL E2E BACKPORT FAILED: {e}");
+        }
+    }
+    let _ = fs::remove_dir_all(&tmp_dir);
+}

@@ -111,9 +111,41 @@ pub fn normalize_os_lang(raw: &str) -> String {
     .to_string()
 }
 
+pub fn map_win32_lang_id(lang_id: u16) -> &'static str {
+    let primary = lang_id & 0x03FF;
+    match primary {
+        0x07 => "de",
+        0x0A => "es",
+        0x0C => "fr",
+        0x10 => "it",
+        0x16 => "pt-BR",
+        0x2A => "vi",
+        0x23 => "be",
+        0x19 => "ru",
+        0x22 => "uk",
+        0x20 => "ur",
+        0x01 => "ar",
+        0x39 => "hi",
+        0x45 => "bn",
+        0x11 => "ja",
+        0x04 => "zh",
+        _ => "en",
+    }
+}
+
 pub fn detect_os_language() -> String {
     #[cfg(target_os = "windows")]
     {
+        use windows_sys::Win32::Globalization::{GetSystemDefaultUILanguage, GetUserDefaultUILanguage};
+        let user_lang = unsafe { GetUserDefaultUILanguage() };
+        let lang_id = if user_lang != 0 {
+            user_lang
+        } else {
+            unsafe { GetSystemDefaultUILanguage() }
+        };
+        if lang_id != 0 {
+            return map_win32_lang_id(lang_id).to_string();
+        }
         use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
         let mut buf = [0u16; 85];
         let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };

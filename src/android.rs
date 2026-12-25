@@ -43,7 +43,16 @@ impl HostBridge for AndroidHostBridge {
             }
             UserEvent::OpenAuthBrowser { site, url } => self.emit("action", json!({ "action": "authBrowser", "site": site, "url": url })),
             UserEvent::KlogLine(v) => self.emit("klog_line", *v),
-            UserEvent::ExternalArg(s) => self.emit("picked", json!(s)),
+            UserEvent::BackportProgress { percent, stage } => self.emit("backport_progress", json!({ "percent": percent, "stage": stage })),
+            UserEvent::GoldHenUpdated => self.emit("goldhen_updated", json!({})),
+            UserEvent::OpenKofiGoldHen { url, .. } => self.emit("action", json!({ "action": "openExternal", "url": url })),
+            UserEvent::ExternalArg(s) => {
+                if s == "open_about" {
+                    self.emit("open_about", json!({}));
+                } else {
+                    self.emit("picked", json!(s));
+                }
+            }
             _ => {}
         }
     }
@@ -59,6 +68,9 @@ impl HostBridge for AndroidHostBridge {
     }
     fn open_auth_browser(&self, site: String, url: String) {
         self.emit("action", json!({ "action": "authBrowser", "site": site, "url": url }));
+    }
+    fn open_kofi_goldhen(&self, _tag: String, url: String) {
+        self.open_external(url);
     }
     fn window_cmd(&self, _cmd: String) {}
     fn install_update_file(&self, path: String) {
