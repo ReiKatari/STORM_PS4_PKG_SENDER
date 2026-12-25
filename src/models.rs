@@ -24,6 +24,16 @@ pub const ALL_PS4_FIRMWARES: &[&str] = &[
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct StorageVolumeInfo {
+    pub id: String,
+    pub path: String,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub used_bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConsoleProfile {
     pub id: String,
     pub name: String,
@@ -54,6 +64,14 @@ pub struct ConsoleProfile {
     pub storage_free_gb: f64,
     #[serde(default)]
     pub storage_total_gb: f64,
+    #[serde(default = "default_neg_one_i32")]
+    pub cpu_temp_c: i32,
+    #[serde(default = "default_neg_one_i32")]
+    pub soc_temp_c: i32,
+    #[serde(default)]
+    pub default_volume: String,
+    #[serde(default)]
+    pub volumes: Vec<StorageVolumeInfo>,
     #[serde(default)]
     pub storm_active: bool,
     #[serde(default)]
@@ -65,6 +83,13 @@ pub struct ConsoleProfile {
     #[serde(default)]
     pub payload_active: bool,
 }
+
+fn default_neg_one_i32() -> i32 { -1 }
+fn default_fan_threshold() -> u8 { 70 }
+fn default_scale_mode() -> String { "auto".to_string() }
+fn default_post_queue() -> String { "none".to_string() }
+fn default_source_kind() -> String { "file".to_string() }
+fn default_marriage_status() -> String { "unknown".to_string() }
 
 fn default_storm_port() -> u16 { 12813 }
 fn default_rpi_port() -> u16 { 12800 }
@@ -102,6 +127,14 @@ pub struct AppSettings {
     pub font: String,
     #[serde(default = "default_ui_scale")]
     pub ui_scale: u32,
+    #[serde(default = "default_scale_mode")]
+    pub ui_scale_mode: String,
+    #[serde(default = "default_post_queue")]
+    pub post_queue_action: String, // "none", "notify_tv", "ps4_rest", "pc_sleep"
+    #[serde(default = "default_fan_threshold")]
+    pub fan_threshold_c: u8,
+    #[serde(default)]
+    pub fpkgi_feed_urls: Vec<String>,
     #[serde(default = "default_true")]
     pub close_to_tray: bool,
     #[serde(default = "default_true")]
@@ -221,8 +254,12 @@ impl AppSettings {
             language: lang.to_string(),
             theme: "midnight".to_string(),
             accent: "#8B5CF6".to_string(),
-            font: "Inter".to_string(),
+            font: "Inter Variable".to_string(),
             ui_scale: 100,
+            ui_scale_mode: "auto".to_string(),
+            post_queue_action: "none".to_string(),
+            fan_threshold_c: 70,
+            fpkgi_feed_urls: Vec::new(),
             close_to_tray: true,
             auto_check_updates: true,
             my_firmware: "9.00".to_string(),
@@ -336,6 +373,34 @@ pub struct PkgItem {
     #[serde(default)]
     pub vr_support: bool,
     #[serde(default)]
+    pub pro_enhanced: bool,
+    #[serde(default)]
+    pub hdr_support: bool,
+    #[serde(default)]
+    pub keystone_present: bool,
+    #[serde(default)]
+    pub keystone_sha256: String,
+    #[serde(default = "default_source_kind")]
+    pub source_kind: String, // "file", "split", "zip_store", "proxy_url"
+    #[serde(default)]
+    pub split_parts: Vec<String>,
+    #[serde(default)]
+    pub archive_entry_offset: u64,
+    #[serde(default)]
+    pub archive_entry_size: u64,
+    #[serde(default)]
+    pub proxy_url: String,
+    #[serde(default = "default_marriage_status")]
+    pub marriage_status: String, // "ok", "mismatch", "unknown"
+    #[serde(default)]
+    pub marriage_note: String,
+    #[serde(default)]
+    pub queue_warnings: Vec<String>,
+    #[serde(default)]
+    pub error_code: String,
+    #[serde(default)]
+    pub error_hint: String,
+    #[serde(default)]
     pub installed_status: String, // none, installed, same_version, older_patch, newer_patch, missing_base
     #[serde(default)]
     pub installed_ver: String,
@@ -448,6 +513,7 @@ pub enum UserEvent {
     UpdateCheckDone(UpdateInfo),
     UpdateDownloadProgress { downloaded: u64, total: u64, percent: f32, status: String },
     OpenAuthBrowser { site: String, url: String },
+    KlogLine(Box<Value>),
     WindowCmd(String),
     TrayOpen,
     TrayCheckUpdates,

@@ -222,12 +222,33 @@ pub struct PkgMetadata {
     pub is_fpkg: bool,
     pub parental_level: u32,
     pub vr_support: bool,
+    pub pro_enhanced: bool,
+    pub hdr_support: bool,
+    pub keystone_present: bool,
+    pub keystone_sha256: String,
     pub size_bytes: u64,
     pub pkg_declared_size: u64,
     pub has_icon: bool,
     pub valid: bool,
     pub validation_error: String,
     pub sfo_entries: Vec<SfoEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PkgValidationReport {
+    pub valid: bool,
+    pub file_size: u64,
+    pub declared_size: u64,
+    pub magic_ok: bool,
+    pub table_ok: bool,
+    pub sfo_ok: bool,
+    pub digests_checked: usize,
+    pub digests_failed: usize,
+    pub is_fpkg: bool,
+    pub keystone_present: bool,
+    pub keystone_sha256: String,
+    pub issues: Vec<String>,
 }
 
 const SONY_PS4_LANGS: &[(usize, &str)] = &[
@@ -356,12 +377,23 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
     let mut f = File::open(path)?;
     let size_bytes = f.metadata()?.len();
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    parse_pkg_metadata_from_reader(&mut f, size_bytes, &path.to_string_lossy(), &file_name)
+}
+
+pub fn parse_pkg_metadata_from_reader<R: Read + Seek>(
+    f: &mut R,
+    size_bytes: u64,
+    display_path: &str,
+    file_name: &str,
+) -> Result<PkgMetadata> {
+    let file_name = file_name.to_string();
+    f.seek(SeekFrom::Start(0))?;
 
     let mut hdr = [0u8; 0x200];
     let n = f.read(&mut hdr)?;
     if n < 0x100 || &hdr[0..4] != PKG_MAGIC {
         return Ok(PkgMetadata {
-            path: path.to_string_lossy().to_string(),
+            path: display_path.to_string(),
             file_name: file_name.clone(),
             title: file_name,
             title_id: "Unknown".into(),
@@ -380,6 +412,10 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
             is_fpkg: false,
             parental_level: 0,
             vr_support: false,
+            pro_enhanced: false,
+            hdr_support: false,
+            keystone_present: false,
+            keystone_sha256: String::new(),
             size_bytes,
             pkg_declared_size: 0,
             has_icon: false,
@@ -411,7 +447,8 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
     let mut sfo_bytes: Option<Vec<u8>> = None;
     let mut playgo_bytes: Option<Vec<u8>> = None;
     let mut has_icon = false;
-    let mut sfo_unencrypted = false;
+    let mut keystone_present = false;
+    let mut keystone_sha256 = String::new();
 
     if entry_count > 0 && entry_count < 4096 && table_offset < size_bytes {
         f.seek(SeekFrom::Start(table_offset))?;
@@ -424,7 +461,6 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
                 let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
                 let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
                 if id == 0x1000 && sz > 0 && sz < 512 * 1024 && off + sz as u64 <= size_bytes {
-                    sfo_unencrypted = (flags1 & 0x8000_0000) == 0;
                     let mut buf = vec![0u8; sz];
                     f.seek(SeekFrom::Start(off))?;
                     if f.read_exact(&mut buf).is_ok() {
@@ -432,6 +468,15 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
                     }
                 } else if id == 0x1200 && sz > 0 && off + sz as u64 <= size_bytes {
                     has_icon = true;
+                } else if id == 0x0010 && sz > 0 && sz <= 4096 && off + sz as u64 <= size_bytes {
+                    keystone_present = true;
+                    if (flags1 & 0x8000_0000) == 0 {
+                        let mut kbuf = vec![0u8; sz];
+                        if f.seek(SeekFrom::Start(off)).is_ok() && f.read_exact(&mut kbuf).is_ok() {
+                            let h = Sha256::digest(&kbuf);
+                            keystone_sha256 = format!("{:x}", h)[..16].to_string();
+                        }
+                    }
                 } else if id == 0x1260 && (flags1 & 0x8000_0000) == 0 && sz >= 0x38 && sz < 4 * 1024 * 1024 && off + sz as u64 <= size_bytes {
                     let read_len = sz.min(1024);
                     let mut buf = vec![0u8; read_len];
@@ -454,9 +499,12 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
     let mut sfo_category = String::new();
     let mut min_fw = String::new();
     let mut languages: Vec<String> = Vec::new();
-    let mut is_fpkg = (pkg_flags & 0x8000_0000) != 0 || sfo_unencrypted;
+    // Strict FPKG detection: NEVER mark Retail PKGs as FPKG just because param.sfo (0x1000) is unencrypted!
+    let mut is_fpkg = (pkg_flags & 0x8000_0000) != 0;
     let mut parental_level = 0u32;
     let mut vr_support = false;
+    let mut pro_enhanced = false;
+    let mut hdr_support = false;
     let mut sfo_entries = Vec::new();
 
     if let Some(sb) = sfo_bytes {
@@ -492,6 +540,10 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
             }
             if let Some(attr) = doc.get_int("ATTRIBUTE") {
                 vr_support = (attr & 0x0400_0000) != 0 || (attr & 0x4000) != 0;
+                pro_enhanced = (attr & 0x0080_0000) != 0;
+            }
+            if let Some(attr2) = doc.get_int("ATTRIBUTE2") {
+                hdr_support = (attr2 & 0x0000_0002) != 0;
             }
             // Extract Sony language codes from TITLE_00..TITLE_30
             for e in &doc.entries {
@@ -542,7 +594,7 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
     };
 
     Ok(PkgMetadata {
-        path: path.to_string_lossy().to_string(),
+        path: display_path.to_string(),
         file_name,
         title,
         title_id: if title_id.is_empty() { "Unknown".into() } else { title_id },
@@ -561,12 +613,218 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
         is_fpkg,
         parental_level,
         vr_support,
+        pro_enhanced,
+        hdr_support,
+        keystone_present,
+        keystone_sha256,
         size_bytes,
         pkg_declared_size,
         has_icon,
         valid,
         validation_error,
         sfo_entries,
+    })
+}
+
+pub fn extract_pkg_keystone(path: &Path) -> Result<Vec<u8>> {
+    let mut f = File::open(path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x40];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    if entry_count == 0 || entry_count > 4096 || table_offset >= size_bytes {
+        return Err(anyhow!("Invalid PKG entry table"));
+    }
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; entry_count * 32];
+    f.read_exact(&mut table)?;
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        if id == 0x0010 && sz > 0 && sz <= 4096 && off + sz as u64 <= size_bytes {
+            if (flags1 & 0x8000_0000) != 0 {
+                return Err(anyhow!("Keystone entry (0x0010) is encrypted in this PKG"));
+            }
+            let mut buf = vec![0u8; sz];
+            f.seek(SeekFrom::Start(off))?;
+            f.read_exact(&mut buf)?;
+            return Ok(buf);
+        }
+    }
+    Err(anyhow!("Keystone entry (0x0010) not found in PKG"))
+}
+
+pub fn inject_pkg_keystone_inplace(pkg_path: &Path, keystone: &[u8]) -> Result<()> {
+    if keystone.is_empty() || keystone.len() > 4096 {
+        return Err(anyhow!("Invalid keystone size ({} bytes)", keystone.len()));
+    }
+    let mut f = OpenOptions::new().read(true).write(true).open(pkg_path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x40];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; entry_count * 32];
+    f.read_exact(&mut table)?;
+
+    let mut ks_slot: Option<(usize, u64, usize)> = None;
+    let mut digests_off: Option<(u64, usize)> = None;
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        if id == 0x0010 {
+            if (flags1 & 0x8000_0000) != 0 {
+                return Err(anyhow!("Target keystone is encrypted"));
+            }
+            ks_slot = Some((i, off, sz));
+        } else if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= size_bytes {
+            digests_off = Some((off, sz));
+        }
+    }
+    let Some((idx, ks_off, ks_sz)) = ks_slot else {
+        return Err(anyhow!("Keystone entry (0x0010) not found in target PKG"));
+    };
+    if keystone.len() > ks_sz {
+        return Err(anyhow!("Keystone ({} B) exceeds target slot ({} B)", keystone.len(), ks_sz));
+    }
+    let mut buf = vec![0u8; ks_sz];
+    buf[..keystone.len()].copy_from_slice(keystone);
+    f.seek(SeekFrom::Start(ks_off))?;
+    f.write_all(&buf)?;
+    if let Some((d_off, _)) = digests_off {
+        let hash = Sha256::digest(&buf);
+        f.seek(SeekFrom::Start(d_off + (idx as u64) * 32))?;
+        f.write_all(&hash)?;
+    }
+    f.flush()?;
+    Ok(())
+}
+
+pub fn validate_pkg_deep(path: &Path) -> Result<PkgValidationReport> {
+    let mut f = File::open(path)?;
+    let file_size = f.metadata()?.len();
+    let mut issues = Vec::new();
+    let mut hdr = [0u8; 0x200];
+    let n = f.read(&mut hdr)?;
+    let magic_ok = n >= 0x100 && &hdr[0..4] == PKG_MAGIC;
+    if !magic_ok {
+        issues.push("Invalid PKG magic header (expected 7F 43 4E 54)".into());
+        return Ok(PkgValidationReport {
+            valid: false, file_size, declared_size: 0, magic_ok: false, table_ok: false,
+            sfo_ok: false, digests_checked: 0, digests_failed: 0, is_fpkg: false,
+            keystone_present: false, keystone_sha256: String::new(), issues,
+        });
+    }
+    let pkg_flags = u32::from_be_bytes(hdr[0x04..0x08].try_into().unwrap_or([0; 4]));
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let body_offset = u64::from_be_bytes(hdr[0x20..0x28].try_into().unwrap_or([0; 8]));
+    let body_size = u64::from_be_bytes(hdr[0x28..0x30].try_into().unwrap_or([0; 8]));
+    let declared_size = if body_offset > 0 && body_size > 0 { body_offset + body_size } else { 0 };
+    if declared_size > file_size {
+        issues.push(format!("Truncated PKG: file is {file_size} bytes, header declares {declared_size} bytes"));
+    }
+
+    let table_ok = entry_count > 0 && entry_count <= 4096 && table_offset + (entry_count as u64) * 32 <= file_size;
+    if !table_ok {
+        issues.push("Entry table out of bounds or corrupted".into());
+        return Ok(PkgValidationReport {
+            valid: false, file_size, declared_size, magic_ok, table_ok: false,
+            sfo_ok: false, digests_checked: 0, digests_failed: 0,
+            is_fpkg: (pkg_flags & 0x8000_0000) != 0,
+            keystone_present: false, keystone_sha256: String::new(), issues,
+        });
+    }
+
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; entry_count * 32];
+    f.read_exact(&mut table)?;
+
+    let mut digests = Vec::new();
+    let mut sfo_ok = false;
+    let mut is_fpkg = (pkg_flags & 0x8000_0000) != 0;
+    let mut keystone_present = false;
+    let mut keystone_sha256 = String::new();
+    let mut digests_checked = 0usize;
+    let mut digests_failed = 0usize;
+
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= file_size {
+            digests = vec![0u8; entry_count * 32];
+            f.seek(SeekFrom::Start(off))?;
+            let _ = f.read_exact(&mut digests);
+        }
+    }
+
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        if id == 0x0001 { continue; }
+        if off + sz as u64 > file_size {
+            issues.push(format!("Entry 0x{id:04X} extends past EOF"));
+            continue;
+        }
+        let check_entry = matches!(id, 0x1000 | 0x1200 | 0x0010) && (flags1 & 0x8000_0000) == 0 && sz > 0 && sz <= 8 * 1024 * 1024;
+        if !check_entry { continue; }
+
+        let mut buf = vec![0u8; sz];
+        f.seek(SeekFrom::Start(off))?;
+        if f.read_exact(&mut buf).is_err() {
+            issues.push(format!("Failed reading entry 0x{id:04X}"));
+            continue;
+        }
+        if id == 0x1000 {
+            if let Ok(doc) = SfoDocument::parse(&buf) {
+                sfo_ok = true;
+                let pti = doc.get_str("PUBTOOLINFO");
+                if !pti.is_empty() && parse_pubtoolinfo(&pti).2 {
+                    is_fpkg = true;
+                }
+            } else {
+                issues.push("param.sfo (0x1000) failed to parse".into());
+            }
+        } else if id == 0x0010 {
+            keystone_present = true;
+            keystone_sha256 = format!("{:x}", Sha256::digest(&buf))[..16].to_string();
+        }
+        if digests.len() >= (i + 1) * 32 {
+            let stored = &digests[i * 32..(i + 1) * 32];
+            if stored.iter().any(|&b| b != 0) {
+                digests_checked += 1;
+                let actual = Sha256::digest(&buf);
+                if &actual[..] != stored {
+                    digests_failed += 1;
+                    issues.push(format!("SHA-256 mismatch on entry 0x{id:04X} (CE-36244-9 risk)"));
+                }
+            }
+        }
+    }
+
+    let valid = magic_ok && table_ok && sfo_ok && declared_size <= file_size && digests_failed == 0;
+    Ok(PkgValidationReport {
+        valid, file_size, declared_size, magic_ok, table_ok, sfo_ok,
+        digests_checked, digests_failed, is_fpkg, keystone_present, keystone_sha256, issues,
     })
 }
 

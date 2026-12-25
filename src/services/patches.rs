@@ -27,6 +27,10 @@ pub struct OfficialPatchInfo {
     pub latest_version: String,
     pub latest_fw: String,
     pub latest_size_bytes: u64,
+    #[serde(default)]
+    pub changeinfo_url: String,
+    #[serde(default)]
+    pub changelog: Vec<(String, String)>,
     pub fetched_at: u64,
 }
 
@@ -110,10 +114,12 @@ fn parse_sony_ver_xml(tid: &str, xml: &str) -> Option<OfficialPatchInfo> {
     let re_attr_sz = Regex::new(r#"(?i)size=["'](\d+)["']"#).ok()?;
     let re_attr_sys = Regex::new(r#"(?i)system_ver=["'](\d+)["']"#).ok()?;
     let re_title = Regex::new(r#"(?is)<title[^>]*>([^<]+)</title>"#).ok()?;
+    let re_ci = Regex::new(r#"(?is)<changeinfo[^>]*url=["']([^"']+)["']"#).ok()?;
 
     let mut latest_ver = String::new();
     let mut latest_size = 0u64;
     let mut latest_fw = String::new();
+    let mut changeinfo_url = String::new();
 
     for cap in re_pkg.captures_iter(xml) {
         let attrs = &cap[1];
@@ -125,6 +131,9 @@ fn parse_sony_ver_xml(tid: &str, xml: &str) -> Option<OfficialPatchInfo> {
             let sys_raw: u32 = re_attr_sys.captures(attrs).and_then(|c| c[1].parse().ok()).unwrap_or(0);
             latest_fw = format_fw_u32(sys_raw);
         }
+    }
+    if let Some(c) = re_ci.captures(xml) {
+        changeinfo_url = c[1].to_string();
     }
 
     if latest_ver.is_empty() {
@@ -142,8 +151,35 @@ fn parse_sony_ver_xml(tid: &str, xml: &str) -> Option<OfficialPatchInfo> {
         latest_version: latest_ver,
         latest_fw,
         latest_size_bytes: latest_size,
+        changeinfo_url,
+        changelog: Vec::new(),
         fetched_at: now_unix(),
     })
+}
+
+/// Parse Sony official `changeinfo.xml` into `(version, notes)` pairs (newest first).
+pub fn parse_changeinfo_xml(xml: &str) -> Vec<(String, String)> {
+    let Ok(re_chg) = Regex::new(r#"(?is)<changes\s+[^>]*app_ver=["']([^"']+)["'][^>]*>(.*?)</changes>"#) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for cap in re_chg.captures_iter(xml) {
+        let ver = cap[1].trim().to_string();
+        let raw = cap[2]
+            .replace("<![CDATA[", "")
+            .replace("]]>", "")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .trim()
+            .to_string();
+        if !ver.is_empty() && !raw.is_empty() {
+            out.push((ver, raw));
+        }
+    }
+    out.sort_by(|a, b| compare_app_ver(&b.0, &a.0));
+    out
 }
 
 /// Query official Sony Orbis patch XML for a CUSAxxxxx Title ID (24h cached).
@@ -180,8 +216,17 @@ pub async fn fetch_official_patch(
         return Err(anyhow!("Sony Orbis XML HTTP {}", resp.status()));
     }
     let body = resp.text().await?;
-    let parsed = parse_sony_ver_xml(&tid, &body);
-    if let Some(ref info) = parsed {
+    let mut parsed = parse_sony_ver_xml(&tid, &body);
+    if let Some(ref mut info) = parsed {
+        if !info.changeinfo_url.is_empty() {
+            if let Ok(cr) = client.get(&info.changeinfo_url).send().await {
+                if cr.status().is_success() {
+                    if let Ok(cxml) = cr.text().await {
+                        info.changelog = parse_changeinfo_xml(&cxml);
+                    }
+                }
+            }
+        }
         cache.insert(tid, info.clone());
         save_patches_cache(cache_path, &cache);
     }
@@ -262,4 +307,101 @@ pub fn compute_item_advisories(
     } else {
         item.backport_hint = "compatible".into();
     }
+}
+
+/// Smart Queue Intelligence:
+/// - Flags duplicate UPDATE versions for the same Title ID
+/// - Flags Region / Title ID mismatch for items sharing normalized game title (e.g. US Base vs EU Update/DLC)
+/// - Checks Base + Update keystone marriage to prevent CE-36434-0
+pub fn detect_queue_intelligence(queue: &mut [PkgItem]) {
+    let mut base_keystones: HashMap<String, String> = HashMap::new();
+    let mut title_tids: HashMap<String, Vec<(String, String)>> = HashMap::new(); // norm_title -> [(tid, region)]
+    let mut updates_by_tid: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+
+    for (idx, it) in queue.iter_mut().enumerate() {
+        it.queue_warnings.clear();
+        it.marriage_status = "unknown".into();
+        it.marriage_note.clear();
+
+        let tid = it.title_id.to_ascii_uppercase();
+        if !it.valid {
+            it.queue_warnings.push("truncated_or_invalid".into());
+        }
+        if it.category == "GAME" && !tid.is_empty() && tid != "UNKNOWN" && !it.keystone_sha256.is_empty() {
+            base_keystones.insert(tid.clone(), it.keystone_sha256.clone());
+        }
+        if it.category == "UPDATE" && !tid.is_empty() && tid != "UNKNOWN" {
+            let v = if !it.app_ver.is_empty() { it.app_ver.clone() } else { it.version.clone() };
+            updates_by_tid.entry(tid.clone()).or_default().push((idx, v));
+        }
+
+        let norm = normalize_game_name(&it.title);
+        if norm.len() >= 4 && !tid.is_empty() && tid != "UNKNOWN" {
+            let list = title_tids.entry(norm).or_default();
+            if !list.iter().any(|(t, _)| t == &tid) {
+                list.push((tid, it.region.clone()));
+            }
+        }
+    }
+
+    // 1. Duplicate patch detection
+    for (_tid, mut vers) in updates_by_tid {
+        if vers.len() <= 1 { continue; }
+        vers.sort_by(|a, b| compare_app_ver(&b.1, &a.1));
+        for (dup_i, (qidx, ver)) in vers.iter().enumerate() {
+            if dup_i > 0 {
+                queue[*qidx].queue_warnings.push(format!("duplicate_patch:{ver}<{}", vers[0].1));
+            }
+        }
+    }
+
+    // 2. Region / Title ID mismatch + 3. Base+Update keystone marriage
+    for it in queue.iter_mut() {
+        let tid = it.title_id.to_ascii_uppercase();
+        let norm = normalize_game_name(&it.title);
+        if let Some(tids) = title_tids.get(&norm) {
+            if tids.len() > 1 {
+                let others: Vec<String> = tids.iter().filter(|(t, _)| t != &tid).map(|(t, r)| format!("{t}({r})")).collect();
+                if !others.is_empty() {
+                    it.queue_warnings.push(format!("region_mismatch:{}", others.join(",")));
+                }
+            }
+        }
+        if it.category == "UPDATE" {
+            if let Some(base_ks) = base_keystones.get(&tid) {
+                if !it.keystone_sha256.is_empty() {
+                    if &it.keystone_sha256 == base_ks {
+                        it.marriage_status = "ok".into();
+                        it.marriage_note = "Keystone matches base game".into();
+                    } else {
+                        it.marriage_status = "mismatch".into();
+                        it.marriage_note = format!("Keystone mismatch ({} vs {}) - CE-36434-0 risk", it.keystone_sha256, base_ks);
+                        it.queue_warnings.push("marriage_mismatch".into());
+                    }
+                }
+            }
+        } else if it.category == "GAME" && !it.keystone_sha256.is_empty() {
+            it.marriage_status = "ok".into();
+            it.marriage_note = format!("Base keystone {}", it.keystone_sha256);
+        }
+    }
+}
+
+fn normalize_game_name(s: &str) -> String {
+    let low = s.to_ascii_lowercase();
+    let mut out = String::with_capacity(low.len());
+    for word in ["update", "patch", "dlc", "backport", "fix", "edition", "goty", "rus", "eng"] {
+        let _ = word;
+    }
+    for ch in low.chars() {
+        if ch.is_alphanumeric() {
+            out.push(ch);
+        }
+    }
+    for suf in ["update", "patch", "dlc", "backport"] {
+        if let Some(stripped) = out.strip_suffix(suf) {
+            out = stripped.to_string();
+        }
+    }
+    out
 }

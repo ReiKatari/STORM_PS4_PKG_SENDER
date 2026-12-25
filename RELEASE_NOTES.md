@@ -1,4 +1,4 @@
-> **Релиз 2.1.0** - *Масштабное обновление функционала: кнопка-бутерброд сворачиваемого сайдбара, улучшенная карточка PS4 (IP, порт, ПО, место и сервисы), ручной порт, языки/версии/коды/паспорт игр, проверка установленных игр и официальных патчей Sony, загрузчик официальных релизов GoldHEN (SiSTR0), двухпанельный FTP-проводник, полный паритет возможностей прежней версии, единый 3-зонный футер и канонические настройки.*
+> **Релиз 2.2.0** - *Крупное обновление: виртуальная потоковая передача Split PKG, ZIP-Store (0% распаковки) и каталог `/api/catalog`, глубокая проверка FPKG/Retail/PRO/HDR/Keystone, FSELF-бэкпорт и перепривязка обновлений (`Remarry`), хаб GoldHEN (плагины, патчи, `config.ini`), менеджер сохранений (трофеи и Keystone), 5-вкладочный центр управления PS4 с живым `klog`, интерфейс и инсталлятор по единому стандарту оформления, 438 ключей x 16 языков и Android `versionCode=20200`.*
 
 ---
 
@@ -7,17 +7,16 @@
 
 ### Wichtige Änderungen und Verbesserungen
 
-- **Einklappbare Seitenleiste und Konsolenkarte**: Hamburger-Schalter oben links, erweiterte PS4-Karte (IP, aktiver/manueller Port, Firmware, freier Speicher, Dienste) und einheitliche 3-Zonen-Statusleiste.
-- **Spieleinformationen, Sprachen und Patch-Prüfung**: Anzeige von Title ID, Region, FPKG/Retail, Version, Mindest-FW, SDK, VR und Sprachen (`RUS` usw.) sowie Abgleich mit installierten PS4-Spielen, offiziellen Sony-Orbis-Patches und Backport-Hinweisen.
-- **Offizieller GoldHEN-Downloader**: Schnelles Laden und Entpacken ausschließlich von `github.com/GoldHEN/GoldHEN` mit SHA-256-Prüfung, Firmware-Filter und 1-Klick-Versand an Port 9090.
-- **Funktionen aus früheren Versionen**: Überschreiben-Schalter, angepinnte Elemente ausblenden, Spaltenauswahl, Spiel starten, Passcode aus Base PKG, Batch-Backport, Dual-Panel-FTP, Bildvorschau, automatisches Save-Backup und 20-Sekunden-Range-Watchdog.
+- **Virtuelles Streaming, Split PKG und Katalog-API**: HTTP-Range-Streaming für geteilte PKG-Dateien (`.pkg.001`/`.part`), direktes Streaming unkomprimierter `ZIP-Store`-Archive ohne Entpacken und `/api/catalog`-Endpunkt für `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Tiefe PKG-Prüfung, Backport und Remarry**: Validierung von `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `VR`, `Keystone`, `PT_SCE_MODULE_PARAM`- und Fake-SELF-Patching (`4F 15 3D 1D`), `Remarry Update to Base` gegen `CE-36434-0` sowie Sony-Changelog-Abruf.
+- **GoldHEN-Hub, Save-Tools und 5-Tab-Konsole**: Verwaltung von GoldHEN-Plugins, Patches und `config.ini`, Trophäen-/Keystone-Werkzeuge für Spielstände (`CE-33116-4`), `FPKGi`-JSON-Export sowie Live-`klog`-SSE-Stream, APU/SoC-Temperaturen und getrennte Laufwerkszeilen.
+- **Oberfläche, Installer und Android**: 438 übersetzte Schlüssel in 16 Sprachen, 9 kanonische Designs, 10 Schriftarten, Live-Design-Vorschau, interaktive Tour und Guide (`F1`), aktualisierter `StormInstaller` (alle Themes inklusive `DAY`) und Android-Build (`versionCode=20200`) mit OTG-SAF-Unterstützung.
 
 ### Vollständige Änderungsliste
 
-- `src/models.rs`, `src/services/pkg.rs`, `src/services/backport.rs`: Sony Orbis BCD-Kodierung, Sprachenerkennung (`TITLE_00..30`, `playgo-chunk.dat`), `PUBTOOLINFO`-Metadaten, Passcode-Extraktion und Batch-Backport.
-- `src/services/patches.rs`, `src/services/goldhen.rs`: HMAC-SHA256 Sony-Patch-Prüfung (24h Cache) und strenges Allowlist-Downloadmodul für GoldHEN.
-- `src/services/ps4_client.rs`, `src/services/updater.rs`, `src/ipc.rs`, `src/tray.rs`, `src/main.rs`: Manueller Port, Spielstart, HTTP/FTP-Bestandsscan, Dual-Mirror-Updater (GitHub und SGW), dynamisches Tray-Menü (9 Themen, 16 Sprachen) und Beenden-Dialog.
-- `ui/*`, `android/*`, `installer/*`: Einheitliche Einstellungen, About-Tab, 10-Schritte-Tour, Game-Booster-Metadaten, `versionCode=20100`, aktualisierte Screenshots und Dokumentation.
+- `Cargo.toml`, `src/models.rs`, `src/storage.rs`: Version `2.2.0` und neue Datenmodelle für Virtual Streaming, GoldHEN-Hub, Saves und Konsole.
+- `src/services/{http_pkg_server,pkg,backport,patches,ps4_client,saves,goldhen_hub,ps4_tools}.rs`: Split/ZIP-Streaming, `/api/catalog`, tiefe PKG-Prüfung, FSELF-Backport, Remarry, GoldHEN-Hub, Konsolensteuerung und Saves.
+- `src/{ipc,web,main,android}.rs`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `tests/integration_tests.rs`: 16-sprachige UI, Offline-Screenshots, korrigiertes Theme-Matching im Installer und 11 bestandene Integrationstests.
 
 </details>
 
@@ -26,17 +25,17 @@
 
 ### Key changes and improvements
 
-- **Hamburger sidebar, console card, and unified footer**: Added collapsible left navigation rail, upgraded bottom PS4 card (IP, active/manual port, firmware, free space, live port badges, Find and Configure buttons), and 3-zone telemetry footer.
-- **Rich game metadata, manual port, and advisories**: Displays Title ID, region, FPKG/Retail badge, version, min FW, SDK, VR, and detected languages (`RUS`, `EN`, `DE`, etc.), plus PS4 installed-state checks, official Sony Orbis patch comparison, and backport recommendations.
-- **Official GoldHEN downloader**: Browse, download, verify (SHA-256), and extract official releases strictly from `github.com/GoldHEN/GoldHEN`, filter by firmware, inject payloads over BinLoader (9090), or export `goldhen.bin`.
-- **Original feature parity and canonical UI**: Restored overwrite toggle, hide pinned, column visibility, launch installed app, Base PKG passcode extraction, multi-FW batch backport, dual-panel FTP explorer with image preview, scheduled save auto-backup, 20s Range stall watchdog, canonical Settings/About/Update modal, and dynamically themed 16-language tray menu.
+- **Virtual PKG streaming and catalog API**: Seamless HTTP Range streaming across split PKG parts (`.pkg.001`/`.part`), zero-extract streaming inside `ZIP-Store` archives, and the `/api/catalog` endpoint paired with `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Deep PKG validation, FSELF backport, and Remarry**: Strict `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `VR`, and `Keystone` checks, `PT_SCE_MODULE_PARAM` and Fake SELF (`4F 15 3D 1D`) SDK patching, `Remarry Update to Base` to resolve `CE-36434-0`, and Sony patch changelog fetching.
+- **GoldHEN Hub, saves suite, and 5-tab Console**: Manage GoldHEN plugins, patches, and `config.ini`, inspect save trophies and `Keystone` (`CE-33116-4`), generate `FPKGi` JSON feeds, and monitor live APU/SoC temperatures, separate internal/external volume rows, and the `klog` SSE ring buffer.
+- **Unified UI, StormInstaller, and Android**: 438 keys across 16 languages, 9 canonical ALL CAPS themes, 10 fonts, live appearance preview, 6-chapter visual guide (`F1`) and localized tour, custom dropdown scale picker, `StormInstaller` case-insensitive theme fix (`DAY`/`MIDNIGHT`/`FANTASY`), and Android `versionCode=20200` with OTG SAF roots.
 
 ### Full changelog
 
-- `src/models.rs`, `src/services/pkg.rs`, `src/services/backport.rs`: Genuine Sony Orbis BCD firmware math, `TITLE_00..30` and `playgo-chunk.dat` language extraction, `PUBTOOLINFO` `c_date`/`sdk_ver`, disk rename, Base PKG passcode extraction, and batch backport.
-- `src/services/patches.rs`, `src/services/goldhen.rs`: Cached HMAC-SHA256 Sony Orbis patch checker and strict official-host GoldHEN downloader.
-- `src/services/ps4_client.rs`, `src/services/updater.rs`, `src/ipc.rs`, `src/tray.rs`, `src/main.rs`: Manual port support, `/api/launch`, HTTP/FTP installed-apps sync, GitHub/SGW dual-mirror updater, dynamic 9-theme/16-language tray menu, and Exit Confirmation modal.
-- `ui/*`, `android/*`, `installer/*`: Canonical Law 57/58 UI, 10-step interactive tour, dual FTP explorer, Samsung Game Booster metadata, Android `versionCode=20100`, dynamic installer assembly version, and refreshed screenshots.
+- `Cargo.toml`, `src/models.rs`, `src/storage.rs`: Bumped to `2.2.0` with models for streaming, console telemetry, GoldHEN Hub, and saves.
+- `src/services/{http_pkg_server,pkg,backport,patches,ps4_client,saves,goldhen_hub,ps4_tools}.rs`: Split/ZIP Range server, `/api/catalog`, deep PKG checks, FSELF patching, Remarry, GoldHEN Hub, PS4 tools, and Sony changelogs.
+- `src/{ipc,web,main,android}.rs`, `ui/{index.html,styles.css,i18n.js,guide.js,app.js}`: Full 16-language rewrite, explicit `DD.MM.YYYY` date parser, embedded offline screenshots, and 438-key i18n dictionary.
+- `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs`, `README.md`: Case-insensitive `ApplyTheme`, OTG SAF support, refreshed compressed PNG screenshots, and 11 passing integration tests (including `STORM=86.7 ms` vs `7z=202.1 ms` extraction benchmark).
 
 </details>
 
@@ -45,14 +44,14 @@
 
 ### Cambios clave y mejoras
 
-- **Barra lateral plegable y tarjeta de PS4**: Botón de menú hamburguesa, tarjeta inferior mejorada (IP, puerto activo o manual, firmware, espacio libre, servicios) y barra inferior de 3 zonas.
-- **Metadatos, idiomas y avisos de parches**: Muestra código, región, FPKG/Retail, versión, FW mínimo, SDK, idiomas, estado instalado en PS4, parches oficiales de Sony y sugerencias de backport.
-- **Descargador oficial de GoldHEN**: Descarga y extracción verificada con SHA-256 solo desde `github.com/GoldHEN/GoldHEN` con envío directo al puerto 9090.
-- **Paridad total**: Sobrescritura, ocultar fijados, visibilidad de columnas, iniciar juegos, passcode desde Base PKG, FTP de doble panel y copia de seguridad automática de partidas.
+- **Streaming virtual y API de catálogo**: Lectura HTTP Range para PKG divididos, streaming directo desde archivos `ZIP-Store` sin extraer y endpoint `/api/catalog` para `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Validación profunda, FSELF backport y Remarry**: Detección `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, parcheo `PT_SCE_MODULE_PARAM` y Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) y notas de cambios de Sony.
+- **GoldHEN Hub, partidas y consola de 5 pestañas**: Plugins, parches y `config.ini` de GoldHEN, trofeos y `Keystone` de partidas (`CE-33116-4`), exportación JSON `FPKGi`, temperaturas APU/SoC, volúmenes separados y `klog` en vivo.
+- **Interfaz, instalador y Android**: 438 claves en 16 idiomas, 9 temas, 10 fuentes, vista previa en vivo, guía visual (`F1`), corrección de tema en `StormInstaller` y Android `versionCode=20200` con OTG SAF.
 
 ### Lista completa de cambios
 
-- Actualización completa de `src/models.rs`, `src/services/{pkg,backport,patches,goldhen,ps4_client,updater}.rs`, `src/ipc.rs`, `src/tray.rs`, `src/main.rs`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*` y capturas de pantalla.
+- Actualización completa de `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` y `README.md`.
 
 </details>
 
@@ -61,14 +60,14 @@
 
 ### Changements clés et améliorations
 
-- **Barre latérale rétractable et carte PS4**: Bouton hamburger, carte PS4 enrichie (IP, port manuel/auto, firmware, espace libre, services) et pied de page unifié en 3 zones.
-- **Informations de jeu, langues et correctifs Sony**: Code, région, FPKG/Retail, version, FW minimal, SDK, langues, état installé sur PS4, comparaison des patchs Sony et conseils de backport.
-- **Téléchargeur officiel GoldHEN**: Versions officielles uniquement depuis `github.com/GoldHEN/GoldHEN` avec contrôle SHA-256 et envoi direct sur le port 9090.
-- **Parité fonctionnelle**: Écrasement, masquer épinglés, colonnes configurables, lancement de jeu, extraction de passcode, FTP double panneau et sauvegarde auto des saves.
+- **Streaming virtuel et API catalogue**: HTTP Range pour PKG découpés, diffusion directe depuis `ZIP-Store` sans extraction et route `/api/catalog` pour `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Vérification approfondie, backport FSELF et Remarry**: Détection `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, patch `PT_SCE_MODULE_PARAM` et Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) et journaux Sony.
+- **GoldHEN Hub, sauvegardes et console 5 onglets**: Plugins, patchs et `config.ini` GoldHEN, trophées et `Keystone` (`CE-33116-4`), export JSON `FPKGi`, températures APU/SoC, volumes séparés et flux `klog` en direct.
+- **Interface, installateur et Android**: 438 clés dans 16 langues, 9 thèmes, 10 polices, aperçu en direct, guide visuel (`F1`), correctif thème `StormInstaller` et Android `versionCode=20200` avec OTG SAF.
 
 ### Liste complète des modifications
 
-- Mise à jour complète de `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, tests et captures d'écran.
+- Mise à jour complète de `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` et `README.md`.
 
 </details>
 
@@ -77,14 +76,14 @@
 
 ### Modifiche principali e miglioramenti
 
-- **Barra laterale richiudibile e scheda PS4**: Pulsante hamburger, scheda PS4 migliorata (IP, porta manuale/auto, firmware, spazio libero, servizi) e footer a 3 zone.
-- **Versioni, codici, lingue e patch Sony**: Visualizzazione completa dei metadati PKG, controllo giochi installati, patch ufficiali Sony e suggerimenti backport.
-- **Downloader ufficiale GoldHEN**: Solo release ufficiali da `github.com/GoldHEN/GoldHEN` con verifica SHA-256 e invio su porta 9090.
-- **Parità completa**: Sovrascrittura, nascondi fissati, visibilità colonne, avvio gioco, passcode da Base PKG, FTP doppio pannello e backup automatico salvataggi.
+- **Streaming virtuale e API catalogo**: HTTP Range per PKG suddivisi, streaming diretto da archivi `ZIP-Store` senza estrazione ed endpoint `/api/catalog` per `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Verifica PKG, backport FSELF e Remarry**: Controlli `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, patch `PT_SCE_MODULE_PARAM` e Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) e changelog Sony.
+- **GoldHEN Hub, salvataggi e console a 5 schede**: Plugin, patch e `config.ini` GoldHEN, trofei e `Keystone` (`CE-33116-4`), JSON `FPKGi`, temperature APU/SoC, volumi separati e stream `klog` live.
+- **UI, installer e Android**: 438 chiavi in 16 lingue, 9 temi, 10 font, anteprima live, guida visiva (`F1`), fix tema `StormInstaller` e Android `versionCode=20200` con OTG SAF.
 
 ### Elenco completo delle modifiche
 
-- Aggiornamenti in `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, test e screenshot.
+- Aggiornamenti in `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` e `README.md`.
 
 </details>
 
@@ -93,14 +92,14 @@
 
 ### Principais mudanças e melhorias
 
-- **Barra lateral recolhível e cartão PS4**: Botão hambúrguer, cartão inferior aprimorado (IP, porta manual/automática, firmware, espaço livre, serviços) e rodapé de 3 zonas.
-- **Metadados, idiomas e verificação de patches**: Exibe Title ID, região, FPKG/Retail, versão, FW mínimo, SDK, idiomas, status instalado no PS4, patches oficiais da Sony e dicas de backport.
-- **Downloader oficial do GoldHEN**: Exclusivamente de `github.com/GoldHEN/GoldHEN` com SHA-256 e envio para a porta 9090.
-- **Paridade completa**: Sobrescrita, ocultar fixados, colunas configuráveis, iniciar jogo, passcode do Base PKG, FTP duplo e backup automático de saves.
+- **Streaming virtual e API de catálogo**: HTTP Range para PKG divididos, streaming direto de `ZIP-Store` sem extrair e endpoint `/api/catalog` para `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Validação profunda, backport FSELF e Remarry**: Checagens `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, patch `PT_SCE_MODULE_PARAM` e Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) e changelog da Sony.
+- **GoldHEN Hub, saves e console de 5 abas**: Plugins, patches e `config.ini`, troféus e `Keystone` (`CE-33116-4`), JSON `FPKGi`, temperaturas APU/SoC, volumes separados e `klog` em tempo real.
+- **Interface, instalador e Android**: 438 chaves em 16 idiomas, 9 temas, 10 fontes, prévia ao vivo, guia visual (`F1`), correção de tema no `StormInstaller` e Android `versionCode=20200` com OTG SAF.
 
 ### Lista completa de alterações
 
-- Atualizações em `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, testes e capturas de tela.
+- Atualizações em `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` e `README.md`.
 
 </details>
 
@@ -109,14 +108,14 @@
 
 ### Thay đổi chính và cải tiến
 
-- **Thanh bên thu gọn và thẻ PS4**: Nút menu hamburger, thẻ PS4 nâng cấp (IP, cổng thủ công/tự động, firmware, dung lượng trống, dịch vụ) và thanh trạng thái 3 vùng.
-- **Thông tin trò chơi, ngôn ngữ và kiểm tra bản vá**: Hiển thị Title ID, khu vực, FPKG/Retail, phiên bản, FW tối thiểu, SDK, ngôn ngữ, trạng thái đã cài trên PS4, bản vá Sony chính thức và gợi ý backport.
-- **Tải GoldHEN chính thức**: Chỉ tải từ `github.com/GoldHEN/GoldHEN` với kiểm tra SHA-256 và gửi payload tới cổng 9090.
-- **Đầy đủ tính năng gốc**: Ghi đè, ẩn mục đã ghim, tùy chỉnh cột, khởi chạy game, trích xuất passcode, FTP hai bảng và tự động sao lưu save.
+- **Truyền phát ảo và API danh mục**: HTTP Range cho PKG chia nhỏ, stream trực tiếp từ `ZIP-Store` không cần giải nén và `/api/catalog` tương thích `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Kiểm tra PKG sâu, FSELF backport và Remarry**: Phát hiện `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, vá `PT_SCE_MODULE_PARAM` và Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) và nhật ký cập nhật Sony.
+- **GoldHEN Hub, save và Console 5 tab**: Quản lý plugin, patch và `config.ini` GoldHEN, cúp và `Keystone` (`CE-33116-4`), xuất JSON `FPKGi`, nhiệt độ APU/SoC, tách dòng dung lượng và `klog` trực tiếp.
+- **Giao diện, trình cài đặt và Android**: 438 khóa trên 16 ngôn ngữ, 9 chủ đề, 10 phông chữ, xem trước trực tiếp, hướng dẫn trực quan (`F1`), sửa chủ đề `StormInstaller` và Android `versionCode=20200` hỗ trợ OTG SAF.
 
 ### Danh sách thay đổi đầy đủ
 
-- Cập nhật `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, kiểm thử và ảnh chụp màn hình.
+- Cập nhật toàn bộ `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` và `README.md`.
 
 </details>
 
@@ -125,14 +124,14 @@
 
 ### Ключавыя змены і паляпшэнні
 
-- **Кнопка-бутэрброд і картка PS4**: Згортвальны сайдбар, палепшаная картка кансолі (IP, актыўны/ручны порт, версія ПЗ, вольнае месца, сэрвісы) і адзіны 3-зонны футар.
-- **Версіі, коды, мовы і праверка патчаў**: Паказ `Title ID`, рэгіёну, тыпу `FPKG`/`Retail`, версій, ПЗ, SDK, моў, праверка ўсталяваных гульняў, афіцыйных патчаў Sony і парады па бэкпорце.
-- **Афіцыйны загрузчык GoldHEN**: Толькі з `github.com/GoldHEN/GoldHEN` з праверкай SHA-256 і адпраўкай на порт 9090.
-- **Поўны парытэт функцый**: Перазапіс, схаваць замацаваныя, бачнасць слупкоў, запуск гульні, passcode з Base PKG, двухпанельны FTP і аўтабэкап захаванняў.
+- **Віртуальны стрымінг і API каталога**: HTTP Range для разбітых PKG, стрымінг непасрэдна з `ZIP-Store` без распакоўкі і эндпоінт `/api/catalog` для `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Глыбокая праверка PKG, FSELF-бэкпорт і Remarry**: Вызначэнне `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, патчынг `PT_SCE_MODULE_PARAM` і Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) і спіс зменаў Sony.
+- **GoldHEN Hub, захаванні і кансоль з 5 укладкамі**: Плагіны, патчы і `config.ini` GoldHEN, трафеі і `Keystone` (`CE-33116-4`), экспарт `FPKGi` JSON, тэмпературы APU/SoC, асобныя радкі тамоў і жывы `klog`.
+- **Інтэрфейс, інсталятар і Android**: 438 ключоў на 16 мовах, 9 тэм, 10 шрыфтоў, жывы перадпрагляд, візуальны гід (`F1`), выпраўленне тэм у `StormInstaller` і Android `versionCode=20200` з OTG SAF.
 
 ### Поўны спіс зменаў
 
-- Абноўлены `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, тэсты і скрыншоты.
+- Абноўлены `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` і `README.md`.
 
 </details>
 
@@ -141,21 +140,20 @@
 
 ### Ключевые изменения и улучшения
 
-- **Кнопка-бутерброд и улучшенная карточка PS4**: Добавлено сворачивание левого сайдбара с сохранением состояния, расширена нижняя карточка консоли (IP-адрес, активный или ручной порт, версия ПО, свободное место, индикаторы `12813`/`12801`/`12800`/`FTP`/`9090`, кнопки поиска и настройки) и добавлен единый 3-зонный футер с живой телеметрией.
-- **Ручной порт и полный паритет функций**: Реализовано ручное указание порта на панели отправки, в карточке PS4, на вкладке консоли и в настройках; возвращены переключатель перезаписи, скрытие закрепленных, настройка видимости столбцов, запуск установленных игр (`/api/launch`), извлечение passcode из Base PKG, пакетный бэкпорт по своему списку прошивок, переименование файла на диске, сохранение `icon0.png`, контроль зависаний Range (20 с), двухпанельный FTP-проводник (ПК и PS4) с предпросмотром изображений и расписание автобэкапа сохранений.
-- **Версии, коды, языки, проверка установленных игр и патчей**: Извлечение языков из `TITLE_00..30` и `playgo-chunk.dat` (`RUS` и др.), `PUBTOOLINFO` (`sdk_ver`, `c_date`), VR и FPKG; полный паспорт игры; синхронизация установленных игр и DLC (HTTP + GoldHEN FTP), сверка с официальной базой Sony Orbis XML и подсказки по актуальности версий и бэкпортов.
-- **Официальный загрузчик GoldHEN**: Скачивание и распаковка любых официальных релизов строго из репозитория `github.com/GoldHEN/GoldHEN` от SiSTR0 с жестким allowlist хостов, проверкой SHA-256, фильтром под прошивку, отправкой payload на порт `9090`, экспортом `goldhen.bin` и прямой ссылкой на официальную страницу Ko-fi автора для сборок `2.4b18.x`.
-- **Канонические настройки, трей и Android**: Вкладка оформления (9 тем, 13 акцентов, 10 шрифтов, 16 языков), вкладка «О программе», окно обновлений с зеркалами GitHub и STORM GAMES WORLD, динамическое меню системного трея, окно подтверждения выхода, послойная кнопка «Назад» и поддержка Android Game Booster (`versionCode=20100`).
+- **Виртуальная потоковая передача Split PKG, ZIP-Store и `/api/catalog`**: Реализовано бесшовное чтение HTTP Range для многотомных PKG (`.pkg.001`/`.part`), потоковая передача несжатых архивов `ZIP-Store` без распаковки на диск и эндпоинт `/api/catalog` для совместной работы с `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Глубокая проверка PKG, FSELF-бэкпорт и Remarry**: Добавлена строгая диагностика `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `VR` и `Keystone`, патч SDK-версий `PT_SCE_MODULE_PARAM` и контейнеров Fake SELF (`4F 15 3D 1D`), инструмент `Remarry Update to Base` для устранения ошибки `CE-36434-0`, инъекция/экспорт Keystone и загрузка истории изменений Sony.
+- **GoldHEN Hub, менеджер сохранений и 5-вкладочный центр PS4**: Управление плагинами, патчами и `config.ini` GoldHEN, проверка трофеев и Keystone сохранений (`CE-33116-4`), экспорт `FPKGi` JSON, цветовые индикаторы температур APU и SoC, раздельные строки внутреннего и внешнего накопителей без обрезания в сайдбаре и живой кольцевой буфер `klog` по SSE.
+- **Единый интерфейс, локализация и надежный инсталлятор**: Обновлены все 438 ключей в 16 языках (7 008 строк), 9 канонических тем, 10 шрифтов, живой предпросмотр оформления, кастомный выпадающий список масштаба, 6-главный визуальный гид (`F1`) и локализованный тур; исправлен разбор дат `DD.MM.YYYY` в `fmtDateTime`, регистронезависимое применение тем в `StormInstaller` (включая `DAY`), а также добавлен Android `versionCode=20200` с поддержкой OTG SAF.
 
 ### Полный список изменений
 
-- `Cargo.toml`, `src/models.rs`: Повышение версии до `2.1.0`, расширение `ConsoleProfile`, `AppSettings`, `PkgItem`, `InstalledAppInfo` и `UpdateInfo`.
-- `src/services/backport.rs`: Исправлена кодировка Sony Orbis BCD (`0x05050000`, `0x09000000`, `0x11000000`, `0x14050000`), добавлены `compare_fw`, `compare_app_ver`, `extract_passcode_from_base_pkg` и `backport_pkg_multi`.
-- `src/services/pkg.rs`: Добавлены декодирование языков (`TITLE_XX` и `playgo-chunk.dat`), парсинг `PUBTOOLINFO`, `PARENTAL_LEVEL`, VR-флага и `rename_pkg_file_on_disk`.
-- `src/services/patches.rs`, `src/services/goldhen.rs`: Новый модуль проверки официальных обновлений Sony Orbis XML (HMAC-SHA256, кэш 24 ч) и модуль официального загрузчика GoldHEN.
-- `src/services/ps4_client.rs`, `src/services/updater.rs`, `src/ipc.rs`, `src/tray.rs`, `src/main.rs`: Поддержка ручных портов, `/api/launch`, `scan_installed_apps_full`, зеркал обновлений GitHub и SGW, автобэкапа сохранений, 20-секундного сторожа Range, новых IPC-команд и динамической темизации трея.
-- `ui/{index.html,styles.css,i18n.js,guide.js,app.js}`: Обновленный интерфейс, 10-шаговое интерактивное обучение, 16-язычный словарь и 6 новых скриншотов в `assets/screenshots/`.
-- `android/*`, `installer/StormInstaller/*`, `tools/build_release.ps1`: `versionCode=20100`, Samsung Game Booster, динамическая версия инсталлятора и архив `STORM_PS4_PKG_SENDER_2.1.0_Portable.zip`.
+- `Cargo.toml`, `src/models.rs`, `src/storage.rs`: Версия `2.2.0`, расширенные структуры метаданных, телеметрии, GoldHEN Hub и очередей.
+- `src/services/http_pkg_server.rs`, `src/services/pkg.rs`, `src/services/backport.rs`, `src/services/patches.rs`: Потоковый Range-сервер Split PKG и ZIP-Store, `/api/catalog`, глубокая валидация PKG, патчер `PT_SCE_MODULE_PARAM`/FSELF, `Remarry Update to Base` и changelog Sony.
+- `src/services/goldhen_hub.rs`, `src/services/ps4_tools.rs`, `src/services/ps4_client.rs`, `src/services/saves.rs`: Новые модули GoldHEN Hub и утилит PS4, температуры APU/SoC, живой `klog`, трофеи и Keystone сохранений.
+- `src/ipc.rs`, `src/web.rs`, `src/main.rs`, `src/android.rs`: Новые IPC-команды, встроенные офлайн-скриншоты `/assets/screenshots/*.png` и поддержка OTG SAF на Android.
+- `ui/{index.html,styles.css,i18n.js,guide.js,app.js}`: Переработанный интерфейс, 438 ключей x 16 языков, явный парсер дат `DD.MM.YYYY`, единицы измерения `ГБ` в предпросмотре и локализованный тур.
+- `installer/StormInstaller/{Program.cs,StormInstaller.csproj}`: Нормализация ключа темы в `ApplyTheme`, проверка всех 3 визуальных состояний (`MIDNIGHT`, `FANTASY`, `DAY`) и сборка с 0 предупреждений.
+- `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs`, `README.md`: `versionCode=20200`, 6 переснятых и сжатых скриншотов (`oxipng`), обновленный README на 16 языках и 11/11 пройденных интеграционных тестов (включая замер распаковки `STORM=86.7 ms` против `7z=202.1 ms`).
 
 </details>
 
@@ -164,14 +162,14 @@
 
 ### Ключові зміни та покращення
 
-- **Кнопка-бутерброд і картка PS4**: Згортальний сайдбар, оновлена картка консолі (IP, порт, версія ПЗ, вільне місце, сервіси) і єдиний 3-зонний футер.
-- **Версії, коди, мови і перевірка патчів**: Відображення `Title ID`, регіону, `FPKG`/`Retail`, версій, ПЗ, SDK, мов, перевірка встановлених ігор, офіційних патчів Sony і підказки щодо бекпорту.
-- **Офіційний завантажувач GoldHEN**: Завантаження строго з `github.com/GoldHEN/GoldHEN` із перевіркою SHA-256 і відправкою на порт 9090.
-- **Повний паритет функцій**: Перезапис, приховування закріплених, видимість стовпців, запуск ігор, passcode з Base PKG, двопанельний FTP і автобекап збережень.
+- **Віртуальний стрімінг і API каталогу**: HTTP Range для розділених PKG, стрімінг напряму з `ZIP-Store` без розпакування та `/api/catalog` для `STORM PS4 PKG INSTALLER 2.1.0`.
+- **Глибока перевірка PKG, FSELF-бекпорт і Remarry**: Виявлення `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone`, патч `PT_SCE_MODULE_PARAM` і Fake SELF (`4F 15 3D 1D`), `Remarry Update to Base` (`CE-36434-0`) і changelog Sony.
+- **GoldHEN Hub, збереження і консоль із 5 вкладками**: Плагіни, патчі та `config.ini` GoldHEN, трофеї й `Keystone` (`CE-33116-4`), `FPKGi` JSON, температури APU/SoC, окремі рядки томів і живий `klog`.
+- **Інтерфейс, інсталятор і Android**: 438 ключів у 16 мовах, 9 тем, 10 шрифтів, попередній перегляд, візуальний гід (`F1`), виправлення тем у `StormInstaller` і Android `versionCode=20200` з OTG SAF.
 
 ### Повний список змін
 
-- Оновлено `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, тести та скриншоти.
+- Оновлено `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` і `README.md`.
 
 </details>
 
@@ -180,14 +178,14 @@
 
 ### اہم تبدیلیاں اور بہتری
 
-- فولڈ ہونے والا سائیڈ بار، بہتر PS4 کارڈ (IP، دستی پورٹ، فرم ویئر، خالی جگہ، سروسز) اور 3 حصوں والا فٹر۔
-- گیم کوڈ، علاقہ، ورژن، زبانیں (`RUS` وغیرہ)، انسٹال شدہ گیمز کی جانچ، Sony کے آفیشل پیچ اور بیک پورٹ تجاویز۔
-- صرف `github.com/GoldHEN/GoldHEN` سے SHA-256 تصدیق کے ساتھ آفیشل GoldHEN ڈاؤنلوڈر اور پورٹ 9090 پر انجکشن۔
-- ڈوئل پینل FTP، گیم لانچ، Passcode نکالنا اور خودکار سیو بیک اپ۔
+- **ورچوئل سٹریمنگ اور کیٹلاگ API**: تقسیم شدہ PKG کے لیے HTTP Range، بغیر ایکسٹریکٹ کیے `ZIP-Store` سٹریمنگ اور `STORM PS4 PKG INSTALLER 2.1.0` کے لیے `/api/catalog`۔
+- **گہری PKG جانچ، FSELF بیک پورٹ اور Remarry**: `FPKG`/`Retail`، `PS4 Pro`، `HDR`، `Keystone` کی تشخیص، `PT_SCE_MODULE_PARAM` اور Fake SELF (`4F 15 3D 1D`) پیچنگ، `Remarry Update to Base` (`CE-36434-0`) اور Sony چینج لاگ۔
+- **GoldHEN Hub، سیو ٹولز اور 5 ٹیب کنسول**: پلگ انز، پیچز اور `config.ini`، ٹرافی اور `Keystone` (`CE-33116-4`)، `FPKGi` JSON، APU/SoC درجہ حرارت، الگ والیوم قطاریں اور لائیو `klog`۔
+- **یو آئی، انسٹالر اور اینڈرائیڈ**: 16 زبانوں میں 438 کلیدیں، 9 تھیمز، 10 فونٹس، لائیو پیش نظارہ، گائیڈ (`F1`)، `StormInstaller` تھیم اصلاح اور OTG SAF کے ساتھ Android `versionCode=20200`۔
 
 ### مکمل تبدیلیوں کی فہرست
 
-- `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, ٹیسٹ اور اسکرین شاٹس اپ ڈیٹ کیے گئے۔
+- `src/*`، `ui/*`، `installer/StormInstaller/*`، `android/*`، `assets/screenshots/*`، `tests/integration_tests.rs` اور `README.md` اپ ڈیٹ کیے گئے۔
 
 </details>
 
@@ -196,14 +194,14 @@
 
 ### التغييرات الرئيسية والتحسينات
 
-- شريط جانبي قابل للطي مع زر القائمة، وبطاقة PS4 مطورة (IP والمنفذ اليدوي أو التلقائي وإصدار النظام والمساحة والخدمات)، وشريط سفلي موحد من 3 مناطق.
-- عرض رمز اللعبة والمنطقة والنوع والإصدار واللغات وفحص الألعاب المثبتة وتحديثات Sony الرسمية وتنبيهات backport.
-- أداة تنزيل GoldHEN الرسمية حصريا من `github.com/GoldHEN/GoldHEN` مع تحقق SHA-256 وإرسال مباشر عبر المنفذ 9090.
-- مستكشف FTP مزدوج، وتشغيل الألعاب، واستخراج passcode، ونسخ احتياطي تلقائي لملفات الحفظ.
+- **البث الافتراضي وواجهة الكتالوج**: دعم HTTP Range لملفات PKG المقسمة، والبث المباشر من أرشيفات `ZIP-Store` دون فك ضغط، والمسار `/api/catalog` المتوافق مع `STORM PS4 PKG INSTALLER 2.1.0`.
+- **فحص PKG العميق وFSELF وRemarry**: التحقق من `FPKG`/`Retail` و`PS4 Pro` و`HDR` و`Keystone`، وتعديل `PT_SCE_MODULE_PARAM` وFake SELF (`4F 15 3D 1D`)، وأداة `Remarry Update to Base` (`CE-36434-0`) وسجل تغييرات Sony.
+- **GoldHEN Hub وأدوات الحفظ ووحدة تحكم 5 تبويبات**: إدارة إضافات وتحديثات وملف `config.ini`، وفحص الجوائز و`Keystone` (`CE-33116-4`)، وتصدير `FPKGi` JSON، ودرجات حرارة APU/SoC، وسجل `klog` المباشر.
+- **الواجهة والمثبت وأندرويد**: 438 مفتاحا في 16 لغة، و9 سمات، و10 خطوط، ومعاينة فورية، ودليل مرئي (`F1`)، وإصلاح سمات `StormInstaller`، وإصدار أندرويد `versionCode=20200` مع دعم OTG SAF.
 
 ### قائمة التغييرات الكاملة
 
-- تحديث شامل لملفات `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, الاختبارات ولقطات الشاشة.
+- تحديث `src/*` و`ui/*` و`installer/StormInstaller/*` و`android/*` و`assets/screenshots/*` و`tests/integration_tests.rs` و`README.md`.
 
 </details>
 
@@ -212,14 +210,14 @@
 
 ### मुख्य बदलाव और सुधार
 
-- फोल्डेबल साइडबार, बेहतर PS4 कार्ड (IP, मैनुअल/ऑटो पोर्ट, फर्मवेयर, खाली स्थान, सेवाएं) और 3-जोन फूटर।
-- गेम कोड, क्षेत्र, संस्करण, भाषाएं, इंस्टॉल किए गए गेम की जांच, आधिकारिक Sony पैच तुलना और बैकपोर्ट सुझाव।
-- SHA-256 जांच के साथ केवल `github.com/GoldHEN/GoldHEN` से आधिकारिक GoldHEN डाउनलोडर और पोर्ट 9090 पर भेजना।
-- डुअल-पैनल FTP, गेम लॉन्च, बेस PKG से passcode निकालना और सेव का ऑटो बैकअप।
+- **वर्चुअल स्ट्रीमिंग और कैटलॉग API**: स्प्लिट PKG के लिए HTTP Range, बिना एक्सट्रैक्ट किए `ZIP-Store` स्ट्रीमिंग और `STORM PS4 PKG INSTALLER 2.1.0` के लिए `/api/catalog`।
+- **गहन PKG जांच, FSELF बैकपोर्ट और Remarry**: `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone` जांच, `PT_SCE_MODULE_PARAM` व Fake SELF (`4F 15 3D 1D`) पैचिंग, `Remarry Update to Base` (`CE-36434-0`) और Sony चेंजलॉग।
+- **GoldHEN Hub, सेव टूल्स और 5-टैब कंसोल**: प्लगइन्स, पैच और `config.ini`, ट्रॉफी व `Keystone` (`CE-33116-4`), `FPKGi` JSON, APU/SoC तापमान, अलग स्टोरेज पंक्तियां और लाइव `klog`।
+- **इंटरफेस, इंस्टॉलर और एंड्रॉयड**: 16 भाषाओं में 438 कीज, 9 थीम, 10 फॉन्ट, लाइव प्रीव्यू, विजुअल गाइड (`F1`), `StormInstaller` थीम सुधार और OTG SAF के साथ Android `versionCode=20200`।
 
 ### पूर्ण परिवर्तन सूची
 
-- `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, टेस्ट और स्क्रीनशॉट अपडेट किए गए।
+- `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` और `README.md` अपडेट किए गए।
 
 </details>
 
@@ -228,14 +226,14 @@
 
 ### প্রধান পরিবর্তন ও উন্নতি
 
-- ভাঁজযোগ্য সাইডবার, উন্নত PS4 কার্ড (IP, ম্যানুয়াল/অটো পোর্ট, ফার্মওয়্যার, খালি জায়গা, সার্ভিস) এবং 3-জোন ফুটার।
-- গেম কোড, অঞ্চল, সংস্করণ, ভাষা, ইনস্টলকৃত গেম যাচাই, অফিসিয়াল Sony প্যাচ এবং ব্যাকপোর্ট পরামর্শ।
-- SHA-256 যাচাইসহ শুধুমাত্র `github.com/GoldHEN/GoldHEN` থেকে অফিসিয়াল GoldHEN ডাউনলোডার এবং পোর্ট 9090-এ পাঠানো।
-- ডুয়াল-প্যানেল FTP, গেম লঞ্চ, passcode এক্সট্রাকশন এবং স্বয়ংক্রিয় সেভ ব্যাকআপ।
+- **ভার্চুয়াল স্ট্রিমিং ও ক্যাটালগ API**: স্প্লিট PKG-এর জন্য HTTP Range, এক্সট্র্যাক্ট না করেই `ZIP-Store` স্ট্রিমিং এবং `STORM PS4 PKG INSTALLER 2.1.0`-এর জন্য `/api/catalog`।
+- **গভীর PKG যাচাই, FSELF ব্যাকপোর্ট ও Remarry**: `FPKG`/`Retail`, `PS4 Pro`, `HDR`, `Keystone` যাচাই, `PT_SCE_MODULE_PARAM` ও Fake SELF (`4F 15 3D 1D`) প্যাচিং, `Remarry Update to Base` (`CE-36434-0`) এবং Sony চেঞ্জলগ।
+- **GoldHEN Hub, সেভ টুলস ও 5-ট্যাব কনসোল**: প্লাগইন, প্যাচ ও `config.ini`, ট্রফি ও `Keystone` (`CE-33116-4`), `FPKGi` JSON, APU/SoC তাপমাত্রা, আলাদা ভলিউম সারি ও লাইভ `klog`।
+- **ইন্টারফেস, ইনস্টলার ও অ্যান্ড্রয়েড**: 16 ভাষায় 438 কী, 9 থিম, 10 ফন্ট, লাইভ প্রিভিউ, ভিজ্যুয়াল গাইড (`F1`), `StormInstaller` থিম ফিক্স ও OTG SAF সহ Android `versionCode=20200`।
 
 ### সম্পূর্ণ পরিবর্তনের তালিকা
 
-- `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, টেস্ট ও স্ক্রিনশট আপডেট করা হয়েছে।
+- `src/*`, `ui/*`, `installer/StormInstaller/*`, `android/*`, `assets/screenshots/*`, `tests/integration_tests.rs` ও `README.md` আপডেট করা হয়েছে।
 
 </details>
 
@@ -244,14 +242,14 @@
 
 ### 主な変更点と改善
 
-- **折りたたみサイドバーと強化版 PS4 カード**: ハンバーガーボタン、IP/手動ポート/FW/空き容量/サービス状態の表示、3ゾーンのステータスフッターを追加しました。
-- **ゲーム情報・言語・パッチ判定**: Title ID、リージョン、FPKG/Retail、バージョン、必要 FW、SDK、対応言語、本体インストール状況、Sony 公式パッチ、バックポート推奨を表示します。
-- **公式 GoldHEN ダウンローダー**: `github.com/GoldHEN/GoldHEN` のみから SHA-256 検証付きで取得し、ポート 9090 へ送信できます。
-- **既存機能の完全復元**: 上書き切替、ピン留め非表示、列表示設定、ゲーム起動、Base PKG からの passcode 抽出、2ペイン FTP、自動セーブバックアップを追加しました。
+- **仮想ストリーミングとカタログ API**: 分割 PKG の HTTP Range 配信、`ZIP-Store` アーカイブの無解凍ストリーミング、`STORM PS4 PKG INSTALLER 2.1.0` 向け `/api/catalog` を追加しました。
+- **詳細 PKG 検証・FSELF バックポート・Remarry**: `FPKG`/`Retail`、`PS4 Pro`、`HDR`、`Keystone` 判定、`PT_SCE_MODULE_PARAM` と Fake SELF (`4F 15 3D 1D`) パッチ、`CE-36434-0` 対策の `Remarry Update to Base`、Sony 更新履歴取得を実装しました。
+- **GoldHEN Hub・セーブ管理・5タブコンソール**: プラグイン、パッチ、`config.ini` 管理、トロフィー/Keystone (`CE-33116-4`)、`FPKGi` JSON 出力、APU/SoC 温度表示、内蔵/外付け別行表示、ライブ `klog` SSE に対応しました。
+- **UI・インストーラー・Android**: 16言語 438 キー、9 テーマ、10 フォント、ライブプレビュー、6章ガイド (`F1`)、`StormInstaller` テーマ判定修正、OTG SAF 対応 Android `versionCode=20200` を収録しました。
 
 ### 全変更一覧
 
-- `src/*`, `ui/*`, `android/*` (`versionCode=20100`), `installer/*`, テストおよびスクリーンショットを更新しました。
+- `src/*`、`ui/*`、`installer/StormInstaller/*`、`android/*`、`assets/screenshots/*`、`tests/integration_tests.rs`、`README.md` を更新しました。
 
 </details>
 
@@ -260,14 +258,14 @@
 
 ### 核心更新与改进
 
-- **可折叠侧边栏与增强版 PS4 卡片**: 新增汉堡菜单按钮、增强的底部 PS4 状态卡片（IP、自动/手动端口、固件、可用空间、服务状态）与三栏统一状态栏。
-- **游戏版本、代码、语言与补丁检测**: 显示 Title ID、区域、FPKG/Retail、版本、最低固件、SDK、语言标识，支持检测主机已安装游戏、Sony 官方补丁对比及降级建议。
-- **官方 GoldHEN 下载器**: 严格仅从 `github.com/GoldHEN/GoldHEN` 下载并校验 SHA-256，支持按固件筛选与一键推送至 9090 端口。
-- **完整功能回归**: 覆盖开关、隐藏置顶、列显示管理、启动游戏、Base PKG 提取 passcode、双栏 FTP 浏览器与存档自动备份。
+- **虚拟流式传输与目录 API**: 支持分卷 PKG 的 HTTP Range 流式传输、`ZIP-Store` 归档免解压直传，以及适配 `STORM PS4 PKG INSTALLER 2.1.0` 的 `/api/catalog` 接口。
+- **深度 PKG 校验、FSELF 降级与 Remarry**: 支持 `FPKG`/`Retail`、`PS4 Pro`、`HDR`、`Keystone` 检测、`PT_SCE_MODULE_PARAM` 与 Fake SELF (`4F 15 3D 1D`) 补丁、修复 `CE-36434-0` 的 `Remarry Update to Base` 以及 Sony 更新日志获取。
+- **GoldHEN Hub、存档工具与 5 标签控制台**: 管理插件、补丁与 `config.ini`，支持奖杯与 `Keystone`（`CE-33116-4`）、`FPKGi` JSON 导出、APU/SoC 温度显示、内置/外置卷分行显示和实时 `klog` SSE 日志流。
+- **界面、安装器与 Android**: 完整 16 语言 438 键词库、9 套主题、10 款字体、实时外观预览、6 章可视化指南（`F1`）、修复 `StormInstaller` 主题大小写匹配，并发布支持 OTG SAF 的 Android `versionCode=20200`。
 
 ### 完整更新日志
 
-- 更新了 `src/*`、`ui/*`、`android/*`（`versionCode=20100`）、`installer/*`、集成测试以及界面截图。
+- 更新 `src/*`、`ui/*`、`installer/StormInstaller/*`、`android/*`、`assets/screenshots/*`、`tests/integration_tests.rs` 与 `README.md`。
 
 </details>
 
@@ -277,18 +275,18 @@
 <summary><b>Файлы и вложения к релизу (нажмите, чтобы развернуть)</b></summary>
 
 - **Прикрепленные файлы:**
-  - `STORM_PS4_PKG_SENDER_2.1.0_Setup.exe` (66.56 МБ) - Полный автономный установщик Windows (x64, UAC Administrator, цифровая подпись STORM TEAM).
-  - `STORM_PS4_PKG_SENDER_2.1.0_Portable.zip` (16.92 МБ) - Портативная версия Windows (`STORM PS4 PKG SENDER.exe` и маркер `.portable`).
-  - `STORM_PS4_PKG_SENDER_2.1.0.apk` (11.87 МБ) - Мобильная версия Android (`arm64-v8a` и `x86_64`, `versionCode=20100`, подпись STORM SERTIFICATE).
+  - `STORM_PS4_PKG_SENDER_2.2.0_Setup.exe` (71614512 байт / 68.30 МБ) - Полный автономный установщик Windows (x64, UAC Administrator, цифровая подпись STORM TEAM).
+  - `STORM_PS4_PKG_SENDER_2.2.0_Portable.zip` (19565283 байт / 18.66 МБ) - Портативная версия Windows (`STORM PS4 PKG SENDER.exe` и маркер `.portable`).
+  - `STORM_PS4_PKG_SENDER_2.2.0.apk` (16050136 байт / 15.31 МБ) - Мобильная версия Android (`arm64-v8a` и `x86_64`, `versionCode=20200`, подпись STORM SERTIFICATE).
 
 - **Контроль целостности (SHA-256):**
-  - `STORM_PS4_PKG_SENDER_2.1.0_Setup.exe`: `87e2f1adb8c7ad0ee3935c0aa752a270f4f258a52b812c5d61535ae503351fdc`
-  - `STORM_PS4_PKG_SENDER_2.1.0_Portable.zip`: `a0f41246805364430b74c8addb768b5027717883f008402648a32dee72a1c18b`
-  - `STORM_PS4_PKG_SENDER_2.1.0.apk`: `3fcb8fc6a94ba96bf10aef76d2b2bdc703c9ab040e16fe600994eb5c4a12b7d0`
+  - `STORM_PS4_PKG_SENDER_2.2.0_Setup.exe`: `bfa3963955c48508095ba07f2b73cd22408884e48648681865a8d189c92395aa`
+  - `STORM_PS4_PKG_SENDER_2.2.0_Portable.zip`: `2f3522ce617b0ceb81d68e3365a35d952522b4be3af3e2190d37dd50be0c742e`
+  - `STORM_PS4_PKG_SENDER_2.2.0.apk`: `b26f133681131e552d6c3c68e7341e3483f50577eac952caef5d8ae6b675ac50`
 
 - **Установка и запуск:**
-  1. Windows (установка): скачайте `STORM_PS4_PKG_SENDER_2.1.0_Setup.exe` и запустите мастер установки.
-  2. Windows (портативно): распакуйте `STORM_PS4_PKG_SENDER_2.1.0_Portable.zip` и запустите `STORM PS4 PKG SENDER.exe`.
-  3. Android: установите `STORM_PS4_PKG_SENDER_2.1.0.apk` поверх предыдущей версии и выдайте разрешения на файлы и уведомления.
+  1. Windows (установка): скачайте `STORM_PS4_PKG_SENDER_2.2.0_Setup.exe` и запустите мастер установки.
+  2. Windows (портативно): распакуйте `STORM_PS4_PKG_SENDER_2.2.0_Portable.zip` и запустите `STORM PS4 PKG SENDER.exe`.
+  3. Android: установите `STORM_PS4_PKG_SENDER_2.2.0.apk` поверх предыдущей версии и выдайте разрешения на файлы и уведомления.
 
 </details>

@@ -1,7 +1,14 @@
 //! High-speed HTTP/1.1 Range Streaming Server for PS4 PKG installation.
-//! Uses 4 MB async chunk streaming, TCP_NODELAY, real-time byte/speed/ETA telemetry,
-//! and automatic stall detection.
+//! Features:
+//! - VirtualPkgEntry supporting plain files, virtual Split-PKG merge (`_0.pkg`, `_1.pkg`, ...),
+//!   Zero-Temp uncompressed Store-ZIP entries, and Proxy HTTP URL relay
+//! - Accurate max-offset progress tracking (no Range probe overcount) + EWMA speed
+//! - Per-request buffer capped to `content_len.clamp(4096, CHUNK_SIZE)`
+//! - `TCP_NODELAY` on every accepted socket via `NoDelayListener`
+//! - `GET /api/catalog` endpoint for `STORM PS4 PKG INSTALLER 2.1.0` TV browser
 use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -12,26 +19,195 @@ use axum::http::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_T
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
+use axum::{Json, Router};
+use futures_util::StreamExt;
+use serde::Serialize;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
-const CHUNK_SIZE: usize = 4 * 1024 * 1024; // 4 MB wire-speed buffer
+const CHUNK_SIZE: usize = 4 * 1024 * 1024; // 4 MB wire-speed cap
+
+#[derive(Debug, Clone)]
+pub enum PkgSource {
+    File(PathBuf),
+    SplitFiles(Vec<(PathBuf, u64)>),
+    ZipStoreEntry { archive: PathBuf, data_offset: u64, data_len: u64 },
+    ProxyUrl { url: String, total_len: u64, cookie: String },
+}
+
+#[derive(Debug, Clone)]
+pub struct VirtualPkgEntry {
+    pub id: String,
+    pub title: String,
+    pub title_id: String,
+    pub category: String,
+    pub file_name: String,
+    pub total_bytes: u64,
+    pub source: PkgSource,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogItemJson {
+    pub id: String,
+    pub title: String,
+    pub title_id: String,
+    pub category: String,
+    pub size: u64,
+    pub url: String,
+}
 
 #[derive(Debug, Clone)]
 pub struct ServeTelemetry {
     pub bytes_sent: u64,
+    pub max_offset_reached: u64,
     pub total_bytes: u64,
     pub started_at: Instant,
     pub last_activity: Instant,
-    pub speed_bps: u64,
+    pub last_sample_at: Instant,
+    pub last_sample_bytes: u64,
+    pub ewma_bps: f64,
 }
 
 #[derive(Clone, Default)]
 pub struct HttpPkgServerState {
-    files: Arc<Mutex<HashMap<String, PathBuf>>>,
+    entries: Arc<Mutex<HashMap<String, VirtualPkgEntry>>>,
+    catalog: Arc<Mutex<HashMap<String, VirtualPkgEntry>>>,
     telemetry: Arc<Mutex<HashMap<String, ServeTelemetry>>>,
+    listen_port: Arc<Mutex<u16>>,
+}
+
+struct NoDelayListener(TcpListener);
+
+impl axum::serve::Listener for NoDelayListener {
+    type Io = TcpStream;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            match self.0.accept().await {
+                Ok((stream, addr)) => {
+                    let _ = stream.set_nodelay(true);
+                    return (stream, addr);
+                }
+                Err(_) => {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                }
+            }
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        self.0.local_addr()
+    }
+}
+
+/// Virtual contiguous `Read + Seek` over multi-part Split-PKG files (`_0.pkg`, `_1.pkg`, ...).
+pub struct SplitPkgReader {
+    parts: Vec<(PathBuf, u64)>,
+    total_len: u64,
+    pos: u64,
+    cur_idx: Option<usize>,
+    cur_file: Option<std::fs::File>,
+}
+
+impl SplitPkgReader {
+    pub fn new(parts: Vec<(PathBuf, u64)>) -> Self {
+        let total_len = parts.iter().map(|(_, s)| *s).sum();
+        Self { parts, total_len, pos: 0, cur_idx: None, cur_file: None }
+    }
+
+    fn locate_part(&self, offset: u64) -> Option<(usize, u64, u64)> {
+        let mut base = 0u64;
+        for (i, (_, sz)) in self.parts.iter().enumerate() {
+            if offset < base + *sz {
+                return Some((i, offset - base, *sz));
+            }
+            base += *sz;
+        }
+        None
+    }
+}
+
+impl Read for SplitPkgReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.total_len || buf.is_empty() {
+            return Ok(0);
+        }
+        let Some((idx, inner_off, part_sz)) = self.locate_part(self.pos) else {
+            return Ok(0);
+        };
+        if self.cur_idx != Some(idx) {
+            let f = std::fs::File::open(&self.parts[idx].0)?;
+            self.cur_file = Some(f);
+            self.cur_idx = Some(idx);
+        }
+        let f = self.cur_file.as_mut().unwrap();
+        f.seek(SeekFrom::Start(inner_off))?;
+        let avail = (part_sz - inner_off).min(buf.len() as u64) as usize;
+        let n = f.read(&mut buf[..avail])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for SplitPkgReader {
+    fn seek(&mut self, style: SeekFrom) -> std::io::Result<u64> {
+        let next = match style {
+            SeekFrom::Start(v) => v as i128,
+            SeekFrom::End(v) => self.total_len as i128 + v as i128,
+            SeekFrom::Current(v) => self.pos as i128 + v as i128,
+        };
+        if next < 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "negative seek"));
+        }
+        self.pos = (next as u64).min(self.total_len);
+        Ok(self.pos)
+    }
+}
+
+/// Virtual `Read + Seek` over an uncompressed Store entry inside a `.zip` archive (Zero-Temp!).
+pub struct ZipSliceReader {
+    file: std::fs::File,
+    base: u64,
+    len: u64,
+    pos: u64,
+}
+
+impl ZipSliceReader {
+    pub fn open(archive: &Path, data_offset: u64, data_len: u64) -> std::io::Result<Self> {
+        let file = std::fs::File::open(archive)?;
+        Ok(Self { file, base: data_offset, len: data_len, pos: 0 })
+    }
+}
+
+impl Read for ZipSliceReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.len || buf.is_empty() {
+            return Ok(0);
+        }
+        self.file.seek(SeekFrom::Start(self.base + self.pos))?;
+        let avail = (self.len - self.pos).min(buf.len() as u64) as usize;
+        let n = self.file.read(&mut buf[..avail])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for ZipSliceReader {
+    fn seek(&mut self, style: SeekFrom) -> std::io::Result<u64> {
+        let next = match style {
+            SeekFrom::Start(v) => v as i128,
+            SeekFrom::End(v) => self.len as i128 + v as i128,
+            SeekFrom::Current(v) => self.pos as i128 + v as i128,
+        };
+        if next < 0 {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "negative seek"));
+        }
+        self.pos = (next as u64).min(self.len);
+        Ok(self.pos)
+    }
 }
 
 pub struct HttpPkgServer {
@@ -45,6 +221,7 @@ impl HttpPkgServer {
         let app = Router::new()
             .route("/pkg/{id}/{filename}", get(serve_pkg_get).head(serve_pkg_head))
             .route("/pkg/{id}", get(serve_pkg_get_simple).head(serve_pkg_head_simple))
+            .route("/api/catalog", get(serve_catalog))
             .route("/health", get(|| async { "OK" }))
             .route("/bench/{mb}", get(serve_bench))
             .with_state(state.clone());
@@ -54,18 +231,47 @@ impl HttpPkgServer {
             Err(_) => TcpListener::bind(("0.0.0.0", 0)).await?,
         };
         let port = listener.local_addr()?.port();
+        *state.listen_port.lock().unwrap_or_else(|e| e.into_inner()) = port;
 
+        let nodelay = NoDelayListener(listener);
         tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _ = axum::serve(nodelay, app).await;
         });
         Ok(Self { port, state })
     }
 
     pub fn register_file(&self, id: &str, path: &Path) -> String {
-        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("package.pkg");
-        let encoded_name: String = url::form_urlencoded::byte_serialize(fname.as_bytes()).collect();
-        self.state.files.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), path.to_path_buf());
+        let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("package.pkg").to_string();
+        let total = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let entry = VirtualPkgEntry {
+            id: id.to_string(),
+            title: fname.clone(),
+            title_id: String::new(),
+            category: "GAME".into(),
+            file_name: fname.clone(),
+            total_bytes: total,
+            source: PkgSource::File(path.to_path_buf()),
+        };
+        self.register_entry(entry)
+    }
+
+    pub fn register_entry(&self, entry: VirtualPkgEntry) -> String {
+        let encoded_name: String = url::form_urlencoded::byte_serialize(entry.file_name.as_bytes()).collect();
+        let id = entry.id.clone();
+        self.state.entries.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), entry);
         format!("/pkg/{id}/{encoded_name}")
+    }
+
+    pub fn set_catalog_entry(&self, entry: VirtualPkgEntry) {
+        self.state.catalog.lock().unwrap_or_else(|e| e.into_inner()).insert(entry.id.clone(), entry);
+    }
+
+    pub fn clear_catalog(&self) {
+        self.state.catalog.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    pub fn remove_catalog_entry(&self, id: &str) {
+        self.state.catalog.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     }
 
     pub fn url_for(&self, local_ip: &str, id: &str, path: &Path) -> String {
@@ -73,15 +279,23 @@ impl HttpPkgServer {
         format!("http://{local_ip}:{}{rel}", self.port)
     }
 
+    pub fn url_for_entry(&self, local_ip: &str, entry: VirtualPkgEntry) -> String {
+        let rel = self.register_entry(entry);
+        format!("http://{local_ip}:{}{rel}", self.port)
+    }
+
+    /// Returns `(progress_bytes_max_offset, total_bytes, ewma_speed_bps, idle_sec)`.
     pub fn get_telemetry(&self, id: &str) -> Option<(u64, u64, u64, f64)> {
         let g = self.state.telemetry.lock().unwrap_or_else(|e| e.into_inner());
         let t = g.get(id)?;
         let idle_sec = t.last_activity.elapsed().as_secs_f64();
-        Some((t.bytes_sent, t.total_bytes, t.speed_bps, idle_sec))
+        let prog_bytes = t.max_offset_reached.min(t.total_bytes);
+        let speed = if idle_sec > 3.0 { 0 } else { t.ewma_bps.max(0.0) as u64 };
+        Some((prog_bytes, t.total_bytes, speed, idle_sec))
     }
 
     pub fn remove_file(&self, id: &str) {
-        self.state.files.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.state.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.state.telemetry.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     }
 }
@@ -117,6 +331,76 @@ fn parse_range(hdr: &HeaderMap, total: u64) -> Option<(u64, u64)> {
     Some((start, end))
 }
 
+fn record_telemetry(tele: &Arc<Mutex<HashMap<String, ServeTelemetry>>>, id: &str, total: u64, n: u64, end_offset: u64) {
+    let now = Instant::now();
+    let mut g = tele.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = g.entry(id.to_string()).or_insert(ServeTelemetry {
+        bytes_sent: 0,
+        max_offset_reached: 0,
+        total_bytes: total,
+        started_at: now,
+        last_activity: now,
+        last_sample_at: now,
+        last_sample_bytes: 0,
+        ewma_bps: 0.0,
+    });
+    entry.bytes_sent = entry.bytes_sent.saturating_add(n);
+    if end_offset > entry.max_offset_reached {
+        entry.max_offset_reached = end_offset.min(total);
+    }
+    entry.last_activity = now;
+    let dt = now.duration_since(entry.last_sample_at).as_secs_f64();
+    if dt >= 0.25 {
+        let db = entry.bytes_sent.saturating_sub(entry.last_sample_bytes) as f64;
+        let inst = db / dt;
+        entry.ewma_bps = if entry.ewma_bps <= 1.0 { inst } else { entry.ewma_bps * 0.65 + inst * 0.35 };
+        entry.last_sample_at = now;
+        entry.last_sample_bytes = entry.bytes_sent;
+    } else if entry.ewma_bps <= 1.0 {
+        let elapsed = now.duration_since(entry.started_at).as_secs_f64().max(0.05);
+        entry.ewma_bps = entry.bytes_sent as f64 / elapsed;
+    }
+}
+
+async fn serve_catalog(State(st): State<HttpPkgServerState>, hdrs: HeaderMap) -> Response {
+    let port = *st.listen_port.lock().unwrap_or_else(|e| e.into_inner());
+    let host_ip = hdrs
+        .get("host")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|h| h.split(':').next())
+        .filter(|h| !h.is_empty() && *h != "0.0.0.0")
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| local_ip_address::local_ip().map(|i| i.to_string()).unwrap_or_else(|_| "127.0.0.1".into()));
+
+    let cat = st.catalog.lock().unwrap_or_else(|e| e.into_inner());
+    let entries = st.entries.lock().unwrap_or_else(|e| e.into_inner());
+    let src_map = if !cat.is_empty() { &*cat } else { &*entries };
+
+    let mut items: Vec<CatalogItemJson> = src_map
+        .values()
+        .map(|e| {
+            let encoded_name: String = url::form_urlencoded::byte_serialize(e.file_name.as_bytes()).collect();
+            CatalogItemJson {
+                id: e.id.clone(),
+                title: e.title.clone(),
+                title_id: e.title_id.clone(),
+                category: e.category.clone(),
+                size: e.total_bytes,
+                url: format!("http://{host_ip}:{port}/pkg/{}/{encoded_name}", e.id),
+            }
+        })
+        .collect();
+    items.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    Json(items).into_response()
+}
+
+fn find_entry(st: &HttpPkgServerState, id: &str) -> Option<VirtualPkgEntry> {
+    if let Some(e) = st.entries.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned() {
+        return Some(e);
+    }
+    st.catalog.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+}
+
 async fn serve_pkg_head(State(st): State<HttpPkgServerState>, AxPath((id, _)): AxPath<(String, String)>) -> Response {
     serve_head_inner(&st, &id).await
 }
@@ -126,16 +410,17 @@ async fn serve_pkg_head_simple(State(st): State<HttpPkgServerState>, AxPath(id):
 }
 
 async fn serve_head_inner(st: &HttpPkgServerState, id: &str) -> Response {
-    let Some(path) = st.files.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned() else {
+    let Some(entry) = find_entry(st, id) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
-    let Ok(meta) = tokio::fs::metadata(&path).await else {
-        return (StatusCode::NOT_FOUND, "File missing").into_response();
+    let total = match &entry.source {
+        PkgSource::File(p) => tokio::fs::metadata(p).await.map(|m| m.len()).unwrap_or(entry.total_bytes),
+        _ => entry.total_bytes,
     };
     Response::builder()
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, "application/octet-stream")
-        .header(CONTENT_LENGTH, meta.len().to_string())
+        .header(CONTENT_LENGTH, total.to_string())
         .header(ACCEPT_RANGES, "bytes")
         .body(axum::body::Body::empty())
         .unwrap()
@@ -150,65 +435,147 @@ async fn serve_pkg_get_simple(State(st): State<HttpPkgServerState>, AxPath(id): 
 }
 
 async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) -> Response {
-    let Some(path) = st.files.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned() else {
+    let Some(entry) = find_entry(&st, &id) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
-    let Ok(mut file) = File::open(&path).await else {
-        return (StatusCode::NOT_FOUND, "File missing").into_response();
+
+    let total = match &entry.source {
+        PkgSource::File(p) => match tokio::fs::metadata(p).await {
+            Ok(m) => m.len(),
+            Err(_) => return (StatusCode::NOT_FOUND, "File missing").into_response(),
+        },
+        _ => entry.total_bytes,
     };
-    let Ok(meta) = file.metadata().await else {
-        return (StatusCode::INTERNAL_SERVER_ERROR, "Stat failed").into_response();
-    };
-    let total = meta.len();
+
     let range = parse_range(&hdrs, total);
     let (start, end, status) = match range {
         Some((s, e)) => (s, e, StatusCode::PARTIAL_CONTENT),
         None => (0, total.saturating_sub(1), StatusCode::OK),
     };
     let content_len = if total == 0 { 0 } else { end - start + 1 };
-
-    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
-        return (StatusCode::RANGE_NOT_SATISFIABLE, "Seek failed").into_response();
-    }
-
-    {
-        let mut t = st.telemetry.lock().unwrap_or_else(|e| e.into_inner());
-        t.entry(id.clone()).or_insert(ServeTelemetry {
-            bytes_sent: 0,
-            total_bytes: total,
-            started_at: Instant::now(),
-            last_activity: Instant::now(),
-            speed_bps: 0,
-        });
-    }
+    let buf_cap = (content_len as usize).clamp(4096, CHUNK_SIZE);
 
     let tele = st.telemetry.clone();
     let id_c = id.clone();
-    let stream = futures_util::stream::unfold((file, content_len, vec![0u8; CHUNK_SIZE]), move |(mut f, mut rem, mut buf)| {
-        let tele = tele.clone();
-        let id_c = id_c.clone();
-        async move {
-            if rem == 0 { return None; }
-            let want = (rem as usize).min(buf.len());
-            match f.read(&mut buf[..want]).await {
-                Ok(0) | Err(_) => None,
-                Ok(n) => {
-                    rem -= n as u64;
-                    let chunk = bytes::Bytes::copy_from_slice(&buf[..n]);
-                    {
-                        let mut g = tele.lock().unwrap_or_else(|e| e.into_inner());
-                        if let Some(entry) = g.get_mut(&id_c) {
-                            entry.bytes_sent += n as u64;
-                            entry.last_activity = Instant::now();
-                            let elapsed = entry.started_at.elapsed().as_secs_f64().max(0.05);
-                            entry.speed_bps = (entry.bytes_sent as f64 / elapsed) as u64;
+
+    let body = match entry.source {
+        PkgSource::File(path) => {
+            let Ok(mut file) = File::open(&path).await else {
+                return (StatusCode::NOT_FOUND, "File missing").into_response();
+            };
+            if start > 0 && file.seek(SeekFrom::Start(start)).await.is_err() {
+                return (StatusCode::RANGE_NOT_SATISFIABLE, "Seek failed").into_response();
+            }
+            let stream = futures_util::stream::unfold(
+                (file, content_len, start, vec![0u8; buf_cap]),
+                move |(mut f, mut rem, mut cursor, mut buf)| {
+                    let tele = tele.clone();
+                    let id_c = id_c.clone();
+                    async move {
+                        if rem == 0 { return None; }
+                        let want = (rem as usize).min(buf.len());
+                        match f.read(&mut buf[..want]).await {
+                            Ok(0) | Err(_) => None,
+                            Ok(n) => {
+                                rem -= n as u64;
+                                cursor += n as u64;
+                                record_telemetry(&tele, &id_c, total, n as u64, cursor);
+                                Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::copy_from_slice(&buf[..n])), (f, rem, cursor, buf)))
+                            }
                         }
                     }
-                    Some((Ok::<bytes::Bytes, std::io::Error>(chunk), (f, rem, buf)))
-                }
-            }
+                },
+            );
+            axum::body::Body::from_stream(stream)
         }
-    });
+        PkgSource::SplitFiles(parts) => {
+            let mut reader = SplitPkgReader::new(parts);
+            if reader.seek(SeekFrom::Start(start)).is_err() {
+                return (StatusCode::RANGE_NOT_SATISFIABLE, "Seek failed").into_response();
+            }
+            let stream = futures_util::stream::unfold(
+                (reader, content_len, start, vec![0u8; buf_cap]),
+                move |(mut r, mut rem, mut cursor, mut buf)| {
+                    let tele = tele.clone();
+                    let id_c = id_c.clone();
+                    async move {
+                        if rem == 0 { return None; }
+                        let want = (rem as usize).min(buf.len());
+                        let (res, r_back, buf_back) = tokio::task::spawn_blocking(move || {
+                            let n = r.read(&mut buf[..want]);
+                            (n, r, buf)
+                        }).await.ok()?;
+                        match res {
+                            Ok(0) | Err(_) => None,
+                            Ok(n) => {
+                                rem -= n as u64;
+                                cursor += n as u64;
+                                record_telemetry(&tele, &id_c, total, n as u64, cursor);
+                                Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::copy_from_slice(&buf_back[..n])), (r_back, rem, cursor, buf_back)))
+                            }
+                        }
+                    }
+                },
+            );
+            axum::body::Body::from_stream(stream)
+        }
+        PkgSource::ZipStoreEntry { archive, data_offset, data_len } => {
+            let Ok(mut reader) = ZipSliceReader::open(&archive, data_offset, data_len) else {
+                return (StatusCode::NOT_FOUND, "Archive missing").into_response();
+            };
+            if reader.seek(SeekFrom::Start(start)).is_err() {
+                return (StatusCode::RANGE_NOT_SATISFIABLE, "Seek failed").into_response();
+            }
+            let stream = futures_util::stream::unfold(
+                (reader, content_len, start, vec![0u8; buf_cap]),
+                move |(mut r, mut rem, mut cursor, mut buf)| {
+                    let tele = tele.clone();
+                    let id_c = id_c.clone();
+                    async move {
+                        if rem == 0 { return None; }
+                        let want = (rem as usize).min(buf.len());
+                        let (res, r_back, buf_back) = tokio::task::spawn_blocking(move || {
+                            let n = r.read(&mut buf[..want]);
+                            (n, r, buf)
+                        }).await.ok()?;
+                        match res {
+                            Ok(0) | Err(_) => None,
+                            Ok(n) => {
+                                rem -= n as u64;
+                                cursor += n as u64;
+                                record_telemetry(&tele, &id_c, total, n as u64, cursor);
+                                Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::copy_from_slice(&buf_back[..n])), (r_back, rem, cursor, buf_back)))
+                            }
+                        }
+                    }
+                },
+            );
+            axum::body::Body::from_stream(stream)
+        }
+        PkgSource::ProxyUrl { url, cookie, .. } => {
+            let client = reqwest::Client::builder().build().unwrap_or_default();
+            let mut req = client.get(&url);
+            if !cookie.trim().is_empty() {
+                req = req.header("Cookie", cookie.trim());
+            }
+            if range.is_some() {
+                req = req.header("Range", format!("bytes={start}-{end}"));
+            }
+            let Ok(resp) = req.send().await else {
+                return (StatusCode::BAD_GATEWAY, "Upstream proxy error").into_response();
+            };
+            let cursor = Arc::new(Mutex::new(start));
+            let stream = resp.bytes_stream().map(move |chunk_res| {
+                if let Ok(ref b) = chunk_res {
+                    let mut c = cursor.lock().unwrap_or_else(|e| e.into_inner());
+                    *c += b.len() as u64;
+                    record_telemetry(&tele, &id_c, total, b.len() as u64, *c);
+                }
+                chunk_res.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
+            });
+            axum::body::Body::from_stream(stream)
+        }
+    };
 
     let mut builder = Response::builder()
         .status(status)
@@ -218,7 +585,7 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
     if let Some((s, e)) = range {
         builder = builder.header(CONTENT_RANGE, format!("bytes {s}-{e}/{total}"));
     }
-    builder.body(axum::body::Body::from_stream(stream)).unwrap()
+    builder.body(body).unwrap()
 }
 
 async fn serve_bench(AxPath(mb): AxPath<u64>) -> Response {

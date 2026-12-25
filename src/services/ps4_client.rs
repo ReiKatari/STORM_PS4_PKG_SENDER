@@ -16,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 
-use crate::models::{ConsoleProfile, InstalledAppInfo, UDP_DISCOVERY_PORT};
+use crate::models::{ConsoleProfile, InstalledAppInfo, StorageVolumeInfo, UDP_DISCOVERY_PORT};
 use crate::services::ftp_client::FtpClient;
 use crate::services::http_pkg_server::local_lan_ip_for;
 use crate::services::pkg::SfoDocument;
@@ -42,6 +42,10 @@ pub struct DiscoveredConsole {
     pub version: String,
     pub storage_free_gb: f64,
     pub storage_total_gb: f64,
+    pub cpu_temp_c: i32,
+    pub soc_temp_c: i32,
+    pub default_volume: String,
+    pub volumes: Vec<StorageVolumeInfo>,
     pub latency_ms: u64,
 }
 
@@ -126,6 +130,10 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
     let mut version = String::new();
     let mut free_gb = 0.0;
     let mut total_gb = 0.0;
+    let mut cpu_temp_c = -1i32;
+    let mut soc_temp_c = -1i32;
+    let mut default_volume = String::new();
+    let mut volumes = Vec::<StorageVolumeInfo>::new();
 
     let client = http_client(3);
     let info_port = if mp > 0 && sc && mp != 9090 && mp != 2121 {
@@ -148,6 +156,20 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
                     firmware = v.get("firmware").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     hen = v.get("hen").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     version = v.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    cpu_temp_c = v.get("cpuTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
+                    soc_temp_c = v.get("socTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
+                    default_volume = v.get("defaultVolume").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    if let Some(arr) = v.get("volumes").and_then(|x| x.as_array()) {
+                        for vol in arr {
+                            volumes.push(StorageVolumeInfo {
+                                id: vol.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                path: vol.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                total_bytes: vol.get("totalBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                free_bytes: vol.get("freeBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                used_bytes: vol.get("usedBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                            });
+                        }
+                    }
                     if let Some(fb) = v.pointer("/storage/freeBytes").and_then(|x| x.as_u64()) {
                         free_gb = (fb as f64) / (1024.0 * 1024.0 * 1024.0);
                     }
@@ -164,6 +186,12 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
                     model = v.pointer("/model/name").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     hen = v.pointer("/hen/name").and_then(|x| x.as_str()).unwrap_or("").to_string();
                     version = v.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    if cpu_temp_c < 0 {
+                        cpu_temp_c = v.get("cpuTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
+                    }
+                    if soc_temp_c < 0 {
+                        soc_temp_c = v.get("socTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
+                    }
                 }
             }
         }
@@ -185,6 +213,10 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
         version,
         storage_free_gb: (free_gb * 10.0).round() / 10.0,
         storage_total_gb: (total_gb * 10.0).round() / 10.0,
+        cpu_temp_c,
+        soc_temp_c,
+        default_volume,
+        volumes,
         latency_ms,
     }
 }
@@ -236,6 +268,18 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
                                 version: v.get("version").and_then(|x| x.as_str()).unwrap_or("").into(),
                                 storage_free_gb: ((fb as f64 / 1073741824.0) * 10.0).round() / 10.0,
                                 storage_total_gb: ((tb as f64 / 1073741824.0) * 10.0).round() / 10.0,
+                                cpu_temp_c: v.get("cpuTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
+                                soc_temp_c: v.get("socTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
+                                default_volume: v.get("defaultVolume").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                volumes: v.get("volumes").and_then(|x| x.as_array()).map(|arr| {
+                                    arr.iter().map(|vol| StorageVolumeInfo {
+                                        id: vol.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                        path: vol.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                        total_bytes: vol.get("totalBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                        free_bytes: vol.get("freeBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                        used_bytes: vol.get("usedBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                    }).collect()
+                                }).unwrap_or_default(),
                                 latency_ms: 1,
                             });
                         }
@@ -337,6 +381,8 @@ pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>, manual_port: Opt
 }
 
 /// Queue a PKG URL for installation on the PS4 using optimal or explicit manual port.
+/// Returns `(via_string, task_id, double_space_warning)`.
+#[allow(clippy::too_many_arguments)]
 pub async fn send_install_job(
     console: &ConsoleProfile,
     pkg_url: &str,
@@ -347,7 +393,9 @@ pub async fn send_install_job(
     icon_bytes: Option<&[u8]>,
     transport_override: &str,
     manual_port_override: u16,
-) -> Result<(String, Option<i64>)> {
+    overwrite: bool,
+    catalog_port: u16,
+) -> Result<(String, Option<i64>, bool)> {
     let mp = if manual_port_override > 0 {
         manual_port_override
     } else {
@@ -389,7 +437,7 @@ pub async fn send_install_job(
 
     if chosen == "payload" {
         send_via_payload(&console.ip, port, pkg_url, title, content_id, category, size_bytes, icon_bytes).await?;
-        return Ok((format!("payload:{port}"), None));
+        return Ok((format!("payload:{port}"), None, false));
     }
     if chosen == "none" {
         return Err(anyhow!("PS4 {} is not listening on 12813, 12801, 12800, or 9090. Open STORM PS4 PKG INSTALLER on PS4!", console.ip));
@@ -405,6 +453,8 @@ pub async fn send_install_job(
                 "title": title,
                 "size": size_bytes,
                 "contentId": content_id,
+                "overwrite": overwrite,
+                "catalogPort": catalog_port,
             }),
         )
     } else {
@@ -417,6 +467,8 @@ pub async fn send_install_job(
                 "title": title,
                 "file_size": size_bytes,
                 "size": size_bytes,
+                "overwrite": overwrite,
+                "catalogPort": catalog_port,
             }),
         )
     };
@@ -434,7 +486,25 @@ pub async fn send_install_job(
         return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or(&txt)));
     }
     let tid = val.get("task_id").or_else(|| val.get("taskId")).and_then(|v| v.as_i64());
-    Ok((format!("{chosen}:{port}"), tid))
+    let dbl_warn = val.get("doubleSpaceWarning").and_then(|v| v.as_bool()).unwrap_or(false);
+    Ok((format!("{chosen}:{port}"), tid, dbl_warn))
+}
+
+/// Poll PS4 `/api/get_task_progress` for real BGFT install progress & state.
+pub async fn get_task_progress(ip: &str, port: u16, task_id: i64) -> Result<(f32, String)> {
+    let client = http_client(4);
+    let resp = client
+        .post(format!("http://{ip}:{port}/api/get_task_progress"))
+        .json(&json!({ "task_id": task_id }))
+        .send()
+        .await?;
+    let val = resp.json::<Value>().await?;
+    if val.get("status").and_then(|v| v.as_str()) == Some("fail") {
+        return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or("Task not found")));
+    }
+    let pct = val.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+    let state = val.get("state").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    Ok((pct, state))
 }
 
 /// Binary DirectPackageInstaller payload injection (port 9090 or custom payload port).
@@ -573,7 +643,7 @@ pub async fn remove_component(ip: &str, manual_port: Option<u16>, title_id: &str
     Ok(resp.json::<Value>().await?)
 }
 
-/// Launch an installed game on PS4 via `/api/launch`, restoring original 1.4.0 functionality.
+/// Launch an installed game on PS4 via `/api/launch`. Strictly requires `"launched": true`.
 pub async fn launch_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
     let client = http_client(6);
     let mut ports = Vec::new();
@@ -583,19 +653,71 @@ pub async fn launch_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> R
     for p in [12813u16, 12800, 12801] {
         if !ports.contains(&p) { ports.push(p); }
     }
-    let mut last_err = String::from("No RPI/STORM service reachable");
+    let mut last_err = String::from("No STORM/RPI service reachable");
     for port in ports {
         let url = format!("http://{ip}:{port}/api/launch");
         match client.post(&url).json(&json!({ "title_id": title_id, "titleId": title_id })).send().await {
             Ok(resp) if resp.status().is_success() => {
-                let val = resp.json::<Value>().await.unwrap_or(json!({ "launched": true }));
-                return Ok(json!({ "ok": true, "port": port, "response": val }));
+                let val = resp.json::<Value>().await.unwrap_or(json!({}));
+                if val.get("launched").and_then(|v| v.as_bool()) == Some(true) {
+                    return Ok(json!({ "ok": true, "launched": true, "port": port, "response": val }));
+                }
+                let err_msg = val.get("error").and_then(|v| v.as_str())
+                    .unwrap_or("Receiver does not support /api/launch (update STORM PS4 PKG INSTALLER to 2.1.0+)");
+                last_err = err_msg.to_string();
             }
             Ok(resp) => last_err = format!("HTTP {} on port {port}", resp.status()),
             Err(e) => last_err = e.to_string(),
         }
     }
     Err(anyhow!("Launch failed: {last_err}"))
+}
+
+pub async fn kill_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
+    let client = http_client(6);
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
+    let resp = client.post(format!("http://{ip}:{port}/api/kill_app"))
+        .json(&json!({ "title_id": title_id, "titleId": title_id }))
+        .send().await?;
+    let val = resp.json::<Value>().await?;
+    if val.get("status").and_then(|v| v.as_str()) == Some("fail") {
+        return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or("Kill failed")));
+    }
+    Ok(val)
+}
+
+pub async fn send_tv_notification(ip: &str, manual_port: Option<u16>, message: &str) -> Result<Value> {
+    let client = http_client(5);
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
+    let resp = client.post(format!("http://{ip}:{port}/api/notify"))
+        .json(&json!({ "message": message }))
+        .send().await?;
+    Ok(resp.json::<Value>().await?)
+}
+
+pub async fn console_power(ip: &str, manual_port: Option<u16>, mode: &str) -> Result<Value> {
+    let client = http_client(5);
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
+    let resp = client.post(format!("http://{ip}:{port}/api/power"))
+        .json(&json!({ "mode": mode }))
+        .send().await?;
+    let val = resp.json::<Value>().await?;
+    if val.get("status").and_then(|v| v.as_str()) == Some("fail") {
+        return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or("Power command failed")));
+    }
+    Ok(val)
+}
+
+pub async fn clear_finished_tasks(ip: &str, manual_port: Option<u16>) -> Result<Value> {
+    let client = http_client(5);
+    let port = resolve_http_port(ip, manual_port).await
+        .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
+    let resp = client.post(format!("http://{ip}:{port}/api/tasks/clear_finished"))
+        .send().await?;
+    Ok(resp.json::<Value>().await?)
 }
 
 /// Scan installed games, patch versions, and DLC folders via HTTP companion first,

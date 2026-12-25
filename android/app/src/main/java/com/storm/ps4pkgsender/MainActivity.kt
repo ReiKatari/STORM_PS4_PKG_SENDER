@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.View
@@ -93,6 +94,7 @@ class MainActivity : Activity() {
 
         val dataDir = activeDataDir()
         val endpoint = RustCore.startServer(dataDir.absolutePath, detectOsLanguage())
+        registerExternalOtgRoots()
         val parts = endpoint.split(":", limit = 2)
         serverPort = parts.getOrNull(0)?.toIntOrNull() ?: 0
         sessionToken = parts.getOrNull(1) ?: ""
@@ -277,6 +279,12 @@ class MainActivity : Activity() {
             val docPath = uri.path ?: return
             val clean = if (docPath.contains("primary:")) {
                 File(Environment.getExternalStorageDirectory(), docPath.substringAfter("primary:")).absolutePath
+            } else if (docPath.contains("/tree/")) {
+                val seg = docPath.substringAfter("/tree/")
+                val vol = seg.substringBefore(':')
+                val rel = seg.substringAfter(':', "")
+                val cand = File("/storage/$vol", rel)
+                if (cand.exists()) cand.absolutePath else activeDataDir().absolutePath
             } else {
                 activeDataDir().absolutePath
             }
@@ -299,8 +307,31 @@ class MainActivity : Activity() {
         }.getOrNull()
     }
 
+    private fun registerExternalOtgRoots() {
+        runCatching {
+            val roots = JSONArray()
+            val sm = getSystemService(Context.STORAGE_SERVICE) as StorageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                sm.storageVolumes.forEach { vol ->
+                    val dir = vol.directory
+                    if (dir != null && dir.exists() && dir.canRead()) {
+                        roots.put(dir.absolutePath)
+                    }
+                }
+            } else {
+                File("/storage").listFiles()?.forEach { f ->
+                    if (f.isDirectory && f.name != "self" && f.name != "emulated" && f.canRead()) {
+                        roots.put(f.absolutePath)
+                    }
+                }
+            }
+            RustCore.setExternalStorageRoots(roots.toString())
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        registerExternalOtgRoots()
         window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
     }
 

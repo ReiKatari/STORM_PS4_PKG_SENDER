@@ -20,6 +20,7 @@ public sealed class VolumetricButton : Button
     public Color PrimaryColor { get; set; } = Color.FromArgb(139, 92, 246);
     public Color SecondaryColor { get; set; } = Color.FromArgb(6, 182, 212);
     public bool IsPrimary { get; set; } = false;
+    public bool IsDayTheme { get; set; } = false;
     private bool _hover = false;
     private bool _pressed = false;
 
@@ -41,7 +42,7 @@ public sealed class VolumetricButton : Button
     {
         var g = pevent.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(Parent?.BackColor ?? Color.FromArgb(13, 11, 24));
+        g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
         int offset = _pressed ? 2 : (_hover ? -1 : 0);
         Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -56,23 +57,138 @@ public sealed class VolumetricButton : Button
         }
 
         Color c1 = Enabled
-            ? (IsPrimary ? PrimaryColor : Color.FromArgb(_hover ? 46 : 34, _hover ? 38 : 28, _hover ? 82 : 62))
+            ? (IsPrimary ? PrimaryColor : (IsDayTheme ? Color.FromArgb(_hover ? 226 : 241, _hover ? 232 : 245, _hover ? 240 : 249) : Color.FromArgb(_hover ? 46 : 34, _hover ? 38 : 28, _hover ? 82 : 62)))
             : Color.FromArgb(40, 38, 52);
         Color c2 = Enabled
-            ? (IsPrimary ? SecondaryColor : Color.FromArgb(23, 19, 43))
+            ? (IsPrimary ? SecondaryColor : (IsDayTheme ? Color.White : Color.FromArgb(23, 19, 43)))
             : Color.FromArgb(28, 26, 38);
         using (var grad = new LinearGradientBrush(rect, c1, c2, 135f))
         {
             g.FillPath(grad, path);
         }
 
-        using (var topPen = new Pen(Color.FromArgb(Enabled ? (_hover ? 140 : 90) : 40, 255, 255, 255), 1.2f))
+        using (var topPen = new Pen(Color.FromArgb(Enabled ? (_hover ? 140 : 90) : 40, IsDayTheme && !IsPrimary ? 100 : 255, IsDayTheme && !IsPrimary ? 116 : 255, IsDayTheme && !IsPrimary ? 139 : 255), 1.2f))
         {
             g.DrawPath(topPen, path);
         }
 
         Color fg = Enabled ? ForeColor : Color.FromArgb(148, 163, 184);
         TextRenderer.DrawText(g, Text, Font, rect, fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+}
+
+public sealed class StormCheckBox : CheckBox
+{
+    public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+    public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
+    public bool IsDayTheme { get; set; } = false;
+    private bool _hover = false;
+
+    public StormCheckBox()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        AutoSize = false;
+        Height = 26;
+        Width = 784;
+        UseMnemonic = false;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        var g = pevent.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+
+        int boxSize = 16;
+        int by = (Height - boxSize) / 2;
+        bool rtl = RightToLeft == RightToLeft.Yes;
+        var boxRect = rtl ? new Rectangle(Width - boxSize - 2, by, boxSize, boxSize) : new Rectangle(1, by, boxSize, boxSize);
+        using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, 3);
+
+        if (Checked)
+        {
+            using var fill = new SolidBrush(AccentColor);
+            g.FillPath(fill, boxPath);
+            using var topPen = new Pen(Color.FromArgb(95, 255, 255, 255), 1f);
+            g.DrawPath(topPen, boxPath);
+        }
+        else
+        {
+            Color bg = IsDayTheme ? Color.White : InputBackColor;
+            Color border = _hover ? AccentColor : (IsDayTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 136, 188));
+            using var fill = new SolidBrush(bg);
+            g.FillPath(fill, boxPath);
+            using var pen = new Pen(border, 1.5f);
+            g.DrawPath(pen, boxPath);
+        }
+
+        var textRect = rtl
+            ? new Rectangle(2, 0, Math.Max(10, Width - boxSize - 12), Height)
+            : new Rectangle(boxSize + 10, 0, Math.Max(10, Width - boxSize - 12), Height);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
+        TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
+    }
+}
+
+public sealed class StormRadioButton : RadioButton
+{
+    public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
+    public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
+    public bool IsDayTheme { get; set; } = false;
+    private bool _hover = false;
+
+    public StormRadioButton()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        AutoSize = false;
+        Height = 24;
+        Width = 784;
+        UseMnemonic = false;
+        Cursor = Cursors.Hand;
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnCheckedChanged(EventArgs e) { Invalidate(); base.OnCheckedChanged(e); }
+
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        var g = pevent.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+
+        int size = 16;
+        int cy = (Height - size) / 2;
+        bool rtl = RightToLeft == RightToLeft.Yes;
+        var outer = rtl ? new Rectangle(Width - size - 2, cy, size, size) : new Rectangle(1, cy, size, size);
+
+        Color fillBg = IsDayTheme ? Color.White : InputBackColor;
+        Color border = (Checked || _hover) ? AccentColor : (IsDayTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 136, 188));
+        using (var bgBrush = new SolidBrush(fillBg))
+        {
+            g.FillEllipse(bgBrush, outer);
+        }
+        using (var pen = new Pen(border, Checked ? 2f : 1.5f))
+        {
+            g.DrawEllipse(pen, outer);
+        }
+        if (Checked)
+        {
+            var dot = new Rectangle(outer.X + 4, outer.Y + 4, size - 8, size - 8);
+            using var dotBrush = new SolidBrush(AccentColor);
+            g.FillEllipse(dotBrush, dot);
+        }
+
+        var textRect = rtl
+            ? new Rectangle(2, 0, Math.Max(10, Width - size - 12), Height)
+            : new Rectangle(size + 10, 0, Math.Max(10, Width - size - 12), Height);
+        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
+        TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
     }
 }
 
@@ -107,13 +223,13 @@ private static string GetNormalizedAssemblyVersion()
     private Label lblDropHint = null!;
     private Label lblOptionsTitle = null!;
 
-    private CheckBox chkDesktop = null!;
-    private CheckBox chkStartMenu = null!;
-    private CheckBox chkFirewall = null!;
-    private CheckBox chkLongPaths = null!;
-    private CheckBox chkAssociate = null!;
-    private CheckBox chkInstallCert = null!;
-    private CheckBox chkRunAfter = null!;
+    private StormCheckBox chkDesktop = null!;
+    private StormCheckBox chkStartMenu = null!;
+    private StormCheckBox chkFirewall = null!;
+    private StormCheckBox chkLongPaths = null!;
+    private StormCheckBox chkAssociate = null!;
+    private StormCheckBox chkInstallCert = null!;
+    private StormCheckBox chkRunAfter = null!;
 
     private ComboBox cmbLang = null!;
     private ComboBox cmbTheme = null!;
@@ -368,7 +484,14 @@ private static string GetNormalizedAssemblyVersion()
 
     private void InitializeComponent()
     {
-        this.ClientSize = new Size(840, 620);
+        const int BaseOptionCount = 5;
+        const int OptionStartY = 192;
+        const int OptionHeight = 26;
+        const int OptionStepY = 28;
+        const int OptionCount = 7; // 5 standard + 2 unique PS4 options (LongPaths, .pkg association)
+        int extraH = Math.Max(0, OptionCount - BaseOptionCount) * OptionStepY;
+
+        this.ClientSize = new Size(840, 580 + extraH);
         this.FormBorderStyle = FormBorderStyle.FixedDialog;
         this.MaximizeBox = false;
         this.StartPosition = FormStartPosition.CenterScreen;
@@ -461,8 +584,8 @@ private static string GetNormalizedAssemblyVersion()
         bodyPanel = new Panel
         {
             Location = new Point(22, 102),
-            Size = new Size(796, 444),
-            BackColor = Color.Transparent
+            Size = new Size(796, 400 + extraH),
+            BackColor = Color.FromArgb(13, 11, 24)
         };
 
         lblModeTitle = new Label
@@ -476,25 +599,27 @@ private static string GetNormalizedAssemblyVersion()
         };
         bodyPanel.Controls.Add(lblModeTitle);
 
-        rbStandard = new RadioButton
+        rbStandard = new StormRadioButton
         {
             Text = $"Стандартная установка в C:\\Program Files\\{AppFolderName}",
             Checked = true,
             Location = new Point(8, 26),
-            AutoSize = true,
+            Size = new Size(784, 24),
             UseMnemonic = false,
-            ForeColor = Color.White
+            ForeColor = Color.White,
+            BackColor = Color.FromArgb(13, 11, 24)
         };
         rbStandard.CheckedChanged += Mode_CheckedChanged;
         bodyPanel.Controls.Add(rbStandard);
 
-        rbPortable = new RadioButton
+        rbPortable = new StormRadioButton
         {
             Text = "Портативный режим (папка data/ и .portable, без реестра)",
             Location = new Point(8, 50),
-            AutoSize = true,
+            Size = new Size(784, 24),
             UseMnemonic = false,
-            ForeColor = Color.FromArgb(203, 213, 225)
+            ForeColor = Color.FromArgb(203, 213, 225),
+            BackColor = Color.FromArgb(13, 11, 24)
         };
         rbPortable.CheckedChanged += Mode_CheckedChanged;
         bodyPanel.Controls.Add(rbPortable);
@@ -553,19 +678,25 @@ private static string GetNormalizedAssemblyVersion()
         };
         bodyPanel.Controls.Add(lblOptionsTitle);
 
-        chkDesktop = new CheckBox { Text = "", Checked = true, Location = new Point(8, 189), UseMnemonic = false, AutoSize = true, ForeColor = Color.White };
-        chkStartMenu = new CheckBox { Text = "", Checked = true, Location = new Point(8, 215), UseMnemonic = false, AutoSize = true, ForeColor = Color.White };
-        chkFirewall = new CheckBox { Text = "", Checked = true, Location = new Point(8, 241), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(56, 189, 248) };
-        chkLongPaths = new CheckBox { Text = "", Checked = true, Location = new Point(8, 267), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(167, 139, 250) };
-        chkAssociate = new CheckBox { Text = "", Checked = true, Location = new Point(8, 293), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(34, 211, 238) };
-        chkInstallCert = new CheckBox { Text = "", Checked = true, Location = new Point(8, 319), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(52, 211, 153) };
-        chkRunAfter = new CheckBox { Text = "", Checked = true, Location = new Point(8, 345), UseMnemonic = false, AutoSize = true, ForeColor = Color.FromArgb(250, 204, 21) };
+        chkDesktop = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.White, BackColor = Color.FromArgb(13, 11, 24) };
+        chkStartMenu = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.White, BackColor = Color.FromArgb(13, 11, 24) };
+        chkFirewall = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.FromArgb(56, 189, 248), BackColor = Color.FromArgb(13, 11, 24) };
+        chkInstallCert = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.FromArgb(52, 211, 153), BackColor = Color.FromArgb(13, 11, 24) };
+        chkRunAfter = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.FromArgb(250, 204, 21), BackColor = Color.FromArgb(13, 11, 24) };
+        chkLongPaths = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.FromArgb(167, 139, 250), BackColor = Color.FromArgb(13, 11, 24) };
+        chkAssociate = new StormCheckBox { Text = "", Checked = true, UseMnemonic = false, ForeColor = Color.FromArgb(34, 211, 238), BackColor = Color.FromArgb(13, 11, 24) };
 
-        bodyPanel.Controls.AddRange(new Control[] { chkDesktop, chkStartMenu, chkFirewall, chkLongPaths, chkAssociate, chkInstallCert, chkRunAfter });
+        StormCheckBox[] allOptions = { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssociate };
+        for (int i = 0; i < allOptions.Length; i++)
+        {
+            allOptions[i].Location = new Point(8, OptionStartY + i * OptionStepY);
+            allOptions[i].Size = new Size(784, OptionHeight);
+            bodyPanel.Controls.Add(allOptions[i]);
+        }
 
         progressBar = new ProgressBar
         {
-            Location = new Point(4, 382),
+            Location = new Point(4, 340 + extraH),
             Size = new Size(788, 14),
             Style = ProgressBarStyle.Continuous,
             Value = 0,
@@ -576,7 +707,7 @@ private static string GetNormalizedAssemblyVersion()
         lblStatus = new Label
         {
             Text = "",
-            Location = new Point(4, 402),
+            Location = new Point(4, 360 + extraH),
             Size = new Size(788, 22),
             Font = new Font("Segoe UI", 9f, FontStyle.Bold),
             ForeColor = Color.FromArgb(52, 211, 153),
@@ -684,9 +815,10 @@ private static string GetNormalizedAssemblyVersion()
 
     private void ApplyTheme(string theme)
     {
-        isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
+        string themeKey = (theme ?? "MIDNIGHT").Trim().ToUpperInvariant();
+        isDayTheme = themeKey == "DAY";
 
-        (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
+        (Color bg, Color hdr, Color fg, Color inputBg) = themeKey switch
         {
             "NIGHT" => (Color.FromArgb(0, 0, 0), Color.FromArgb(6, 6, 9), Color.White, Color.FromArgb(14, 14, 20)),
             "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
@@ -701,6 +833,7 @@ private static string GetNormalizedAssemblyVersion()
 
         this.BackColor = bg;
         headerPanel.BackColor = hdr;
+        bodyPanel.BackColor = bg;
         bottomPanel.BackColor = hdr;
         lblTitle.ForeColor = fg;
         lblModeTitle.ForeColor = fg;
@@ -710,6 +843,33 @@ private static string GetNormalizedAssemblyVersion()
         rbPortable.ForeColor = fg;
         chkDesktop.ForeColor = fg;
         chkStartMenu.ForeColor = fg;
+
+        foreach (var rb in new[] { rbStandard, rbPortable })
+        {
+            if (rb is StormRadioButton srb)
+            {
+                srb.BackColor = bg;
+                srb.InputBackColor = inputBg;
+                srb.IsDayTheme = isDayTheme;
+                srb.AccentColor = currentAccent;
+                srb.Invalidate();
+            }
+        }
+        foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssociate })
+        {
+            cb.BackColor = bg;
+            cb.InputBackColor = inputBg;
+            cb.IsDayTheme = isDayTheme;
+            cb.AccentColor = currentAccent;
+            cb.Invalidate();
+        }
+        foreach (var btn in new[] { btnBrowse, btnCancel, btnInstall })
+        {
+            btn.BackColor = btn == btnBrowse ? bg : hdr;
+            btn.IsDayTheme = isDayTheme;
+            if (!btn.IsPrimary) btn.ForeColor = fg;
+            btn.Invalidate();
+        }
 
         if (isDayTheme)
         {
@@ -769,6 +929,10 @@ private static string GetNormalizedAssemblyVersion()
         currentAccent = accents[Math.Clamp(index, 0, accents.Length - 1)];
         btnInstall.PrimaryColor = currentAccent;
         lblSubtitle.ForeColor = currentAccent;
+        foreach (var rb in new[] { rbStandard, rbPortable })
+            if (rb is StormRadioButton srb) { srb.AccentColor = currentAccent; srb.Invalidate(); }
+        foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssociate })
+        { cb.AccentColor = currentAccent; cb.Invalidate(); }
         headerPanel.Invalidate();
         btnInstall.Invalidate();
     }
@@ -778,7 +942,7 @@ private static string GetNormalizedAssemblyVersion()
         if (isInstalling) return;
         if (rbPortable.Checked)
         {
-            txtInstallPath.Text = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, $"{AppFolderName} PORTABLE");
+            txtInstallPath.Text = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, AppFolderName);
             chkDesktop.Checked = false;
             chkStartMenu.Checked = false;
             chkAssociate.Checked = false;
@@ -1107,6 +1271,16 @@ private static string GetNormalizedAssemblyVersion()
             RunNetsh($"advfirewall firewall add rule name=\"{ruleName} UDP Discovery\" dir=out action=allow protocol=UDP remoteport={DiscoveryUdpPort} enable=yes");
         }
         catch { }
+    }
+
+    public static Color ResolveOpaqueBackColor(Control? control, Color fallback)
+    {
+        for (Control? cur = control; cur != null; cur = cur.Parent)
+        {
+            if (cur.BackColor != Color.Transparent && cur.BackColor.A == 255)
+                return cur.BackColor;
+        }
+        return fallback;
     }
 
     public static GraphicsPath GetRoundedRectPath(Rectangle rect, int radius)

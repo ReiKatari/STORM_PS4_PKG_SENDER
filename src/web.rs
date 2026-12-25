@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as AxPath, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, SET_COOKIE};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -25,6 +26,12 @@ const UI_APP_JS: &str = include_str!("../ui/app.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
 const LOGO_PNG: &[u8] = include_bytes!("../logo.png");
+const SHOT_SENDER: &[u8] = include_bytes!("../assets/screenshots/sender.png");
+const SHOT_PORTALS: &[u8] = include_bytes!("../assets/screenshots/portals.png");
+const SHOT_GOLDHEN: &[u8] = include_bytes!("../assets/screenshots/goldhen.png");
+const SHOT_SAVES: &[u8] = include_bytes!("../assets/screenshots/saves.png");
+const SHOT_SETTINGS: &[u8] = include_bytes!("../assets/screenshots/settings.png");
+const SHOT_TOUR: &[u8] = include_bytes!("../assets/screenshots/tour.png");
 
 #[derive(Clone)]
 pub struct WebState {
@@ -78,6 +85,44 @@ fn bytes_resp(ct: &'static str, data: Vec<u8>) -> Response {
         .unwrap()
 }
 
+fn is_loopback_host(hdrs: &HeaderMap) -> bool {
+    let Some(host) = hdrs.get("host").and_then(|v| v.to_str().ok()) else { return true; };
+    let h = host.split(':').next().unwrap_or("").trim().to_ascii_lowercase();
+    h == "127.0.0.1" || h == "localhost" || h == "[::1]" || h.is_empty()
+}
+
+fn is_ssrf_blocked(url_str: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url_str) else { return true; };
+    let Some(host) = parsed.host_str() else { return true; };
+    let low = host.to_ascii_lowercase();
+    if low == "localhost" || low == "127.0.0.1" || low == "::1" || low == "0.0.0.0" {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified(),
+            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
+        };
+    }
+    false
+}
+
+async fn security_headers_mw(req: Request<axum::body::Body>, next: Next) -> Response {
+    if !is_loopback_host(req.headers()) {
+        return (StatusCode::FORBIDDEN, "Forbidden host").into_response();
+    }
+    let mut resp = next.run(req).await;
+    let h = resp.headers_mut();
+    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    h.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    h.insert(
+        "content-security-policy",
+        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"),
+    );
+    resp
+}
+
 pub fn start_server(
     rt: Arc<tokio::runtime::Runtime>,
     events_tx: broadcast::Sender<String>,
@@ -91,6 +136,14 @@ pub fn start_server(
 
     let st_c = state.clone();
     let port = rt.block_on(async move {
+        let cors = CorsLayer::new()
+            .allow_origin(tower_http::cors::AllowOrigin::predicate(|origin, _| {
+                let s = origin.to_str().unwrap_or("");
+                s.starts_with("http://127.0.0.1:") || s.starts_with("http://localhost:")
+            }))
+            .allow_methods([axum::http::Method::GET, axum::http::Method::POST, axum::http::Method::OPTIONS])
+            .allow_headers([CONTENT_TYPE, axum::http::HeaderName::from_static("x-storm-token")]);
+
         let app = Router::new()
             .route("/", get(serve_index))
             .route("/styles.css", get(|| async { bytes_resp("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()) }))
@@ -100,12 +153,19 @@ pub fn start_server(
             .route("/assets/icon.png", get(|| async { bytes_resp("image/png", ICON_PNG.to_vec()) }))
             .route("/assets/icon_128.png", get(|| async { bytes_resp("image/png", ICON_128_PNG.to_vec()) }))
             .route("/logo.png", get(|| async { bytes_resp("image/png", LOGO_PNG.to_vec()) }))
+            .route("/assets/screenshots/sender.png", get(|| async { bytes_resp("image/png", SHOT_SENDER.to_vec()) }))
+            .route("/assets/screenshots/portals.png", get(|| async { bytes_resp("image/png", SHOT_PORTALS.to_vec()) }))
+            .route("/assets/screenshots/goldhen.png", get(|| async { bytes_resp("image/png", SHOT_GOLDHEN.to_vec()) }))
+            .route("/assets/screenshots/saves.png", get(|| async { bytes_resp("image/png", SHOT_SAVES.to_vec()) }))
+            .route("/assets/screenshots/settings.png", get(|| async { bytes_resp("image/png", SHOT_SETTINGS.to_vec()) }))
+            .route("/assets/screenshots/tour.png", get(|| async { bytes_resp("image/png", SHOT_TOUR.to_vec()) }))
             .route("/api/cmd", post(handle_cmd))
             .route("/api/events", get(handle_events))
             .route("/api/pkg-icon/{id}", get(handle_pkg_icon))
             .route("/api/save-icon/{tid}", get(handle_save_icon))
             .route("/api/img-proxy", get(handle_img_proxy))
-            .layer(CorsLayer::permissive())
+            .layer(middleware::from_fn(security_headers_mw))
+            .layer(cors)
             .with_state(st_c);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind local ui server");
@@ -178,7 +238,7 @@ async fn handle_pkg_icon(State(st): State<WebState>, AxPath(id): AxPath<String>)
 
 async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQuery>) -> Response {
     let u = q.url.trim();
-    if !(u.starts_with("https://") || u.starts_with("http://")) {
+    if !(u.starts_with("https://") || u.starts_with("http://")) || is_ssrf_blocked(u) {
         return bytes_resp("image/png", ICON_128_PNG.to_vec());
     }
     let cookie = st.ctrl.lock().unwrap_or_else(|e| e.into_inner())

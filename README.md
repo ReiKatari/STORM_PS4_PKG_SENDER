@@ -13,35 +13,33 @@
 </p>
 
 <p align="center">
-  Высокоскоростной комбайн на Rust для передачи, распаковки, бэкпорта, проверки патчей, загрузки официальных сборок GoldHEN и установки пакетов PKG на PlayStation 4 (Windows и Android) с двухпанельным FTP-проводником и менеджером сохранений.
+  Высокоскоростной комбайн на Rust для передачи, потоковой установки, распаковки, бэкпорта, проверки патчей, управления экосистемой GoldHEN и установки пакетов PKG на PlayStation 4 (Windows и Android) с двухпанельным FTP-проводником, живым журналом ядра и менеджером сохранений.
 </p>
 
 ---
 
 ## **Происхождение и архитектура**
 
-Оригинальная высокопроизводительная разработка экосистемы **STORM SOFT**, созданная на базе асинхронного ядра Rust и графической оболочки **STORM AURORA FLUID** (WebView2 на Windows и нативный Android WebView + JNI). Объединяет поддержку протоколов Remote Package Installer, PackageFlowService, DirectPackageInstaller Payload, встроенного FTP-клиента для GoldHEN и многопоточного распаковщика архивов.
+Оригинальная высокопроизводительная разработка экосистемы **STORM SOFT**, созданная на базе асинхронного ядра Rust и графической оболочки **STORM AURORA FLUID** (WebView2 на Windows и нативный Android WebView + JNI). Объединяет поддержку протоколов Remote Package Installer, PackageFlowService, DirectPackageInstaller Payload, встроенного FTP-клиента для GoldHEN, TCP-потока `klog` и многопоточного распаковщика архивов.
 
 ## **Технологический стек**
 
-- **Ядро и сеть**: Rust, Tokio, Axum, Reqwest (rustls), HTTP Range Streaming с 4 МБ буферами, UDP-обнаружение консоли и чистый Rust FTP-клиент.
+- **Ядро и сеть**: Rust, Tokio, Axum с заголовками безопасности, `TCP_NODELAY`, HTTP Range Streaming (до 4 МБ на буфер), виртуальные источники (`Split PKG`, `ZIP Store`, `Proxy URL`), эндпоинт `/api/catalog`, UDP-обнаружение консоли и чистый Rust FTP-клиент.
 - **Архивы и скорость**: Memmap2, Rayon, Libdeflater (SIMD), Sevenz-rust2, Zip, Tar, Zstd, LZ4, Bzip2, XZ и Unrar.
-- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows), Android NDK / Kotlin / Gradle (Android), динамические графики, 9 тем, 13 акцентов, 10 шрифтов и 16 языков (включая RTL).
-- **Данные и метаданные**: Бинарный парсер Sony Orbis PKG, param.sfo, playgo-chunk.dat, PUBTOOLINFO, Rusqlite (app.db и savedata.db), HMAC-SHA256 проверка официальных обновлений Sony и SHA-256 контроль сборок GoldHEN.
+- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF), живой предпросмотр оформления, 9 тем, 13 акцентов, 10 канонических шрифтов и 16 языков (включая RTL и режим автоопределения).
+- **Данные и метаданные**: Бинарный парсер Sony Orbis PKG (строгий `is_fpkg`, `PRO`, `HDR`, `VR`, `keystone`), `param.sfo`, `playgo-chunk.dat`, `PUBTOOLINFO`, Rusqlite (`app.db`), HMAC-SHA256 проверка официальных обновлений Sony с `changeinfo.xml` и SHA-256 контроль сборок GoldHEN.
 
 ## **Ключевые возможности**
 
-- **Кнопка-бутерброд и улучшенная карточка консоли**: Сворачиваемый боковой сайдбар, расширенная нижняя карточка с IP-адресом, активным или ручным портом, версией ПО, свободным местом, индикаторами сервисов (`12813`, `12801`, `12800`, `FTP`, `9090`) и кнопками поиска и настройки.
-- **Единый 3-зонный футер**: Живая телеметрия локального HTTP-сервера, сводка очереди (файлы, объем, установленные, патчи, бэкпорты), ОЗУ процесса, потоки ЦП и режим работы (портативная или установленная).
-- **Автоопределение и ручной порт**: Мгновенный поиск PS4 по UDP-маяку и HTTP-сканеру подсети с возможностью задать любой ручной порт прямо на панели отправки, в карточке PS4, на вкладке консоли или в настройках.
-- **Версии, коды, языки и паспорт игры**: Отображение кода игры (`Title ID`), региона, типа (`FPKG` или `Retail`), версии, минимального ПО, SDK, даты сборки, VR-признака и обнаруженных языков (`RUS`, `EN`, `DE`, `FR` и др.) из `TITLE_XX` и `playgo-chunk.dat`.
-- **Проверка установленных игр, патчей и бэкпортов**: Синхронизация списка установленных игр и DLC через HTTP или GoldHEN FTP, сверка с официальной базой обновлений Sony Orbis XML, отметки `Установлена`, `Та же версия`, `Новее`, `Старее`, `Нет базы`, `Актуальный патч`, `Есть патч`, `Совместима`, `Автобэкпорт`, `Нужен бэкпорт`.
-- **Официальный загрузчик GoldHEN**: Просмотр, скачивание и распаковка любых официальных релизов строго из репозитория `GoldHEN/GoldHEN` от SiSTR0 с жестким allowlist хостов, проверкой SHA-256, фильтром под прошивку консоли, отправкой `goldhen.bin` на порт BinLoader (`9090`), экспортом и прямой ссылкой на официальную страницу Ko-fi автора для новейших бета-сборок.
-- **Полный паритет функций**: Переключатель перезаписи, скрытие закрепленных записей, настройка видимости столбцов, запуск установленных игр на PS4, извлечение passcode из Base PKG, пакетный бэкпорт по своему списку прошивок, переименование файла на диске, сохранение `icon0.png`, контроль зависаний Range (20 с), автобэкпорт маленьких файлов и расписание автобэкапа сохранений.
-- **Двухпанельный FTP-проводник**: Локальный ПК слева и PlayStation 4 справа, диски, быстрые переходы, рекурсивный поиск, загрузка и скачивание, предпросмотр изображений и добавление PKG прямо в очередь.
-- **RuTracker PS4 и 5 порталов**: Поддержка разделов только PlayStation 4 на `RuTracker`, `dlpsgame.com`, `catorrent.net`, `ps4torrent.net`, `torfiles.ru` и `pshome.org` (с обязательной авторизацией), а также qBittorrent и Torznab.
-- **Сохранения PS4 и перенос**: Реальные обложки, имена пользователей и `Account ID`, одиночный и массовый бэкап, восстановление и прямой перенос на другую консоль с поддержкой Apollo Save Tool.
-- **Интерактивное обучение и канонические настройки**: Пошаговый 10-этапный гид, 9 тем, 13 акцентов, 10 шрифтов, 16 языков, зеркала обновлений GitHub и STORM GAMES WORLD и динамическое меню системного трея.
+- **Потоковая установка без временных файлов**: Прямая отправка многотомных Split PKG, нежатых файлов внутри `.zip` (`Store`) и удаленных HTTP/HTTPS-ссылок (`Proxy URL`), а также встроенная раздача `/api/catalog` для консоли `STORM PS4 PKG INSTALLER`.
+- **Кнопка-бутерброд и карточка консоли с температурами**: Сворачиваемый сайдбар, нижняя карточка PS4 с IP, портом, прошивкой, температурами APU и SoC, томами хранения (внутренний и внешний), индикаторами сервисов (`12813`, `12801`, `12800`, `FTP`, `9090`) и кнопками поиска и настройки.
+- **Интеллектуальный контроль очереди**: Автоматическая проверка связки Base и Update по хэшу `keystone` (предупреждение о конфликте `CE-36434-0`), детектор дубликатов патчей и несовпадений регионов, бейджи `PRO`, `HDR`, `VR`, глубокий валидатор PKG, кликабельная расшифровка кодов ошибок PS4 и действия после завершения очереди (уведомление на ТВ, режим покоя PS4, сон ПК).
+- **Экосистема GoldHEN и сервисные утилиты**: Загрузчик официальных релизов SiSTR0 (строгий allowlist GitHub + SHA-256), патчи 60 FPS и читы, редактор `config.ini` (включая порог кулера 60-79 C), менеджер плагинов и `plugins.ini`, живой просмотр `klog` (`TCP 3232`), бэкап и восстановление баз данных (`app.db`, `addcont.db`), проверка и установка блокера обновлений, дамп установленных игр на ПК и управление питанием консоли.
+- **Бэкпорт, remarry, keystone и USB**: Патчинг Fake SELF в памяти (`PT_SCE_PROCPARAM` и `PT_SCE_MODULE_PARAM`) с резервным вызовом `unfself`, одиночный и пакетный бэкпорт под свой список прошивок, извлечение passcode из Base PKG, привязка обновлений к базе, извлечение и внедрение `keystone` и помощник подготовки USB/exFAT-дисков.
+- **RuTracker PS4, 5 порталов и FPKGi JSON**: Разделы только PlayStation 4 на `RuTracker`, `dlpsgame.com`, `catorrent.net`, `ps4torrent.net`, `torfiles.ru` и `pshome.org` (с авторизацией), а также загрузчик JSON-лент `FPKGi` с прямой потоковой постановкой в очередь.
+- **Сохранения, трофеи и перенос**: Отображение наличия `keystone`, опциональное включение трофеев в ZIP-копии, одиночный и массовый бэкап, восстановление и перенос на другую консоль с Apollo Save Tool и проверкой риска `CE-33116-4`.
+- **Двухпанельный FTP-проводник**: ПК слева и PlayStation 4 справа, диски (включая USB OTG на Android), быстрые пути, рекурсивный поиск, предпросмотр изображений и отправка PKG в очередь.
+- **Интерактивное руководство и канонические настройки**: Встроенный раздел «Инструкция» с главами, интерактивной подсветкой скриншотов и живым 10-шаговым туром, живой предпросмотр оформления (9 тем, 13 акцентов, 10 шрифтов), 16 языков с автоопределением, масштаб 75%-200% и двойное зеркало обновлений (GitHub и STORM GAMES WORLD).
 
 ## **Скриншоты интерфейса**
 
@@ -49,30 +47,30 @@
 <summary><b>Показать скриншоты интерфейса (нажмите, чтобы развернуть)</b></summary>
 
 <p align="center">
-  <img src="assets/screenshots/sender.png" alt="Очередь отправки PKG с языками, версиями и подсказками" width="49%" />
-  <img src="assets/screenshots/goldhen.png" alt="Официальный загрузчик GoldHEN" width="49%" />
+  <img src="assets/screenshots/sender.png" alt="Очередь отправки PKG с температурами, томами, PRO/HDR и статусами" width="49%" />
+  <img src="assets/screenshots/goldhen.png" alt="Официальный загрузчик GoldHEN и хаб экосистемы" width="49%" />
 </p>
 <p align="center">
   <img src="assets/screenshots/tour.png" alt="Интерактивное обучение и карточка PS4" width="49%" />
-  <img src="assets/screenshots/portals.png" alt="Каталог игровых порталов PS4" width="49%" />
+  <img src="assets/screenshots/portals.png" alt="Каталог игровых порталов PS4 и FPKGi" width="49%" />
 </p>
 <p align="center">
-  <img src="assets/screenshots/saves.png" alt="Менеджер сохранений PS4" width="49%" />
-  <img src="assets/screenshots/settings.png" alt="Настройки оформления и тем" width="49%" />
+  <img src="assets/screenshots/saves.png" alt="Менеджер сохранений PS4 с проверкой keystone" width="49%" />
+  <img src="assets/screenshots/settings.png" alt="Настройки оформления с живым предпросмотром" width="49%" />
 </p>
 
 </details>
 
 ## **Поддерживаемые платформы и форматы**
 
-- **Операционные системы**: Windows (x64, установщик и портативный архив) и Android (ARM64 и x86_64, полноэкранный режим с поддержкой Game Booster).
-- **Пакеты и образы**: `PKG`, `FPKG`, `BIN` и `ELF` payload.
+- **Операционные системы**: Windows (x64, установщик и портативный архив) и Android (ARM64 и x86_64, полноэкранный режим с поддержкой внешнего USB OTG).
+- **Пакеты и образы**: `PKG`, `FPKG`, многотомные Split PKG, `ZIP` (`Store`), прямые `HTTP/HTTPS` URL, `FPKGi JSON`, `BIN` и `ELF` payload.
 - **Архивы**: `ZIP`, `7Z`, `RAR`, `TAR`, `TAR.ZST`, `TAR.GZ`, `TAR.BZ2`, `TAR.XZ` и многотомные `.001`.
-- **Протоколы PS4**: `STORM` (`12813`), `PackageFlow` (`12801`), `RPI` (`12800`), `DirectPackageInstaller Payload` (`9090`), `GoldHEN FTP` (`2121`), `UDP Discovery` (`12814`) и произвольный ручной порт.
+- **Протоколы PS4**: `STORM` (`12813`), `PackageFlow` (`12801`), `RPI` (`12800`), `DirectPackageInstaller Payload` (`9090`), `GoldHEN FTP` (`2121`), `klog` (`3232`), `UDP Discovery` (`12814`) и произвольный ручной порт.
 
 ## **Установка и запуск**
 
-- **Установщик Windows**: Скачайте `STORM_PS4_PKG_SENDER_<версия>_Setup.exe` и запустите мастер установки (поддерживаются стандартная установка в `Program Files`, портативный режим, правила Брандмауэра Windows, `LongPathsEnabled` и ассоциация `.pkg`).
+- **Установщик Windows**: Скачайте `STORM_PS4_PKG_SENDER_<версия>_Setup.exe` и запустите мастер установки (стандартная установка в `Program Files`, портативный режим, правила Брандмауэра Windows, `LongPathsEnabled` и ассоциация `.pkg`).
 - **Портативная версия Windows**: Скачайте `STORM_PS4_PKG_SENDER_<версия>_Portable.zip`, распакуйте в любую папку и запустите `STORM PS4 PKG SENDER.exe`.
 - **Мобильная версия Android**: Скачайте `STORM_PS4_PKG_SENDER_<версия>.apk`, установите на устройство и выдайте разрешения на доступ к файлам и уведомлениям.
 
@@ -81,22 +79,22 @@
 <details>
 <summary><b>Deutsch / English / Español / Français / Italiano / Português (Brasil) / Tiếng Việt / Беларуская / Русский / Українська / اردو / العربية / हिन्दी / বাংলা / 日本語 / 简体中文</b></summary>
 
-- **Deutsch**: Hochgeschwindigkeits-Rust-Tool zum Übertragen, Entpacken, Backporten, Prüfen von Sony-Patches, Laden offizieller GoldHEN-Releases und Installieren von PS4-PKG-Paketen unter Windows und Android mit einklappbarer Seitenleiste, manuellem Port, Dual-Panel-FTP und Speicherstandsverwaltung.
-- **English**: High-speed Rust suite for transferring, extracting, backporting, checking official Sony patches, downloading official GoldHEN builds from SiSTR0's repository, and installing PS4 PKG packages on Windows and Android with a collapsible sidebar, manual port override, dual-panel FTP explorer, and saves manager.
-- **Español**: Herramienta de alta velocidad en Rust para transferir, extraer, realizar backport, comprobar parches oficiales de Sony, descargar compilaciones oficiales de GoldHEN e instalar paquetes PKG de PS4 en Windows y Android con barra lateral plegable, puerto manual, FTP de doble panel y gestor de guardados.
-- **Français**: Suite rapide en Rust pour transférer, extraire, effectuer des backports, vérifier les correctifs officiels Sony, télécharger les versions officielles de GoldHEN et installer des paquets PKG PS4 sur Windows et Android avec barre latérale rétractable, port manuel, FTP double panneau et gestionnaire de sauvegardes.
-- **Italiano**: Suite ad alta velocità in Rust per trasferire, estrarre, eseguire backport, verificare patch ufficiali Sony, scaricare versioni ufficiali di GoldHEN e installare pacchetti PKG PS4 su Windows e Android con barra laterale comprimibile, porta manuale, FTP a doppio pannello e gestione salvataggi.
-- **Português (Brasil)**: Utilitário de alta velocidade em Rust para transferir, extrair, fazer backport, verificar patches oficiais da Sony, baixar versões oficiais do GoldHEN e instalar pacotes PKG no PS4 em Windows e Android com barra lateral recolhível, porta manual, FTP duplo e gerenciador de saves.
-- **Tiếng Việt**: Bộ công cụ Rust tốc độ cao để truyền, giải nén, backport, kiểm tra bản vá Sony chính thức, tải GoldHEN chính thức và cài đặt gói PKG PS4 trên Windows và Android với thanh bên thu gọn, cổng thủ công, FTP hai bảng và quản lý save.
-- **Беларуская**: Хуткасны камбайн на Rust для перадачы, распакоўкі, бэкпорта, праверкі патчаў Sony, загрузкі афіцыйных зборак GoldHEN і ўсталёўкі PKG на PlayStation 4 (Windows і Android) са згортвальным сайдбарам, ручным портам, двухпанельным FTP і менеджарам захаванняў.
-- **Русский**: Высокоскоростной комбайн на Rust для передачи, распаковки, бэкпорта, проверки патчей Sony, загрузки официальных сборок GoldHEN и установки пакетов PKG на PlayStation 4 (Windows и Android) со сворачиваемым сайдбаром, ручным портом, двухпанельным FTP и менеджером сохранений.
-- **Українська**: Швидкісний комбайн на Rust для передачі, розпакування, бекпорту, перевірки патчів Sony, завантаження офіційних збірок GoldHEN і встановлення PKG на PlayStation 4 (Windows і Android) зі згортальним сайдбаром, ручним портом, двопанельним FTP і менеджером збережень.
-- **اردو**: ونڈوز اور اینڈرائیڈ پر PS4 PKG پیکجز کی تیز رفتار منتقلی، ان پیکنگ، بیک پورٹ، Sony پیچ کی جانچ، آفیشل GoldHEN ڈاؤن لوڈ اور سیو منیجر کے لیے Rust ٹول۔
-- **العربية**: أداة سريعة بلغة Rust لنقل واستخراج وعمل backport وفحص تحديثات Sony الرسمية وتنزيل إصدارات GoldHEN الرسمية وتثبيت حزم PKG على PlayStation 4 عبر Windows و Android مع شريط جانبي قابل للطي ومنفذ يدوي ومستكشف FTP مزدوج ومدير حفظ.
-- **हिन्दी**: Windows और Android पर PS4 PKG ट्रांसफर, एक्सट्रैक्शन, बैकपोर्ट, आधिकारिक Sony पैच जांच, आधिकारिक GoldHEN डाउनलोड और सेव मैनेजर के लिए तेज़ Rust टूल।
-- **বাংলা**: Windows ও Android-এ PS4 PKG স্থানান্তর, এক্সট্রাক্ট, ব্যাকপোর্ট, অফিসিয়াল Sony প্যাচ যাচাই, অফিসিয়াল GoldHEN ডাউনলোড এবং সেভ ম্যানেজারের জন্য দ্রুত Rust টুল।
-- **日本語**: 折りたたみサイドバー、手動ポート指定、2ペイン FTP、セーブ管理、公式 Sony パッチ確認、公式 GoldHEN 取得機能を備えた Windows および Android 向け高速 Rust 製 PS4 PKG インストーラーツールです。
-- **简体中文**: 面向 Windows 与 Android 的高速 Rust PS4 PKG 工具，支持可折叠侧边栏、手动端口、双栏 FTP、存档管理、官方 Sony 补丁检测与 SiSTR0 官方 GoldHEN 下载。
+- **Deutsch**: Schnelle Rust-Suite für PS4-PKG-Streaming (Split, ZIP, URL), FSELF-Backporting, Remarry/Keystone-Tools, offiziellen GoldHEN-Hub (Releases, Patches, Cheats, config.ini, Plugins), Live-klog, DB-Backup, duales FTP und Save-Transfer unter Windows und Android.
+- **English**: High-speed Rust suite for PS4 PKG streaming (Split, Store ZIP, URL), FSELF backporting, remarry and keystone tools, official GoldHEN hub (releases, patches, cheats, config.ini, plugins), live klog, DB backup, dual FTP, and saves/trophies manager on Windows and Android.
+- **Español**: Suite rápida en Rust para envío y streaming PKG de PS4 (Split, ZIP, URL), backport FSELF, remarry y keystone, centro oficial GoldHEN (parches, trucos, config.ini, plugins), klog en vivo, respaldo de BD, FTP doble y guardados en Windows y Android.
+- **Français**: Suite rapide en Rust pour l'envoi et le streaming PKG PS4 (Split, ZIP, URL), backport FSELF, remarry et keystone, hub officiel GoldHEN (patchs, cheats, config.ini, plugins), klog en direct, sauvegarde BD, FTP double et sauvegardes sur Windows et Android.
+- **Italiano**: Suite veloce in Rust per streaming PKG PS4 (Split, ZIP, URL), backport FSELF, strumenti remarry/keystone, hub ufficiale GoldHEN (patch, cheat, config.ini, plugin), klog live, backup DB, FTP doppio e salvataggi su Windows e Android.
+- **Português (Brasil)**: Suíte rápida em Rust para streaming PKG PS4 (Split, ZIP, URL), backport FSELF, remarry e keystone, hub oficial GoldHEN (patches, cheats, config.ini, plugins), klog ao vivo, backup de BD, FTP duplo e saves em Windows e Android.
+- **Tiếng Việt**: Bộ công cụ Rust tốc độ cao để truyền trực tiếp PKG PS4 (Split, ZIP, URL), backport FSELF, remarry/keystone, trung tâm GoldHEN chính thức (patch, cheat, config.ini, plugin), klog trực tiếp, sao lưu CSDL, FTP hai bảng và save trên Windows và Android.
+- **Беларуская**: Хуткасны камбайн на Rust для патокавай адпраўкі PKG на PS4 (Split, ZIP, URL), бэкпорту FSELF, remarry і keystone, афіцыйнага хаба GoldHEN (патчы, чыты, config.ini, плагіны), жывога klog, бэкапу БД, двухпанельнага FTP і захаванняў.
+- **Русский**: Высокоскоростной комбайн на Rust для потоковой отправки PKG на PS4 (Split, ZIP, URL), бэкпорта FSELF, remarry и keystone, официального хаба GoldHEN (патчи, читы, config.ini, плагины), живого klog, бэкапа БД, двухпанельного FTP и сохранений с трофеями.
+- **Українська**: Швидкісний комбайн на Rust для потокової відправки PKG на PS4 (Split, ZIP, URL), бекпорту FSELF, remarry і keystone, офіційного хаба GoldHEN (патчі, чити, config.ini, плагіни), живого klog, бекапу БД, двопанельного FTP і збережень.
+- **اردو**: ونڈوز اور اینڈرائیڈ پر PS4 PKG اسٹریمنگ، FSELF بیک پورٹ، keystone ٹولز، آفیشل GoldHEN ہب، لائیو klog، ڈیٹا بیس بیک اپ، ڈوئل FTP اور سیو مینیجر کے لیے تیز رفتار Rust سوٹ۔
+- **العربية**: أداة سريعة بلغة Rust لبث حزم PKG لـ PS4 وعمل backport و FSELF وأدوات remarry و keystone ومركز GoldHEN الرسمي و klog المباشر ونسخ قواعد البيانات ومستكشف FTP المزدوج ومدير الحفظ.
+- **हिन्दी**: Windows और Android पर PS4 PKG स्ट्रीमिंग, FSELF बैकपोर्ट, keystone टूल, आधिकारिक GoldHEN हब, लाइव klog, डेटाबेस बैकअप, डुअल FTP और सेव मैनेजर के लिए तेज़ Rust सूट।
+- **বাংলা**: Windows ও Android-এ PS4 PKG স্ট্রিমিং, FSELF ব্যাকপোর্ট, keystone টুল, অফিসিয়াল GoldHEN হাব, লাইভ klog, ডেটাবেস ব্যাকআপ, ডুয়াল FTP ও সেভ ম্যানেজারের জন্য দ্রুত Rust স্যুট।
+- **日本語**: Windows と Android 向けの高速 Rust 製 PS4 PKG ツール。分割/ZIP/URL ストリーム送信、FSELF バックポート、結合/keystone 管理、公式 GoldHEN ハブ、ライブ klog、DB 保存、2 ペイン FTP、セーブ・トロフィー管理を搭載。
+- **简体中文**: 面向 Windows 与 Android 的高速 Rust PS4 PKG 套件，支持分卷/ZIP/URL 直链推流、FSELF 降级、重配对与 keystone、官方 GoldHEN 生态中心、实时 klog、数据库备份、双栏 FTP 及存档奖杯管理。
 
 </details>
 
@@ -104,6 +102,6 @@
 
 - **Rust**, **Tokio**, **Axum**, **Rayon**, **Reqwest**, **Memmap2**, **Libdeflater**, **Sevenz-rust2**, **Zip**, **Tar**, **Zstd**, **LZ4**, **Bzip2**, **XZ**, **Unrar**, **Rusqlite**, **Sysinfo** и **Librqbit** за высокопроизводительное ядро и работу с архивами и сетью.
 - **Tao**, **Wry**, **Microsoft WebView2**, **Android NDK**, **Kotlin** и **Gradle** за кроссплатформенный интерфейс Windows и Android.
-- **SiSTR0** и команда **GoldHEN** за официальный homebrew-энэблер, FTP-сервер и BinLoader для PlayStation 4.
-- **flatz** (Remote Package Installer), **PackageFlow**, **Apollo Save Tool** и **OpenOrbis** за открытые протоколы и экосистему PlayStation 4.
+- **SiSTR0** и команда **GoldHEN** за официальный homebrew-энэблер, репозитории патчей, читов и плагинов, FTP-сервер, `klog` и BinLoader для PlayStation 4.
+- **flatz** (Remote Package Installer), **PackageFlow**, **Apollo Save Tool**, **FPKGi**, **unfself** и **OpenOrbis** за открытые протоколы и экосистему PlayStation 4.
 - **STORM TEAM** за дизайн-систему **STORM AURORA FLUID**, инфраструктуру сборки и единые стандарты качества.

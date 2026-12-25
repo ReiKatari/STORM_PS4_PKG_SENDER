@@ -1,23 +1,27 @@
-// STORM PS4 PKG SENDER - STORM AURORA FLUID Frontend Controller (2.1.0)
+// STORM PS4 PKG SENDER 2.2.0 - Unified Frontend Controller (Laws 1-62, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.1.0",
+    version: "2.2.0",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
+    resolvedLanguage: "ru",
+    patchesCache: {},
     settings: {
-      language: "ru", theme: "midnight", accent: "#8B5CF6", font: "Inter",
-      uiScale: 100, myFirmware: "9.00", manualPort: 0, manualFtpPort: 2121,
+      language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Inter Variable",
+      uiScale: 100, uiScaleMode: "auto", postQueueAction: "none", fanThresholdC: 70,
+      myFirmware: "9.00", manualPort: 0, manualFtpPort: 2121,
       manualPayloadPort: 9090, overwriteInstalled: false, hidePinned: false,
       concurrentInstalls: 1, sidebarCollapsed: false, autoBackportSmall: true,
       autoBackportMaxMb: 25, groupByGame: true, tourCompleted: true,
       hiddenColumns: [], myBackportFirmwares: ["5.05", "6.72", "9.00", "11.00"],
-      updateMirror: "github", skippedVersion: "", consoles: [],
+      updateMirror: "github", skippedVersion: "", fpkgiFeedUrls: [], consoles: [],
     },
     queue: [], pipelineJobs: [], installedApps: [], firmwares: [], logs: [], pshomeLoggedIn: false,
   };
+
   let activePage = "sender";
   let activeConsoleTab = "apps";
   let activeSettingsTab = "appearance";
@@ -26,6 +30,13 @@
   let savesCache = [];
   let goldhenCache = [];
   let goldhenFilterMyFw = false;
+  let ghRepoCache = [];
+  let ghRepoKind = "all";
+  let fpkgiCache = [];
+  let usbDrivesCache = [];
+  let selectedUsbDrive = "";
+  let klogLines = [];
+  let klogFilter = "ALL";
   let telemetry = { ramMb: 0, cpuThreads: 0, isPortable: false, httpServerPort: 0 };
   let speedHistory = new Array(32).fill(0);
   let queueSearch = "";
@@ -40,27 +51,33 @@
   let modalDownOnBackdrop = false;
 
   const THEMES = [
-    ["midnight", "MIDNIGHT", "#141026"], ["night", "NIGHT (OLED)", "#000000"], ["dark", "DARK", "#191c22"],
-    ["day", "DAY", "#f4f6fb"], ["fantasy", "FANTASY", "#19142e"], ["cyberpunk", "CYBERPUNK", "#151026"],
-    ["warhammer", "WARHAMMER 40K", "#191410"], ["elemental", "ELEMENTAL", "#102028"], ["storm", "STORM", "#0e1734"],
+    ["midnight", "MIDNIGHT", { bg: "#0d0b18", bg2: "#141026", surface: "#261e46", text: "#f8fafc", muted: "#b5a9d8" }],
+    ["night", "NIGHT", { bg: "#040508", bg2: "#0a0d14", surface: "#1a2132", text: "#eef2fa", muted: "#9aa7c2" }],
+    ["dark", "DARK", { bg: "#111318", bg2: "#191c22", surface: "#262a34", text: "#f4f4f6", muted: "#a1a7b3" }],
+    ["day", "DAY", { bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", text: "#111827", muted: "#4b5565" }],
+    ["fantasy", "FANTASY", { bg: "#0e1324", bg2: "#1a1530", surface: "#2d244e", text: "#fef9c3", muted: "#cbb8de" }],
+    ["cyberpunk", "CYBERPUNK", { bg: "#0b0a10", bg2: "#151026", surface: "#24143e", text: "#f8fafc", muted: "#7dd3fc" }],
+    ["warhammer", "WARHAMMER 40K", { bg: "#0c0a08", bg2: "#191410", surface: "#302720", text: "#fef3c7", muted: "#bda98c" }],
+    ["elemental", "ELEMENTAL", { bg: "#091318", bg2: "#102028", surface: "#19313c", text: "#effafd", muted: "#8fc1cf" }],
+    ["storm", "STORM", { bg: "#070b1a", bg2: "#101936", surface: "#1a2a52", text: "#f1f5ff", muted: "#9eb4e4" }],
   ];
   const ACCENTS = [
     "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
   const FONTS = [
-    "Inter", "Plus Jakarta Sans", "Geist Sans", "Manrope", "Outfit",
-    "Montserrat", "Rubik", "Orbitron", "JetBrains Mono", "Fira Code",
+    "Inter Variable", "Plus Jakarta Sans", "Geist Sans", "Manrope", "Outfit",
+    "Montserrat", "Rubik", "Rajdhani", "JetBrains Mono", "Cascadia Code",
   ];
   const QUEUE_COLS = [
     { key: "cover", i18n: "col_cover", w: "58px" },
     { key: "title", i18n: "col_title", sort: "title" },
-    { key: "tid", i18n: "col_tid", w: "108px" },
-    { key: "ver", i18n: "col_ver", w: "92px" },
+    { key: "tid", i18n: "col_tid", w: "110px" },
+    { key: "ver", i18n: "col_ver", w: "94px" },
     { key: "cat", i18n: "col_cat", sort: "type", w: "94px" },
     { key: "fw", i18n: "col_fw", sort: "fw", w: "68px" },
     { key: "size", i18n: "col_size", sort: "size", w: "86px" },
-    { key: "status", i18n: "col_status", sort: "status", w: "118px" },
+    { key: "status", i18n: "col_status", sort: "status", w: "126px" },
     { key: "actions", i18n: "col_actions", w: "178px" },
   ];
 
@@ -86,12 +103,19 @@
     { id: "console", key: "nav_console", bg: "linear-gradient(135deg,#6366f1,#eab308)", svg: '<rect x="2" y="6" width="20" height="12" rx="3"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="13" r="1"/>' },
     { id: "ftp", key: "nav_ftp", bg: "linear-gradient(135deg,#14b8a6,#0ea5e9)", svg: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>' },
     { id: "backport", key: "nav_backport", bg: "linear-gradient(135deg,#ef4444,#f97316)", svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>' },
+    { id: "guide", key: "nav_guide", bg: "linear-gradient(135deg,#0ea5e9,#6366f1)", svg: '<path d="M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z"/>' },
     { id: "settings", key: "nav_settings", bg: "linear-gradient(135deg,#64748b,#334155)", svg: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 2-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21h-2.8v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06-2-2 .06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3v-2.8h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-2 .06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3h2.8v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06 2 2-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21v2.8h-.09a1.65 1.65 0 0 0-1.51 1z"/>' },
   ];
 
-  const lang = () => state.settings.language || "ru";
+  const lang = () => window.StormI18n.resolveLang(state.settings && state.settings.language, state.resolvedLanguage);
   const t = k => window.StormI18n.t(lang(), k);
+  const fmtDt = raw => window.StormI18n.fmtDateTime(lang(), raw);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const $ = id => document.getElementById(id);
+  const accentFgFor = hex => String(hex || "").toUpperCase() === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  const tempCls = c => c > 80 ? "temp-hot" : c >= 75 ? "temp-warn" : "temp-ok";
+  const themeDef = id => THEMES.find(x => x[0] === id) || THEMES[0];
+
   const fmtBytes = b => {
     const n = Number(b || 0);
     if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " " + t("unit_gb");
@@ -106,7 +130,6 @@
   const stageLabel = s => t(`stage_${s || "queued"}`);
   const portLabel = (m, mp) => {
     const p = Number(mp || 0);
-    if (m === "manual" && p > 0) return `${p} (${t("port_manual")})`;
     if (p > 0) return `${p} (${t("port_manual")})`;
     if (!m || m === "auto") return t("port_auto");
     return m.toUpperCase();
@@ -126,6 +149,16 @@
     const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
     el.style.setProperty("--range-pct", `${pct.toFixed(1)}%`);
   };
+  const hexToRgb = hex => {
+    const h = String(hex || "#8B5CF6").replace("#", "");
+    const n = parseInt(h.length === 3 ? h.split("").map(x => x + x).join("") : h, 16);
+    return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+  };
+  const pathSep = p => String(p || "").includes("\\") ? "\\" : "/";
+  const joinPath = (base, name) => {
+    const sep = pathSep(base);
+    return `${String(base || "").replace(/[\\/]+$/, "")}${sep}${name}`;
+  };
 
   async function ipc(cmd, payload = {}) {
     const r = await fetch(`/api/cmd${TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""}`, {
@@ -137,19 +170,21 @@
   }
 
   function toast(kind, text) {
+    const wrap = $("toastWrap");
+    if (!wrap) return;
     const el = document.createElement("div");
     el.className = `toast ${kind || ""}`;
-    el.textContent = text;
-    document.getElementById("toastWrap").appendChild(el);
+    el.textContent = String(text || "");
+    wrap.appendChild(el);
     setTimeout(() => el.remove(), 4200);
   }
 
   function openModal(title, bodyHtml, buttons = [], extraClass = "") {
-    const card = document.getElementById("modalCard");
+    const card = $("modalCard");
     card.className = `modal-card ${extraClass}`.trim();
-    document.getElementById("modalTitle").textContent = title;
-    document.getElementById("modalBody").innerHTML = bodyHtml;
-    const foot = document.getElementById("modalFoot");
+    $("modalTitle").textContent = title;
+    $("modalBody").innerHTML = bodyHtml;
+    const foot = $("modalFoot");
     foot.innerHTML = "";
     buttons.forEach(b => {
       const btn = document.createElement("button");
@@ -165,13 +200,12 @@
       closeBtn.onclick = closeModal;
       foot.appendChild(closeBtn);
     }
-    document.getElementById("modalBackdrop").classList.remove("hidden");
+    $("modalBackdrop").classList.remove("hidden");
   }
 
-  function closeModal() { document.getElementById("modalBackdrop").classList.add("hidden"); }
+  function closeModal() { $("modalBackdrop").classList.add("hidden"); }
 
-  // Safe click-outside guard (prevents closing while dragging text selection)
-  const backdrop = document.getElementById("modalBackdrop");
+  const backdrop = $("modalBackdrop");
   backdrop.addEventListener("pointerdown", e => { modalDownOnBackdrop = (e.target === backdrop); });
   backdrop.addEventListener("click", e => {
     if (e.target === backdrop && modalDownOnBackdrop) closeModal();
@@ -185,7 +219,10 @@
     ]);
   }
 
-  // Layered Back handler (Android Back / Escape, Law 56)
+  function openGuidePage() {
+    switchPage("guide");
+  }
+
   window.__stormBack = function () {
     if (window.StormTour && window.StormTour.isActive()) { window.StormTour.stop(); return true; }
     if (!backdrop.classList.contains("hidden")) { closeModal(); return true; }
@@ -198,6 +235,12 @@
     return true;
   };
   document.addEventListener("keydown", e => {
+    if (e.key === "F1") {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+      openGuidePage();
+      return;
+    }
     if (e.key === "Escape") {
       if (window.StormTour && window.StormTour.isActive()) window.StormTour.stop();
       else if (!backdrop.classList.contains("hidden")) closeModal();
@@ -208,7 +251,7 @@
   });
 
   function renderDropdown(mountId, options, currentVal, onChange) {
-    const wrap = document.getElementById(mountId);
+    const wrap = $(mountId);
     if (!wrap) return;
     const cur = options.find(o => o.value === currentVal) || options[0] || { value: "", label: "-" };
     wrap.innerHTML = `<div class="s-dd"><button type="button" class="s-dd-btn"><span>${esc(cur.label)}</span><span>▾</span></button><div class="s-dd-menu hidden"></div></div>`;
@@ -233,34 +276,62 @@
   }
   document.addEventListener("click", () => document.querySelectorAll(".s-dd-menu").forEach(m => m.classList.add("hidden")));
 
-  function hexToRgb(hex) {
-    const h = String(hex || "#8B5CF6").replace("#", "");
-    const n = parseInt(h.length === 3 ? h.split("").map(x => x + x).join("") : h, 16);
-    return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+  // Live Appearance Preview updater (Law 61)
+  function updateAppearancePreview(overrides = null) {
+    const el = $("appearancePreview");
+    const badge = $("previewStateBadge");
+    if (!el) return;
+    const s = state.settings;
+    const tId = (overrides && overrides.theme) || s.theme || "midnight";
+    const acc = (overrides && overrides.accent) || s.accent || "#8B5CF6";
+    const fnt = (overrides && overrides.font) || s.font || "Inter Variable";
+    const td = themeDef(tId);
+    const pal = td[2];
+    el.style.setProperty("--prev-bg", pal.bg);
+    el.style.setProperty("--prev-bg-2", pal.bg2);
+    el.style.setProperty("--prev-surface", pal.surface);
+    el.style.setProperty("--prev-text", pal.text);
+    el.style.setProperty("--prev-muted", pal.muted);
+    el.style.setProperty("--prev-accent", acc);
+    el.style.setProperty("--prev-accent-fg", accentFgFor(acc));
+    el.style.setProperty("--prev-font", `'${fnt}', 'Segoe UI', system-ui, sans-serif`);
+    if (badge) {
+      const isPrev = !!overrides;
+      badge.textContent = isPrev ? `${t("prev_state_preview")}: ${td[1]}` : td[1];
+      badge.className = `badge xs ${isPrev ? "amber" : "cyan"}`;
+    }
   }
 
   function applyThemeSettings() {
     const s = state.settings;
+    const activeLang = lang();
+    const acc = s.accent || "#8B5CF6";
     document.body.className = `theme-${s.theme || "midnight"}${s.sidebarCollapsed ? " sidebar-collapsed" : ""}`;
-    document.documentElement.style.setProperty("--accent", s.accent || "#8B5CF6");
-    document.documentElement.style.setProperty("--accent-rgb", hexToRgb(s.accent || "#8B5CF6"));
-    document.documentElement.style.setProperty("--font-family", `'${s.font || "Inter"}', 'Segoe UI', system-ui, sans-serif`);
-    document.documentElement.style.setProperty("--ui-scale", String((s.uiScale || 100) / 100));
-    document.documentElement.lang = lang();
-    document.documentElement.dir = window.StormI18n.isRtl(lang()) ? "rtl" : "ltr";
+    document.documentElement.style.setProperty("--accent", acc);
+    document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
+    document.documentElement.style.setProperty("--accent-fg", accentFgFor(acc));
+    document.documentElement.style.setProperty("--font-family", `'${s.font || "Inter Variable"}', 'Segoe UI', system-ui, sans-serif`);
+    const effectiveScale = s.uiScaleMode === "auto" ? 100 : Number(s.uiScale || 100);
+    document.documentElement.style.setProperty("--ui-scale", String(effectiveScale / 100));
+    document.documentElement.lang = activeLang;
+    document.documentElement.dir = window.StormI18n.isRtl(activeLang) ? "rtl" : "ltr";
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
     document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
-    document.getElementById("tbVersion").textContent = state.version || "";
-    document.getElementById("btnToggleGroup").classList.toggle("active-toggle", groupByGame);
-    document.getElementById("btnSortDir").textContent = sortAsc ? "▲" : "▼";
+    $("tbVersion").textContent = state.version || "";
+    $("btnToggleGroup").classList.toggle("active-toggle", groupByGame);
+    $("btnSortDir").textContent = sortAsc ? "▲" : "▼";
+    updateAppearancePreview(null);
     renderSidebar();
     renderFooter();
+    if (activePage === "guide" && window.StormGuide) {
+      window.StormGuide.render($("guideShell"), activeLang, startTour);
+    }
   }
 
-  // Upgraded Sidebar with Hamburger support + Rich Console Status Card (Law 58)
+  // Sidebar with Hamburger toggle + Rich PS4 Status Card (IP, port, FW, APU/SoC temps, volumes, services)
   function renderSidebar() {
-    const nav = document.getElementById("sidebar");
+    const nav = $("sidebar");
     nav.innerHTML = "";
     NAV.forEach(item => {
       const btn = document.createElement("button");
@@ -281,6 +352,14 @@
     const freeStr = con && con.storageTotalGb > 0
       ? `${con.storageFreeGb} / ${con.storageTotalGb} ${t("unit_gb")}`
       : "-";
+    const hasCpu = con && typeof con.cpuTempC === "number" && con.cpuTempC >= 0;
+    const hasSoc = con && typeof con.socTempC === "number" && con.socTempC >= 0;
+    const tempRow = (hasCpu || hasSoc)
+      ? `<div class="sidebar-status-row"><span>${esc(t("temp_apu"))} / ${esc(t("temp_soc"))}</span><b class="mono tabular"><span class="${hasCpu ? tempCls(con.cpuTempC) : ""}">${hasCpu ? con.cpuTempC + "C" : "-"}</span> / <span class="${hasSoc ? tempCls(con.socTempC) : ""}">${hasSoc ? con.socTempC + "C" : "-"}</span></b></div>`
+      : "";
+    const volRow = (con && Array.isArray(con.volumes) && con.volumes.length > 0)
+      ? con.volumes.map(v => `<div class="sidebar-status-row"><span>${esc(String(v.name || "").includes("ext") ? t("vol_extended") : t("vol_internal"))}</span><b class="mono tabular">${esc(`${Number(v.freeGb || 0).toFixed(0)} / ${Number(v.totalGb || 0).toFixed(0)} ${t("unit_gb")}`)}</b></div>`).join("")
+      : "";
 
     const footer = document.createElement("div");
     footer.className = "sidebar-footer";
@@ -296,7 +375,9 @@
         <div class="sidebar-status-row"><span>${esc(t("ssc_ip"))}</span><b class="mono tabular">${esc(con ? con.ip : "-")}</b></div>
         <div class="sidebar-status-row"><span>${esc(t("ssc_port"))}</span><b class="mono tabular">${esc(activePortStr)}</b></div>
         <div class="sidebar-status-row"><span>${esc(t("ssc_fw"))}</span><b class="mono tabular">${esc((con && con.firmware) || state.settings.myFirmware || "-")}</b></div>
-        ${con && con.storageTotalGb > 0 ? `<div class="sidebar-status-row"><span>${esc(t("ssc_free"))}</span><b class="mono tabular">${esc(freeStr)}</b></div>` : ""}
+        ${!(con && Array.isArray(con.volumes) && con.volumes.length > 0) && con && con.storageTotalGb > 0 ? `<div class="sidebar-status-row"><span>${esc(t("ssc_free"))}</span><b class="mono tabular">${esc(freeStr)}</b></div>` : ""}
+        ${tempRow}
+        ${volRow}
         <div class="ssc-ports">
           <span class="svc-pill ${con && con.stormActive ? "on" : ""}">12813</span>
           <span class="svc-pill ${con && con.pkgflowActive ? "on" : ""}">12801</span>
@@ -315,6 +396,30 @@
     footer.querySelector("#sscEdit").onclick = openConsoleEditModal;
   }
 
+  function renderVolumesBox() {
+    const box = $("consoleVolumesBox");
+    if (!box) return;
+    const con = activeCon();
+    const vols = (con && Array.isArray(con.volumes)) ? con.volumes : [];
+    if (!vols.length) {
+      box.style.display = "none";
+      box.innerHTML = "";
+      return;
+    }
+    box.style.display = "grid";
+    box.style.gridTemplateColumns = `repeat(${Math.min(vols.length, 3)}, minmax(0, 1fr))`;
+    box.innerHTML = vols.map(v => {
+      const total = Math.max(0.01, Number(v.totalGb || 0));
+      const free = Number(v.freeGb || 0);
+      const usedPct = Math.min(100, Math.max(0, ((total - free) / total) * 100));
+      const lbl = String(v.name || "").includes("ext") ? t("vol_extended") : t("vol_internal");
+      return `<div style="display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;justify-content:space-between;font-size:11.2px"><b>${esc(lbl)} (${esc(v.path || v.name)})</b><span class="mono">${free.toFixed(1)} ${esc(t("vol_free_of"))} ${total.toFixed(1)} ${esc(t("unit_gb"))}</span></div>
+        <div class="prog-track"><div class="prog-fill" style="width:${usedPct.toFixed(0)}%"></div></div>
+      </div>`;
+    }).join("");
+  }
+
   function openConsoleEditModal() {
     const con = activeCon() || { ip: "", customPort: 0, ftpPort: 2121, payloadPort: 9090, firmware: state.settings.myFirmware || "9.00", model: "PS4 Pro" };
     openModal(t("configure_ps4"), `
@@ -329,56 +434,63 @@
     `, [
       { label: t("cancel"), onClick: closeModal },
       { label: t("save"), cls: "primary", onClick: async () => {
-        const ip = document.getElementById("ceIp").value.trim();
-        const customPort = Number(document.getElementById("cePort").value || 0);
-        const ftpPort = Number(document.getElementById("ceFtp").value || 2121);
-        const payloadPort = Number(document.getElementById("cePayload").value || 9090);
-        const firmware = document.getElementById("ceFw").value.trim();
-        const model = document.getElementById("ceModel").value.trim();
-        const r = await ipc("update_console_profile", { ip, customPort, ftpPort, payloadPort, firmware, model });
+        const r = await ipc("update_console_profile", {
+          ip: $("ceIp").value.trim(),
+          customPort: Number($("cePort").value || 0),
+          ftpPort: Number($("ceFtp").value || 2121),
+          payloadPort: Number($("cePayload").value || 9090),
+          firmware: $("ceFw").value.trim(),
+          model: $("ceModel").value.trim(),
+        });
         if (r.ok) { toast("ok", t("msg_saved")); closeModal(); }
         else toast("err", r.error);
       } },
     ]);
   }
 
-  // Unified 3-Zone Footer (Law 58)
   function renderFooter() {
     const httpPort = state.httpServerPort || telemetry.httpServerPort || 0;
-    document.getElementById("sbDot").className = `dot ${httpPort > 0 ? "ok" : ""}`;
-    document.getElementById("sbBrand").textContent = `STORM PS4 PKG SENDER ${state.version || ""}`.trim();
-    document.getElementById("sbEngine").textContent = `${t("ft_http")}: ${httpPort > 0 ? httpPort : "-"}`;
+    $("sbDot").className = `dot ${httpPort > 0 ? "ok" : ""}`;
+    $("sbBrand").textContent = `STORM PS4 PKG SENDER ${state.version || ""}`.trim();
+    $("sbEngine").textContent = `${t("ft_http")}: ${httpPort > 0 ? httpPort : "-"}`;
 
     const q = state.queue || [];
     const totalSz = q.reduce((s, i) => s + (i.sizeBytes || 0), 0);
     const instCnt = q.filter(i => ["installed", "same_version", "older_patch", "newer_patch"].includes(i.installedStatus)).length;
     const updCnt = q.filter(i => i.latestPatchVer && fwNum(i.latestPatchVer) > fwNum(i.version)).length;
     const bpCnt = q.filter(i => i.backportHint === "needs_backport" || i.backportHint === "auto_backport").length;
-    document.getElementById("sbCenter").textContent = `${q.length} PKG · ${fmtBytes(totalSz)} · ${instCnt} ${t("ft_installed_short")} · ${window.StormI18n.pluralPatches(lang(), updCnt)} · ${window.StormI18n.pluralBackports(lang(), bpCnt)}`;
+    $("sbCenter").textContent = `${q.length} PKG · ${fmtBytes(totalSz)} · ${instCnt} ${t("ft_installed_short")} · ${window.StormI18n.pluralPatches(lang(), updCnt)} · ${window.StormI18n.pluralBackports(lang(), bpCnt)}`;
 
     const modeLbl = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     const ram = telemetry.ramMb ? `${t("ft_ram")}: ${telemetry.ramMb} ${t("unit_mb")}` : "";
     const thr = telemetry.cpuThreads ? `${telemetry.cpuThreads} ${t("ft_threads")}` : "";
-    document.getElementById("sbRight").textContent = [ram, thr, modeLbl].filter(Boolean).join(" | ");
+    $("sbRight").textContent = [ram, thr, modeLbl].filter(Boolean).join(" | ");
   }
 
   function switchPage(pageId) {
     activePage = pageId;
     document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-    const target = document.getElementById(`page-${pageId}`);
+    const target = $(`page-${pageId}`);
     if (target) target.classList.add("active");
     renderSidebar();
     if (pageId === "portals") loadPortal();
     if (pageId === "ftp" && !localEntriesCache.length) initDualFtp();
-    if (pageId === "console" && activeConsoleTab === "goldhen" && !goldhenCache.length) loadGoldhenReleases();
+    if (pageId === "console") {
+      renderVolumesBox();
+      if (activeConsoleTab === "goldhen" && !goldhenCache.length) loadGoldhenReleases();
+      if (activeConsoleTab === "ghhub" && !ghRepoCache.length) loadGhHubAll();
+    }
+    if (pageId === "backport" && !usbDrivesCache.length) refreshUsbDrives();
+    if (pageId === "guide" && window.StormGuide) window.StormGuide.render($("guideShell"), lang(), startTour);
   }
 
   function switchConsoleTab(tab) {
     activeConsoleTab = tab;
     document.querySelectorAll("#consoleSubTabs .sub-tab").forEach(b => b.classList.toggle("active", b.dataset.ctab === tab));
-    document.getElementById("ctab-apps").classList.toggle("hidden", tab !== "apps");
-    document.getElementById("ctab-goldhen").classList.toggle("hidden", tab !== "goldhen");
+    document.querySelectorAll(".ctab-pane").forEach(p => p.classList.toggle("hidden", p.id !== `ctab-${tab}`));
+    if (tab === "apps") renderVolumesBox();
     if (tab === "goldhen" && !goldhenCache.length) loadGoldhenReleases();
+    if (tab === "ghhub" && !ghRepoCache.length) loadGhHubAll();
   }
 
   function switchSettingsTab(tab) {
@@ -404,7 +516,7 @@
   }
 
   function renderQueueHeader() {
-    const thead = document.getElementById("queueThead");
+    const thead = $("queueThead");
     let h = `<tr><th style="width:34px"><input type="checkbox" id="chkQueueAll"/></th>`;
     QUEUE_COLS.forEach(c => {
       if (colHidden(c.key)) return;
@@ -416,7 +528,7 @@
     });
     h += `</tr>`;
     thead.innerHTML = h;
-    const chkAll = document.getElementById("chkQueueAll");
+    const chkAll = $("chkQueueAll");
     if (chkAll) chkAll.onchange = e => document.querySelectorAll(".q-chk").forEach(c => c.checked = e.target.checked);
     thead.querySelectorAll("th.sortable").forEach(th => th.onclick = () => {
       const f = th.dataset.sort;
@@ -428,27 +540,30 @@
 
   function advisoryBadgesHtml(it) {
     const out = [];
-    // Languages pills (show up to 4 + counter)
     const langs = Array.isArray(it.languages) ? it.languages : [];
-    langs.slice(0, 4).forEach(l => {
-      out.push(`<span class="lang-pill ${l === "RU" ? "rus" : ""}">${esc(l === "RU" ? "RUS" : l)}</span>`);
-    });
-    if (langs.length > 4) {
-      out.push(`<span class="lang-pill" title="${esc(langs.join(", "))}">+${langs.length - 4}</span>`);
-    }
+    langs.slice(0, 4).forEach(l => out.push(`<span class="lang-pill ${l === "RU" ? "rus" : ""}">${esc(l === "RU" ? "RUS" : l)}</span>`));
+    if (langs.length > 4) out.push(`<span class="lang-pill" title="${esc(langs.join(", "))}">+${langs.length - 4}</span>`);
+    if (it.proEnhanced) out.push(`<span class="lang-pill pro">PRO</span>`);
+    if (it.hdrSupport) out.push(`<span class="lang-pill hdr">HDR</span>`);
     if (it.vrSupport) out.push(`<span class="lang-pill vr">VR</span>`);
-    // Installed status
+    if (it.sourceKind === "split") out.push(`<span class="lang-pill src">${esc(t("src_split"))}</span>`);
+    else if (it.sourceKind === "zip_store") out.push(`<span class="lang-pill src">${esc(t("src_zip"))}</span>`);
+    else if (it.sourceKind === "proxy_url") out.push(`<span class="lang-pill src">${esc(t("src_url"))}</span>`);
+
     if (it.installedStatus === "same_version") out.push(`<span class="badge xs ok" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_same"))}</span>`);
     else if (it.installedStatus === "installed") out.push(`<span class="badge xs ok" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_installed"))}</span>`);
     else if (it.installedStatus === "newer_patch") out.push(`<span class="badge xs cyan" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_newer"))}</span>`);
     else if (it.installedStatus === "older_patch") out.push(`<span class="badge xs amber" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_older"))}</span>`);
     else if (it.installedStatus === "missing_base") out.push(`<span class="badge xs err">${esc(t("adv_no_base"))}</span>`);
-    // Backport hint
+
+    if (it.marriageStatus === "ok") out.push(`<span class="badge xs ok" title="${esc(it.marriageNote || "")}">${esc(t("marriage_ok"))}</span>`);
+    else if (it.marriageStatus === "mismatch") out.push(`<span class="badge xs err clickable" data-errcode="CE-36434-0" title="${esc(it.marriageNote || "")}">${esc(t("marriage_mismatch"))}</span>`);
+
     if (it.backportHint === "auto_backport") out.push(`<span class="badge xs cyan">${esc(t("adv_bp_auto"))}</span>`);
     else if (it.backportHint === "needs_backport") out.push(`<span class="badge xs amber">${esc(t("adv_bp_need"))}</span>`);
     else if (it.backportHint === "backported") out.push(`<span class="badge xs ok">${esc(t("adv_bp_ready"))}</span>`);
     else if (it.backportHint === "compatible") out.push(`<span class="badge xs ok">${esc(t("adv_bp_ok"))}</span>`);
-    // Official Sony patch hint
+
     if (it.latestPatchVer) {
       if (fwNum(it.latestPatchVer) > fwNum(it.version)) {
         out.push(`<span class="badge xs amber" title="${esc(t("adv_patch_avail"))}: ${esc(it.latestPatchVer)} (${esc(t("fw_short"))} ${esc(it.latestPatchFw || "-")})">${esc(t("adv_patch_avail"))} ${esc(it.latestPatchVer)}</span>`);
@@ -456,6 +571,9 @@
         out.push(`<span class="badge xs ok">${esc(t("adv_patch_latest"))}</span>`);
       }
     }
+    (Array.isArray(it.queueWarnings) ? it.queueWarnings : []).forEach(w => {
+      out.push(`<span class="badge xs amber" title="${esc(w)}">${esc(w)}</span>`);
+    });
     return out.length ? `<div class="meta-strip">${out.join("")}</div>` : "";
   }
 
@@ -469,6 +587,9 @@
       const pct = Math.min(100, Number(it.progress || 0));
       extra = `<div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div><div class="muted mono" style="font-size:9.8px;margin-top:2px">${pct.toFixed(0)}%${it.speedMbps > 0 ? ` · ${it.speedMbps.toFixed(1)} ${t("unit_mbs")}` : ""}</div>`;
     }
+    if (it.errorCode) {
+      extra += `<div style="margin-top:3px"><span class="badge xs err clickable" data-errcode="${esc(it.errorCode)}" title="${esc(it.errorHint || it.message || "")}">${esc(it.errorCode)}</span></div>`;
+    }
     return `<span class="badge ${cls}" title="${esc(it.message || "")}">${esc(stLabel(it.status))}</span>${extra}`;
   }
 
@@ -481,9 +602,7 @@
     const pinMark = it.pinned ? `<span class="badge xs amber">PIN</span> ` : "";
     let row = `<tr class="${isChild ? "child-row" : ""}">`;
     row += `<td class="c-center"><input type="checkbox" class="q-chk" data-id="${esc(it.id)}"/></td>`;
-    if (!colHidden("cover")) {
-      row += `<td class="c-center"><img class="pkg-icon ${isChild ? "sm" : ""}" src="/api/pkg-icon/${esc(it.id)}" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
-    }
+    if (!colHidden("cover")) row += `<td class="c-center"><img class="pkg-icon ${isChild ? "sm" : ""}" src="/api/pkg-icon/${esc(it.id)}" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
     if (!colHidden("title")) {
       row += `<td class="${isChild ? "child-indent" : ""}">
         <div style="font-weight:700">${pinMark}${esc(it.alias || it.title)}</div>
@@ -533,7 +652,7 @@
 
   function renderQueue() {
     renderQueueHeader();
-    const tb = document.getElementById("queueTbody");
+    const tb = $("queueTbody");
     const rawQ = state.queue || [];
     const totalSz = rawQ.reduce((s, i) => s + (i.sizeBytes || 0), 0);
     const activeSpeed = rawQ.reduce((s, i) => s + (i.status === "INSTALLING" ? Number(i.speedMbps || 0) : 0), 0);
@@ -541,25 +660,26 @@
       speedHistory.push(activeSpeed);
       if (speedHistory.length > 32) speedHistory.shift();
     }
-    document.getElementById("statQueueCount").textContent = rawQ.length;
-    document.getElementById("statQueueSize").textContent = fmtBytes(totalSz);
-    document.getElementById("statSpeed").textContent = `${activeSpeed.toFixed(activeSpeed > 0 ? 1 : 0)} ${t("unit_mbs")}`;
+    const hint = $("chartEmptyHint");
+    if (hint) hint.classList.toggle("hidden", speedHistory.some(v => v > 0));
+
+    $("statQueueCount").textContent = rawQ.length;
+    $("statQueueSize").textContent = fmtBytes(totalSz);
+    $("statSpeed").textContent = `${activeSpeed.toFixed(activeSpeed > 0 ? 1 : 0)} ${t("unit_mbs")}`;
 
     const con = activeCon();
     const mp = Number(state.settings.manualPort || 0);
-    document.getElementById("pillDot").classList.toggle("ok", !!con);
-    document.getElementById("pillText").textContent = con
+    $("pillDot").classList.toggle("ok", !!con);
+    $("pillText").textContent = con
       ? `${con.ip} (${t("fw_short")} ${con.firmware || state.settings.myFirmware || "-"})`
       : t("discover_ps4");
-    document.getElementById("statConsolePort").textContent = portLabel(state.settings.transportMode, mp);
+    $("statConsolePort").textContent = portLabel(state.settings.transportMode, mp);
 
-    // Advisory summary strip
     const instCnt = rawQ.filter(i => ["installed", "same_version", "older_patch", "newer_patch"].includes(i.installedStatus)).length;
     const updCnt = rawQ.filter(i => i.latestPatchVer && fwNum(i.latestPatchVer) > fwNum(i.version)).length;
     const bpCnt = rawQ.filter(i => i.backportHint === "needs_backport" || i.backportHint === "auto_backport").length;
     const missCnt = rawQ.filter(i => i.installedStatus === "missing_base").length;
-    const advEl = document.getElementById("advisorySummary");
-    advEl.innerHTML = [
+    $("advisorySummary").innerHTML = [
       `<span class="badge ok">${esc(t("adv_installed"))}: ${instCnt}</span>`,
       `<span class="badge cyan">${esc(t("adv_patch_avail"))}: ${updCnt}</span>`,
       `<span class="badge amber">${esc(t("adv_bp_need"))}: ${bpCnt}</span>`,
@@ -618,7 +738,7 @@
         html += `<tr class="group-row" data-gtid="${esc(g.tid)}">`;
         html += `<td class="c-center"><span class="grp-chevron ${open ? "open" : ""}" data-gtoggle="${esc(g.tid)}">${SVG.chev}</span></td>`;
         if (!colHidden("cover")) html += `<td class="c-center"><img class="pkg-icon" src="/api/pkg-icon/${esc(g.base.id)}" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
-        if (!colHidden("title")) html += `<td><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span>${esc(g.base.alias || g.base.title)}</span><span class="badge">${esc(cntText)}</span>${g.base.hasRus ? '<span class="lang-pill rus">RUS</span>' : ""}</div></td>`;
+        if (!colHidden("title")) html += `<td><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span>${esc(g.base.alias || g.base.title)}</span><span class="badge">${esc(cntText)}</span>${g.base.hasRus ? '<span class="lang-pill rus">RUS</span>' : ""}${g.base.proEnhanced ? '<span class="lang-pill pro">PRO</span>' : ""}${g.base.hdrSupport ? '<span class="lang-pill hdr">HDR</span>' : ""}</div></td>`;
         if (!colHidden("tid")) html += `<td class="c-center mono nowrap">${esc(g.tid)}</td>`;
         if (!colHidden("ver")) html += `<td class="c-center mono nowrap">${esc(g.base.appVer || g.base.version || "-")}</td>`;
         if (!colHidden("cat")) html += `<td class="c-center">${catBadge(g.base.category)}</td>`;
@@ -640,13 +760,14 @@
       tb.innerHTML = html;
     }
 
-    const delAfter = document.getElementById("chkSenderDeleteAfter").checked;
+    const delAfter = $("chkSenderDeleteAfter").checked;
     const tr = state.settings.transportMode || "auto";
     tb.querySelectorAll("[data-gtoggle]").forEach(b => b.onclick = () => {
       const k = b.dataset.gtoggle;
       if (collapsedGroups.has(k)) collapsedGroups.delete(k); else collapsedGroups.add(k);
       renderQueue();
     });
+    tb.querySelectorAll("[data-errcode]").forEach(b => b.onclick = () => openErrorDecoderModal(b.dataset.errcode));
     tb.querySelectorAll("[data-gstart]").forEach(b => b.onclick = () => ipc("send_group", { titleId: b.dataset.gstart, transport: tr, deleteAfter: delAfter }));
     tb.querySelectorAll("[data-gpause]").forEach(b => b.onclick = () => ipc("pause_group", { titleId: b.dataset.gpause }));
     tb.querySelectorAll("[data-gcancel]").forEach(b => b.onclick = () => ipc("cancel_group", { titleId: b.dataset.gcancel }));
@@ -673,8 +794,29 @@
     renderFooter();
   }
 
+  async function openErrorDecoderModal(code) {
+    const r = await ipc("decode_error", { code });
+    const info = r.ok && r.data ? r.data.match : null;
+    if (!info) {
+      openModal(t("err_code_lbl"), `<div class="muted">${esc(t("err_unknown"))}: <b class="mono">${esc(code)}</b></div>`);
+      return;
+    }
+    openModal(`${info.code} - ${info.category}`, `
+      <div class="kv-grid">
+        <div class="kv-item"><div class="k">${esc(t("err_code_lbl"))}</div><div class="v mono">${esc(info.code)}</div></div>
+        <div class="kv-item"><div class="k">${esc(t("err_meaning_lbl"))}</div><div class="v">${esc(info.title)}</div></div>
+      </div>
+      <div class="card" style="background:var(--bg-2)"><div class="muted" style="font-size:11.6px">${esc(info.cause)}</div></div>
+      <div class="card" style="border-color:var(--ok)"><b style="color:var(--ok);font-size:11.6px">${esc(t("err_hint_lbl"))}</b><div style="font-size:12px;margin-top:4px">${esc(info.fix)}</div></div>
+    `);
+  }
+
   function openGamePassportModal(it) {
     const langs = (it.languages || []).join(", ") || "-";
+    const patchInfo = (state.patchesCache || {})[(it.titleId || "").toUpperCase()] || null;
+    const changelogHtml = patchInfo && Array.isArray(patchInfo.changelog) && patchInfo.changelog.length
+      ? `<div class="card" style="background:var(--bg-2);max-height:150px;overflow-y:auto"><b>${esc(t("changelog_title"))}</b>${patchInfo.changelog.map(([v, n]) => `<div style="margin-top:6px"><span class="badge xs cyan">${esc(v)}</span> <span class="muted" style="font-size:11.2px">${esc(n)}</span></div>`).join("")}</div>`
+      : "";
     openModal(it.alias || it.title, `
       <div style="display:flex;gap:14px;align-items:center">
         <img src="/api/pkg-icon/${esc(it.id)}" onerror="this.src='/assets/icon_128.png'" style="width:82px;height:82px;border-radius:12px;object-fit:cover;border:1px solid var(--border-strong)"/>
@@ -689,14 +831,45 @@
         <div class="kv-item"><div class="k">${esc(t("col_ver"))}</div><div class="v mono">${esc(it.appVer || it.version || "-")} / PKG ${esc(it.pkgVer || "-")}</div></div>
         <div class="kv-item"><div class="k">${esc(t("col_fw"))} / SDK</div><div class="v mono">${esc(it.minFw || "-")} / ${esc(it.sdkVer || "-")}</div></div>
         <div class="kv-item"><div class="k">${esc(t("col_lang"))}</div><div class="v">${esc(langs)}</div></div>
-        <div class="kv-item"><div class="k">${esc(t("col_date"))}</div><div class="v mono">${esc(it.creationDate || "-")}</div></div>
+        <div class="kv-item"><div class="k">${esc(t("col_date"))}</div><div class="v mono">${esc(it.creationDate ? fmtDt(it.creationDate) : "-")}</div></div>
         <div class="kv-item"><div class="k">${esc(t("col_size"))}</div><div class="v mono">${fmtBytes(it.sizeBytes)}</div></div>
-        <div class="kv-item"><div class="k">PS4</div><div class="v mono">${esc(it.installedVer || "-")} (${esc(({ installed: t("adv_installed"), same_version: t("adv_same"), newer_patch: t("adv_newer"), older_patch: t("adv_older"), missing_base: t("adv_no_base") })[it.installedStatus] || t("adv_not_installed"))})</div></div>
+        <div class="kv-item"><div class="k">${esc(t("col_keystone"))}</div><div class="v mono">${it.keystonePresent ? `${esc(t("ks_present"))} (${esc(String(it.keystoneSha256 || "").slice(0, 12))}...)` : esc(t("ks_missing"))}</div></div>
         <div class="kv-item"><div class="k">${esc(t("sony_latest_patch"))}</div><div class="v mono">${esc(it.latestPatchVer || "-")} (${esc(t("fw_short"))} ${esc(it.latestPatchFw || "-")})</div></div>
       </div>
+      ${changelogHtml}
+      <div id="validatorOut"></div>
     `, [
+      { label: t("btn_validate_pkg"), onClick: async () => {
+        const box = $("validatorOut");
+        if (box) box.innerHTML = `<span class="muted">...</span>`;
+        const r = await ipc("validate_pkg_deep", { path: it.path });
+        if (!box) return;
+        if (r.ok) {
+          const rep = r.data;
+          box.innerHTML = `<div class="card" style="border-color:${rep.valid ? "var(--ok)" : "var(--err)"}"><b>${esc(t("validator_title"))}: ${esc(rep.valid ? t("validator_ok") : t("validator_fail"))}</b><div class="muted mono" style="font-size:11px;margin-top:4px">FPKG: ${rep.isFpkg} · SFO: ${rep.sfoOk} · Digests: ${rep.digestsChecked} (fail: ${rep.digestsFailed}) · Keystone: ${rep.keystonePresent}</div>${(rep.issues || []).length ? `<div style="color:var(--err);font-size:11.2px;margin-top:4px">${esc(rep.issues.join("; "))}</div>` : ""}</div>`;
+        } else box.innerHTML = `<div style="color:var(--err)">${esc(r.error)}</div>`;
+      } },
       { label: t("tip_folder"), onClick: () => ipc("show_in_folder", { path: it.path }) },
       { label: t("close"), cls: "primary", onClick: closeModal },
+    ]);
+  }
+
+  function openStreamUrlModal() {
+    openModal(t("stream_url_title"), `
+      <div class="set-field"><span class="set-label">URL</span><input class="input" id="suUrl" placeholder="${esc(t("stream_url_ph"))}"/></div>
+      <div class="set-field"><span class="set-label">${esc(t("col_name"))}</span><input class="input" id="suTitle" placeholder="${esc(t("stream_title_ph"))}"/></div>
+      <div class="set-field"><span class="set-label">${esc(t("col_tid_only"))}</span><input class="input" id="suTid" placeholder="CUSA00000"/></div>
+    `, [
+      { label: t("cancel"), onClick: closeModal },
+      { label: t("btn_add"), cls: "primary", onClick: async () => {
+        const r = await ipc("add_proxy_pkg_url", {
+          url: $("suUrl").value.trim(),
+          title: $("suTitle").value.trim(),
+          titleId: $("suTid").value.trim(),
+        });
+        if (r.ok) { toast("ok", t("btn_stream_url")); closeModal(); }
+        else toast("err", r.error);
+      } },
     ]);
   }
 
@@ -712,29 +885,25 @@
         <button class="btn primary" id="iaInfo">${esc(t("tip_info"))}</button>
       </div>
     `, [{ label: t("close"), onClick: closeModal }]);
-    document.getElementById("iaPin").onclick = () => { ipc("queue_toggle_pin", { id: it.id }); closeModal(); };
-    document.getElementById("iaIcon").onclick = async () => {
+    $("iaPin").onclick = () => { ipc("queue_toggle_pin", { id: it.id }); closeModal(); };
+    $("iaIcon").onclick = async () => {
       const r = await ipc("extract_pkg_icon_file", { id: it.id });
       toast(r.ok ? "ok" : "err", r.ok ? r.data.outputPath : r.error);
       closeModal();
     };
-    document.getElementById("iaFolder").onclick = () => { ipc("show_in_folder", { path: it.path }); closeModal(); };
-    document.getElementById("iaRenDisk").onclick = () => {
+    $("iaFolder").onclick = () => { ipc("show_in_folder", { path: it.path }); closeModal(); };
+    $("iaRenDisk").onclick = () => {
       openModal(t("tip_ren_disk"), `<input class="input" id="rdName" value="${esc(it.fileName)}"/>`, [
         { label: t("cancel"), onClick: closeModal },
         { label: t("apply"), cls: "primary", onClick: async () => {
-          const r = await ipc("rename_pkg_file", { id: it.id, newName: document.getElementById("rdName").value.trim() });
+          const r = await ipc("rename_pkg_file", { id: it.id, newName: $("rdName").value.trim() });
           toast(r.ok ? "ok" : "err", r.ok ? r.data.fileName : r.error);
           if (r.ok) closeModal();
         } },
       ]);
     };
-    document.getElementById("iaBp").onclick = () => {
-      document.getElementById("bpPkgPath").value = it.path;
-      switchPage("backport");
-      closeModal();
-    };
-    document.getElementById("iaInfo").onclick = () => openGamePassportModal(it);
+    $("iaBp").onclick = () => { $("bpPkgPath").value = it.path; switchPage("backport"); closeModal(); };
+    $("iaInfo").onclick = () => openGamePassportModal(it);
   }
 
   function openColumnsModal() {
@@ -762,7 +931,7 @@
     `, [
       { label: t("cancel"), onClick: closeModal },
       { label: t("apply"), cls: "primary", onClick: async () => {
-        const nt = document.getElementById("rnNewTitle").value.trim();
+        const nt = $("rnNewTitle").value.trim();
         if (!nt) return;
         const res = await ipc("rename_pkg_internal", { path: item.path, newTitle: nt, mode });
         if (res.ok) { toast("ok", `${t("msg_renamed")} ${nt}`); closeModal(); }
@@ -776,7 +945,7 @@
   }
 
   function renderPipeline() {
-    const tb = document.getElementById("pipelineTbody");
+    const tb = $("pipelineTbody");
     const list = state.pipelineJobs || [];
     if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("empty_pipeline"))}</td></tr>`; return; }
     tb.innerHTML = list.map(j => `
@@ -792,7 +961,7 @@
   }
 
   function drawSpeedChart() {
-    const canvas = document.getElementById("speedChart");
+    const canvas = $("speedChart");
     if (!canvas) return;
     const rect = canvas.parentElement.getBoundingClientRect();
     canvas.width = Math.max(300, rect.width);
@@ -819,9 +988,9 @@
     ctx.fill();
   }
 
-  // ---------- GoldHEN Official Downloader ----------
+  // ---------- GoldHEN Releases & Ecosystem Hub ----------
   async function loadGoldhenReleases() {
-    const tb = document.getElementById("ghTbody");
+    const tb = $("ghTbody");
     tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_loading_portal"))}</td></tr>`;
     const r = await ipc("goldhen_list");
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(r.error)}</td></tr>`; return; }
@@ -830,16 +999,11 @@
   }
 
   function renderGoldhenTable() {
-    const tb = document.getElementById("ghTbody");
+    const tb = $("ghTbody");
     const myFw = (activeCon() && activeCon().firmware) || state.settings.myFirmware || "9.00";
-    const list = goldhenFilterMyFw
-      ? goldhenCache.filter(r => (r.supportedFws || []).includes(myFw))
-      : goldhenCache;
-    if (!list.length) {
-      tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
-      return;
-    }
-    tb.innerHTML = list.map((rel, i) => {
+    const list = goldhenFilterMyFw ? goldhenCache.filter(r => (r.supportedFws || []).includes(myFw)) : goldhenCache;
+    if (!list.length) { tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
+    tb.innerHTML = list.map(rel => {
       const fwsHtml = (rel.supportedFws || []).map(f => `<span class="lang-pill ${f === myFw ? "rus" : ""}">${esc(f)}</span>`).join(" ");
       const binsHtml = (rel.extractedBins || []).map(b => `
         <div class="gh-bin-chip">
@@ -849,7 +1013,7 @@
         </div>`).join("");
       return `<tr>
         <td class="c-center mono"><b>${esc(rel.version)}</b></td>
-        <td class="c-center mono nowrap">${esc(rel.publishedAt)}</td>
+        <td class="c-center mono nowrap">${esc(fmtDt(rel.publishedAt))}</td>
         <td class="c-center"><span class="badge xs ${rel.prerelease ? "amber" : "ok"}">${esc(rel.prerelease ? t("gh_beta") : t("gh_stable"))}</span></td>
         <td class="c-center"><div class="meta-strip" style="justify-content:center">${fwsHtml}</div></td>
         <td class="c-center mono nowrap">${fmtBytes(rel.assetSize)}</td>
@@ -871,7 +1035,7 @@
       } else toast("err", r.error);
     });
     tb.querySelectorAll("[data-gh-inj]").forEach(b => b.onclick = async () => {
-      const port = Number(document.getElementById("ghBinPortInput").value || 9090);
+      const port = Number($("ghBinPortInput").value || 9090);
       const r = await ipc("goldhen_inject", { path: b.dataset.ghInj, port });
       toast(r.ok ? "ok" : "err", r.ok ? `Payload -> ${port} (${r.data.bytesSent} ${t("unit_b")})` : r.error);
     });
@@ -879,6 +1043,93 @@
       const r = await ipc("goldhen_export_bin", { path: b.dataset.ghExp, destDir: "" });
       toast(r.ok ? "ok" : "err", r.ok ? r.data.outputPath : r.error);
     });
+  }
+
+  async function loadGhHubAll() {
+    loadGhRepo();
+    loadGhConfig();
+    loadGhPlugins();
+  }
+
+  async function loadGhRepo() {
+    const tb = $("ghRepoTbody");
+    if (!tb) return;
+    tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("msg_loading_portal"))}</td></tr>`;
+    const r = await ipc("goldhen_patches_cheats_list", { kind: ghRepoKind, query: $("ghRepoSearch").value.trim() });
+    if (!r.ok) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(r.error)}</td></tr>`; return; }
+    ghRepoCache = r.data || [];
+    renderGhRepo();
+  }
+
+  function renderGhRepo() {
+    const tb = $("ghRepoTbody");
+    const q = ($("ghRepoSearch").value || "").trim().toLowerCase();
+    const list = ghRepoCache.filter(x => {
+      if (ghRepoKind !== "all" && x.kind !== ghRepoKind) return false;
+      if (!q) return true;
+      return `${x.gameName} ${x.titleId} ${x.fileName}`.toLowerCase().includes(q);
+    });
+    if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
+    tb.innerHTML = list.slice(0, 120).map((x, i) => `<tr>
+      <td class="c-center"><span class="badge xs ${x.kind === "patch" ? "cyan" : "amber"}">${esc(x.kind === "patch" ? t("gh_kind_patch") : t("gh_kind_cheat"))}</span></td>
+      <td><b>${esc(x.gameName || x.fileName)}</b>${x.has60fpsHint ? ' <span class="badge xs ok">60 FPS</span>' : ""}</td>
+      <td class="c-center mono">${esc(x.titleId || "-")}</td>
+      <td class="c-center mono">${esc(x.versionHint || "-")}</td>
+      <td class="c-center">${x.matchedInstalled ? `<span class="badge xs ok">${esc(t("adv_installed"))}</span>` : x.matchedQueue ? `<span class="badge xs cyan">${esc(t("st_QUEUED"))}</span>` : "-"}</td>
+      <td class="c-center"><button class="btn xs primary" data-ghri="${i}">${esc(t("install"))}</button></td>
+    </tr>`).join("");
+    const shown = list.slice(0, 120);
+    tb.querySelectorAll("[data-ghri]").forEach(b => b.onclick = async () => {
+      const it = shown[Number(b.dataset.ghri)];
+      const r = await ipc("goldhen_patch_cheat_install", { downloadUrl: it.downloadUrl, remotePath: it.remotePath });
+      toast(r.ok ? "ok" : "err", r.ok ? `${t("gh_installed_item")}: ${it.fileName}` : r.error);
+    });
+  }
+
+  const GH_CFG_KEYS = [
+    ["FTPServer", "gh_cfg_ftp"],
+    ["BinLoaderServer", "gh_cfg_binloader"],
+    ["FPSCounter", "gh_cfg_fps"],
+    ["KLogServer", "gh_cfg_klog"],
+    ["Scanlines", "gh_cfg_scanlines"],
+    ["ShowMessage", "gh_cfg_autostart"],
+  ];
+
+  async function loadGhConfig() {
+    const form = $("ghCfgForm");
+    if (!form) return;
+    const r = await ipc("goldhen_config_read");
+    const vals = (r.ok && r.data && r.data.values) || {};
+    form.innerHTML = GH_CFG_KEYS.map(([k, i18nKey]) => {
+      const checked = String(vals[k] || "0") === "1" || String(vals[k] || "").toLowerCase() === "true";
+      return `<label class="chk-pill"><input type="checkbox" class="gh-cfg-chk" data-cfgk="${k}" ${checked ? "checked" : ""}/><span>${esc(t(i18nKey))}</span></label>`;
+    }).join("");
+  }
+
+  async function loadGhPlugins() {
+    const box = $("ghPluginsList");
+    if (box) {
+      const r = await ipc("goldhen_plugins_list");
+      const list = r.ok ? (r.data || []) : [];
+      box.innerHTML = list.map((p, i) => `<button class="btn xs" data-plgi="${i}" title="${esc(p.description || p.fileName)}">${esc(t("gh_plg_install"))}: ${esc(p.fileName)}</button>`).join("");
+      box.querySelectorAll("[data-plgi]").forEach(b => b.onclick = async () => {
+        const p = list[Number(b.dataset.plgi)];
+        const res = await ipc("goldhen_plugin_install", { fileName: p.fileName, downloadUrl: p.downloadUrl });
+        toast(res.ok ? "ok" : "err", res.ok ? `${p.fileName} (${res.data.bytes} B)` : res.error);
+      });
+    }
+    const iniRes = await ipc("goldhen_plugins_ini_read");
+    if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
+      $("ghPluginsIniText").value = iniRes.data.raw || "";
+    }
+  }
+
+  function renderKlog() {
+    const pre = $("klogPre");
+    if (!pre) return;
+    const list = klogFilter === "ALL" ? klogLines : klogLines.filter(l => (l.tag || "") === klogFilter || (l.text || "").toUpperCase().includes(klogFilter.toUpperCase()));
+    pre.textContent = list.slice(-500).map(l => `[${l.ts || "--:--"}] [${l.tag || "LOG"}] ${l.text || ""}`).join("\n");
+    pre.parentElement.scrollTop = pre.parentElement.scrollHeight;
   }
 
   // ---------- Dual-Panel FTP ----------
@@ -895,8 +1146,8 @@
     if (!r.ok) return;
     localCurrentPath = r.data.path;
     localEntriesCache = r.data.entries || [];
-    document.getElementById("localPathInput").value = localCurrentPath;
-    const tb = document.getElementById("localFtpTbody");
+    $("localPathInput").value = localCurrentPath;
+    const tb = $("localFtpTbody");
     tb.innerHTML = localEntriesCache.map(e => {
       const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
       return `<tr>
@@ -905,7 +1156,7 @@
         <td class="c-center nowrap">
           ${e.isDir ? `<button class="btn xs" data-lopen="${esc(e.path)}">${esc(t("btn_open"))}</button>` : ""}
           ${isImg ? `<button class="btn xs" data-limg="${esc(e.path)}">${esc(t("ftp_preview"))}</button>` : ""}
-          ${!e.isDir ? `<button class="btn xs primary" data-lup="${esc(e.path)}" data-ldir="false">→</button>` : ""}
+          ${!e.isDir ? `<button class="btn xs primary" data-lup="${esc(e.path)}">→</button>` : ""}
         </td>
       </tr>`;
     }).join("") || `<tr><td colspan="3" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
@@ -914,16 +1165,16 @@
     tb.querySelectorAll("[data-lup]").forEach(b => b.onclick = async () => {
       const fn = b.dataset.lup.split(/[\\/]/).pop();
       const dst = `${remoteCurrentPath.replace(/\/$/, "")}/${fn}`;
-      const r = await ipc("ftp_upload", { localPath: b.dataset.lup, remotePath: dst, isDir: false });
-      toast(r.ok ? "ok" : "err", r.ok ? `${fn} -> PS4` : r.error);
-      if (r.ok) loadFtp(remoteCurrentPath);
+      const r2 = await ipc("ftp_upload", { localPath: b.dataset.lup, remotePath: dst, isDir: false });
+      toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PS4` : r2.error);
+      if (r2.ok) loadFtp(remoteCurrentPath);
     });
   }
 
   async function loadFtp(path) {
     remoteCurrentPath = path || "/";
-    document.getElementById("ftpPathInput").value = remoteCurrentPath;
-    const tb = document.getElementById("ftpTbody");
+    $("ftpPathInput").value = remoteCurrentPath;
+    const tb = $("ftpTbody");
     const r = await ipc("ftp_list", { path: remoteCurrentPath });
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="3" class="empty-state">${esc(r.error)}</td></tr>`; return; }
     const list = r.data || [];
@@ -944,10 +1195,10 @@
     tb.querySelectorAll("[data-fimg]").forEach(b => b.onclick = () => previewImage(b.dataset.fimg, true));
     tb.querySelectorAll("[data-fdl]").forEach(b => b.onclick = async () => {
       const fn = b.dataset.fdl.split("/").pop();
-      const dst = `${localCurrentPath.replace(/[\\/]+$/, "")}\\${fn}`;
-      const r = await ipc("ftp_download", { localPath: dst, remotePath: b.dataset.fdl, isDir: false });
-      toast(r.ok ? "ok" : "err", r.ok ? `${fn} -> PC` : r.error);
-      if (r.ok) loadLocalFs(localCurrentPath);
+      const dst = joinPath(localCurrentPath, fn);
+      const r2 = await ipc("ftp_download", { localPath: dst, remotePath: b.dataset.fdl, isDir: false });
+      toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PC` : r2.error);
+      if (r2.ok) loadLocalFs(localCurrentPath);
     });
     tb.querySelectorAll("[data-fdel]").forEach(b => b.onclick = async () => {
       await ipc("ftp_delete", { path: b.dataset.fdel, isDir: b.dataset.fdir === "true" });
@@ -961,10 +1212,10 @@
     openModal(path.split(/[\\/]/).pop(), `<div style="text-align:center"><img src="${r.data.dataUrl}" style="max-width:100%;max-height:65vh;border-radius:10px"/></div>`);
   }
 
-  // ---------- RuTracker / Portals / Saves / Console ----------
+  // ---------- RuTracker / Portals / FPKGi ----------
   async function runRuTrackerSearch() {
-    const q = document.getElementById("rtSearchInput").value.trim();
-    const tb = document.getElementById("rtTbody");
+    const q = $("rtSearchInput").value.trim();
+    const tb = $("rtTbody");
     tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("msg_loading_rt"))}</td></tr>`;
     const r = await ipc("rutracker_search", { query: q });
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(r.error)}</td></tr>`; return; }
@@ -990,7 +1241,7 @@
         ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${b.dataset.rtDl}` });
         return;
       }
-      const del = document.getElementById("chkRtDeleteAfter").checked;
+      const del = $("chkRtDeleteAfter").checked;
       if (info.data.magnet) {
         await ipc("start_pipeline", { title: b.dataset.rtT, source: "rutracker", url: info.data.magnet, kind: "magnet", deleteAfter: del, autoInstall: true });
         switchPage("downloads");
@@ -1012,20 +1263,75 @@
       { label: t("cancel"), onClick: closeModal },
       { label: t("open_site"), onClick: () => ipc("open_auth_browser", { site: "pshome", url: "https://pshome.org/for-ps4/" }) },
       { label: t("login_btn"), cls: "primary", onClick: async () => {
-        const u = document.getElementById("pshomeUser").value.trim();
-        const p = document.getElementById("pshomePass").value;
-        const r = await ipc("pshome_login", { username: u, password: p });
+        const r = await ipc("pshome_login", { username: $("pshomeUser").value.trim(), password: $("pshomePass").value });
         if (r.ok) { toast("ok", t("status_online")); closeModal(); loadPortal(); }
         else toast("err", r.error);
       } },
     ]);
   }
 
+  function renderFpkgiGrid(items) {
+    const grid = $("portalGrid");
+    if (!items.length) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("fpkgi_empty"))}</div>`;
+      return;
+    }
+    grid.innerHTML = items.map((g, i) => `
+      <div class="game-card" data-fpi="${i}">
+        <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" onerror="this.src='/assets/icon_128.png'"/>
+        <div class="game-body">
+          <div class="game-title">${esc(g.title)}</div>
+          <div class="game-meta">
+            ${g.titleId ? `<span class="badge xs">${esc(g.titleId)}</span>` : ""}
+            ${g.version ? `<span class="badge xs cyan">${esc(g.version)}</span>` : ""}
+            ${g.minFw ? `<span class="badge xs amber">${esc(g.minFw)}</span>` : ""}
+            ${g.sizeBytes ? `<span class="badge xs">${esc(fmtBytes(g.sizeBytes))}</span>` : ""}
+          </div>
+          <div style="display:flex;gap:4px">
+            <button class="btn xs primary grow" data-fp-stream="${i}">${esc(t("fpkgi_stream"))}</button>
+            <button class="btn xs" data-fp-dl="${i}">${esc(t("download"))}</button>
+          </div>
+        </div>
+      </div>`).join("");
+    grid.querySelectorAll("[data-fp-stream]").forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const it = items[Number(b.dataset.fpStream)];
+      const r = await ipc("add_proxy_pkg_url", { url: it.pkgUrl, title: it.title, titleId: it.titleId, category: it.category, size: it.sizeBytes });
+      if (r.ok) { toast("ok", `${t("fpkgi_queue")}: ${it.title}`); switchPage("sender"); }
+      else toast("err", r.error);
+    });
+    grid.querySelectorAll("[data-fp-dl]").forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const it = items[Number(b.dataset.fpDl)];
+      await ipc("start_pipeline", { title: it.title, source: "fpkgi", url: it.pkgUrl, kind: "direct", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
+      switchPage("downloads");
+    });
+  }
+
+  async function loadFpkgiFeed() {
+    const src = $("fpkgiSourceInput").value.trim();
+    if (!src) return;
+    const grid = $("portalGrid");
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
+    const r = await ipc("fpkgi_load", { source: src });
+    if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(r.error)}</div>`; return; }
+    fpkgiCache = r.data || [];
+    toast("ok", `${t("fpkgi_loaded")} ${fpkgiCache.length}`);
+    renderFpkgiGrid(fpkgiCache);
+  }
+
   async function loadPortal() {
-    document.getElementById("portalPageLbl").textContent = String(portalPage);
-    document.getElementById("btnPshomeLogout").classList.toggle("hidden", !(activePortal === "pshome" && state.pshomeLoggedIn));
-    const grid = document.getElementById("portalGrid");
-    const q = document.getElementById("portalSearchInput").value.trim();
+    const isFpkgi = activePortal === "fpkgi";
+    $("portalNormalBar").classList.toggle("hidden", isFpkgi);
+    $("fpkgiBar").classList.toggle("hidden", !isFpkgi);
+    if (isFpkgi) {
+      renderFpkgiGrid(fpkgiCache);
+      return;
+    }
+    $("portalPageLbl").textContent = String(portalPage);
+    $("btnPshomeLogout").classList.toggle("hidden", !(activePortal === "pshome" && state.pshomeLoggedIn));
+    const grid = $("portalGrid");
+    const q = $("portalSearchInput").value.trim();
     grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
     const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalPage });
     if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(r.error)}</div>`; return; }
@@ -1053,7 +1359,7 @@
     if (!r.ok) { openModal(t("st_ERROR"), `<div style="color:var(--err)">${esc(r.error)}</div>`); return; }
     const d = r.data;
     if (d.needsAuth) { closeModal(); showPshomeAuthModal(); return; }
-    const delDefault = document.getElementById("chkPortalDeleteAfter").checked;
+    const delDefault = $("chkPortalDeleteAfter").checked;
     const linksHtml = (d.links || []).map((l, i) => `
       <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 11px">
         <div><b>${esc(l.label)}</b><div class="muted mono" style="font-size:10.5px">${esc(l.provider)} · ${esc(l.kind)}</div></div>
@@ -1086,13 +1392,14 @@
     });
   }
 
+  // ---------- Saves & Trophies (9 columns incl. Keystone) ----------
   async function loadSaves() {
-    const tb = document.getElementById("savesTbody");
-    tb.innerHTML = `<tr><td colspan="8" class="empty-state">${esc(t("msg_loading_saves"))}</td></tr>`;
+    const tb = $("savesTbody");
+    tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("msg_loading_saves"))}</td></tr>`;
     const r = await ipc("saves_list", {});
-    if (!r.ok) { tb.innerHTML = `<tr><td colspan="8" class="empty-state">${esc(r.error)}</td></tr>`; return; }
+    if (!r.ok) { tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(r.error)}</td></tr>`; return; }
     savesCache = r.data || [];
-    if (!savesCache.length) { tb.innerHTML = `<tr><td colspan="8" class="empty-state">${esc(t("empty_saves"))}</td></tr>`; return; }
+    if (!savesCache.length) { tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("empty_saves"))}</td></tr>`; return; }
     tb.innerHTML = savesCache.map((s, i) => `
       <tr>
         <td class="c-center"><input type="checkbox" class="s-chk" data-idx="${i}"/></td>
@@ -1100,9 +1407,10 @@
         <td><b>${esc(s.gameTitle)}</b></td>
         <td class="c-center mono">${esc(s.titleId)}</td>
         <td class="c-center"><b>${esc(s.username)}</b><div class="muted mono" style="font-size:10.5px">${esc(s.accountId || "-")} (${esc(s.userId)})</div></td>
+        <td class="c-center">${s.hasKeystone ? `<span class="badge xs ok" title="${esc(s.keystoneSha256 || "")}">${esc(t("ks_present"))}</span>` : `<span class="badge xs amber">${esc(t("ks_missing"))}</span>`}</td>
         <td class="c-center mono">${s.fileCount}</td>
         <td class="c-center mono">${fmtBytes(s.sizeBytes)}</td>
-        <td class="c-center mono nowrap">${esc(s.modified)}</td>
+        <td class="c-center mono nowrap">${esc(fmtDt(s.modified))}</td>
       </tr>`).join("");
   }
 
@@ -1111,8 +1419,9 @@
     return Array.from(document.querySelectorAll(".s-chk:checked")).map(c => savesCache[Number(c.dataset.idx)]).filter(Boolean);
   }
 
+  // ---------- Console, Power, Notify, Blocker, USB ----------
   async function discoverPs4() {
-    const card = document.getElementById("consoleInfoCard");
+    const card = $("consoleInfoCard");
     card.innerHTML = `<span class="muted">${esc(t("msg_scanning"))}</span>`;
     const r = await ipc("discover_consoles", {});
     if (!r.ok || !(r.data || []).length) { card.innerHTML = `<span style="color:var(--amber)">${esc(t("msg_no_ps4"))}</span>`; return; }
@@ -1122,45 +1431,58 @@
           <b>${esc(c.model || "PS4")} · ${esc(c.ip)}</b>
           <span class="badge cyan">${esc(t("fw_short"))} ${esc(c.firmware || "-")}</span>
           <span class="badge ok">${esc(portLabel(c.bestTransport, 0))}:${c.bestPort}</span>
-          ${c.ftpActive ? '<span class="badge">FTP 2121</span>' : ''}
-          ${c.payloadActive ? '<span class="badge amber">9090</span>' : ''}
+          ${c.cpuTempC >= 0 ? `<span class="badge ${tempCls(c.cpuTempC)}">${esc(t("temp_apu"))} ${c.cpuTempC}C</span>` : ""}
+          ${c.ftpActive ? '<span class="badge">FTP 2121</span>' : ""}
+          ${c.payloadActive ? '<span class="badge amber">9090</span>' : ""}
         </div>
         <div class="muted mono">${c.storageFreeGb} / ${c.storageTotalGb} ${esc(t("unit_gb"))} · ${c.latencyMs} ms</div>
       </div>`).join("");
+    renderVolumesBox();
     loadConsoleApps();
   }
 
   async function loadConsoleApps() {
-    const tb = document.getElementById("appsTbody");
+    const tb = $("appsTbody");
     const r = await ipc("console_apps", {});
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(r.error)}</td></tr>`; return; }
     const apps = (r.data && r.data.apps) || [];
     tb.innerHTML = apps.map(a => {
       const tid = a.titleId || a.title_id || "";
       return `<tr>
-        <td><b>${esc(a.title)}</b></td>
+        <td><b>${esc(a.title)}</b>${a.hasPatch ? ` <span class="badge xs cyan">PATCH</span>` : ""}</td>
         <td class="c-center mono">${esc(tid)}</td>
         <td class="c-center mono">${esc(a.version || "1.00")}</td>
         <td class="c-center"><span class="badge">${esc(a.storage || "internal")}</span></td>
         <td class="c-center mono">${fmtBytes(a.sizeBytes || a.size || 0)}</td>
         <td class="c-center nowrap">
           <button class="btn xs ok" data-claunch="${esc(tid)}">${esc(t("btn_launch"))}</button>
+          <button class="btn xs warn" data-ckill="${esc(tid)}">${esc(t("btn_kill_app"))}</button>
+          <button class="btn xs" data-cdump="${esc(tid)}">${esc(t("btn_dump_app"))}</button>
           <button class="btn xs" data-cren="${esc(tid)}" data-cname="${esc(a.title)}">${esc(t("rename_game"))}</button>
           <button class="btn xs danger" data-cdel="${esc(tid)}">${esc(t("btn_delete"))}</button>
         </td>
       </tr>`;
     }).join("") || `<tr><td colspan="6" class="empty-state">${esc(t("empty_apps"))}</td></tr>`;
     tb.querySelectorAll("[data-claunch]").forEach(b => b.onclick = async () => {
-      const r = await ipc("console_launch_app", { titleId: b.dataset.claunch });
-      toast(r.ok ? "ok" : "err", r.ok ? `${t("msg_launched")} ${b.dataset.claunch}` : r.error);
+      const r2 = await ipc("console_launch_app", { titleId: b.dataset.claunch });
+      toast(r2.ok ? "ok" : "err", r2.ok ? `${t("msg_launched")} ${b.dataset.claunch}` : r2.error);
+    });
+    tb.querySelectorAll("[data-ckill]").forEach(b => b.onclick = async () => {
+      const r2 = await ipc("console_kill_app", { titleId: b.dataset.ckill });
+      toast(r2.ok ? "ok" : "err", r2.ok ? `${t("app_killed")} ${b.dataset.ckill}` : r2.error);
+    });
+    tb.querySelectorAll("[data-cdump]").forEach(b => b.onclick = async () => {
+      toast("ok", `${t("dump_started")} ${b.dataset.cdump}`);
+      const r2 = await ipc("console_dump_app", { titleId: b.dataset.cdump, includePatch: true, includeDlc: true });
+      toast(r2.ok ? "ok" : "err", r2.ok ? `${r2.data.path} (${r2.data.files})` : r2.error);
     });
     tb.querySelectorAll("[data-cren]").forEach(b => b.onclick = () => {
       openModal(t("rename_game"), `<input class="input" id="cRenVal" value="${esc(b.dataset.cname)}"/>`, [
         { label: t("cancel"), onClick: closeModal },
         { label: t("apply"), cls: "primary", onClick: async () => {
-          const r = await ipc("rename_console_game", { titleId: b.dataset.cren, newTitle: document.getElementById("cRenVal").value.trim() });
-          if (r.ok) { toast("ok", t("msg_renamed")); closeModal(); loadConsoleApps(); }
-          else toast("err", r.error);
+          const r2 = await ipc("rename_console_game", { titleId: b.dataset.cren, newTitle: $("cRenVal").value.trim() });
+          if (r2.ok) { toast("ok", t("msg_renamed")); closeModal(); loadConsoleApps(); }
+          else toast("err", r2.error);
         } },
       ]);
     });
@@ -1170,13 +1492,41 @@
     });
   }
 
-  // ---------- Canonical Update Modal (Law 53 / 57) ----------
+  function confirmPower(mode, msgKey) {
+    openModal(t("nav_console"), `<div style="text-align:center;font-size:13.2px">${esc(t(msgKey))}</div>`, [
+      { label: t("cancel"), onClick: closeModal },
+      { label: t(`power_${mode}`), cls: mode === "shutdown" ? "danger" : "warn", onClick: async () => {
+        const r = await ipc("console_power", { mode });
+        toast(r.ok ? "ok" : "err", r.ok ? mode : r.error);
+        closeModal();
+      } },
+    ]);
+  }
+
+  async function refreshUsbDrives() {
+    const box = $("usbDrivesList");
+    if (!box) return;
+    const r = await ipc("usb_list_drives");
+    usbDrivesCache = r.ok ? (r.data || []) : [];
+    if (!usbDrivesCache.length) {
+      box.innerHTML = `<span class="muted">${esc(t("usb_no_drives"))}</span>`;
+      selectedUsbDrive = "";
+      return;
+    }
+    if (!selectedUsbDrive || !usbDrivesCache.some(d => d.path === selectedUsbDrive)) {
+      selectedUsbDrive = usbDrivesCache[0].path;
+    }
+    box.innerHTML = usbDrivesCache.map(d => `<button class="btn xs ${d.path === selectedUsbDrive ? "active-toggle" : ""}" style="margin:2px" data-usb="${esc(d.path)}">${esc(d.path)} ${esc(d.label || "")} (${esc(d.fsType)} · ${fmtBytes(d.freeBytes)})</button>`).join("");
+    box.querySelectorAll("[data-usb]").forEach(b => b.onclick = () => { selectedUsbDrive = b.dataset.usb; refreshUsbDrives(); });
+  }
+
+  // ---------- Canonical Update Modal ----------
   function showUpdateModal(u) {
-    let mirror = u.mirror || state.settings.updateMirror || "github";
+    const mirror = u.mirror || state.settings.updateMirror || "github";
     const meta = [
       u.mirror ? `<span class="badge">${esc(t("upd_mirror"))}: ${esc(u.mirror === "sgw" ? "STORM GAMES WORLD" : "GitHub")}</span>` : "",
       u.sizeBytes ? `<span class="badge cyan">${fmtBytes(u.sizeBytes)}</span>` : "",
-      u.publishedAt ? `<span class="badge">${esc(u.publishedAt)}</span>` : "",
+      u.publishedAt ? `<span class="badge">${esc(fmtDt(u.publishedAt))}</span>` : "",
     ].filter(Boolean).join("");
     openModal(t("upd_available"), `
       <div class="storm-upd-head">
@@ -1203,20 +1553,19 @@
         <div style="text-align:center"><button class="btn xs" id="updBtnPage">${esc(t("upd_open_release"))}</button></div>
       </div>
     `, [], "storm-upd-modal");
-    document.getElementById("modalFoot").innerHTML = "";
-    document.getElementById("updMirGh").onclick = () => { ipc("save_settings", { updateMirror: "github" }); ipc("check_updates", { mirror: "github", manual: true }); };
-    document.getElementById("updMirSgw").onclick = () => { ipc("save_settings", { updateMirror: "sgw" }); ipc("check_updates", { mirror: "sgw", manual: true }); };
-    document.getElementById("updBtnGo").onclick = () => { ipc("download_update", { url: u.downloadUrl, assetName: u.assetName }); closeModal(); };
-    document.getElementById("updBtnLater").onclick = closeModal;
-    document.getElementById("updBtnSkip").onclick = () => { ipc("save_settings", { skippedVersion: u.latestVersion }); closeModal(); };
-    document.getElementById("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
+    $("modalFoot").innerHTML = "";
+    $("updMirGh").onclick = () => { ipc("save_settings", { updateMirror: "github" }); ipc("check_updates", { mirror: "github", manual: true }); };
+    $("updMirSgw").onclick = () => { ipc("save_settings", { updateMirror: "sgw" }); ipc("check_updates", { mirror: "sgw", manual: true }); };
+    $("updBtnGo").onclick = () => { ipc("download_update", { url: u.downloadUrl, assetName: u.assetName }); closeModal(); };
+    $("updBtnLater").onclick = closeModal;
+    $("updBtnSkip").onclick = () => { ipc("save_settings", { skippedVersion: u.latestVersion }); closeModal(); };
+    $("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
   }
 
-  // ---------- Canonical Settings & About (Law 57) ----------
+  // ---------- Canonical Settings & About ----------
   function renderAboutTab() {
-    document.getElementById("aboutVer").textContent = state.version || "";
-    const grid = document.getElementById("aboutSysGrid");
-    grid.innerHTML = [
+    $("aboutVer").textContent = state.version || "";
+    $("aboutSysGrid").innerHTML = [
       [t("about_platform"), state.platform],
       [t("ft_http"), String(state.httpServerPort || telemetry.httpServerPort || 0)],
       [t("ft_ram"), telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-"],
@@ -1227,31 +1576,59 @@
 
   function renderSettingsControls() {
     const s = state.settings;
-    renderDropdown("setLang", window.StormI18n.LANGS.map(l => ({ value: l.code, label: l.name })), s.language, v => {
-      s.language = v; applyThemeSettings(); renderQueue(); renderPipeline(); renderSettingsControls();
+    const langOpts = [{ value: "auto", label: t("lang_auto") }].concat(window.StormI18n.LANGS.map(l => ({ value: l.code, label: l.name })));
+    renderDropdown("setLang", langOpts, s.language || "auto", v => {
+      s.language = v;
+      applyThemeSettings(); renderQueue(); renderPipeline(); renderSettingsControls();
       ipc("save_settings", { language: v });
-      if (window.StormTour.isActive()) window.StormTour.renderStep();
+      if (window.StormTour && window.StormTour.isActive()) window.StormTour.renderStep();
     });
 
-    // 9 canonical theme chips with 12x12 color swatches (Law 57)
-    const tc = document.getElementById("themeChips");
-    tc.innerHTML = THEMES.map(([id, label, sw]) => `<button class="theme-chip ${s.theme === id ? "active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${sw}"></span><span>${label}</span></button>`).join("");
-    tc.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => {
-      s.theme = b.dataset.theme; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { theme: s.theme });
+    const scaleOpts = [
+      { value: "auto", label: t("scale_auto") },
+      { value: "75", label: "75%" }, { value: "85", label: "85%" }, { value: "100", label: "100%" },
+      { value: "115", label: "115%" }, { value: "125", label: "125%" }, { value: "150", label: "150%" },
+      { value: "175", label: "175%" }, { value: "200", label: "200%" },
+    ];
+    const curScale = s.uiScaleMode === "auto" ? "auto" : String(s.uiScale || 100);
+    renderDropdown("setScale", scaleOpts, curScale, v => {
+      if (v === "auto") { s.uiScaleMode = "auto"; s.uiScale = 100; }
+      else { s.uiScaleMode = "manual"; s.uiScale = Number(v); }
+      applyThemeSettings();
+      ipc("save_settings", { uiScaleMode: s.uiScaleMode, uiScale: s.uiScale });
     });
 
-    // 13 circular accent dots (Law 57)
-    const ad = document.getElementById("accentDots");
-    ad.innerHTML = ACCENTS.map(c => `<div class="accent-dot ${s.accent === c ? "active" : ""}" style="background:${c}" data-acc="${c}"></div>`).join("");
-    ad.querySelectorAll("[data-acc]").forEach(el => el.onclick = () => {
-      s.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: s.accent });
+    // 9 canonical non-translatable ALL CAPS theme chips with live hover/focus preview
+    const tc = $("themeChips");
+    tc.innerHTML = THEMES.map(([id, label, pal]) => `<button class="theme-chip ${s.theme === id ? "active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span>${label}</span></button>`).join("");
+    tc.querySelectorAll("[data-theme]").forEach(b => {
+      b.onclick = () => { s.theme = b.dataset.theme; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { theme: s.theme }); };
+      b.onpointerenter = () => updateAppearancePreview({ theme: b.dataset.theme });
+      b.onfocus = () => updateAppearancePreview({ theme: b.dataset.theme });
+      b.onpointerleave = () => updateAppearancePreview(null);
+      b.onblur = () => updateAppearancePreview(null);
     });
 
-    // 10 font pills rendered in their own font-family (Law 57)
-    const fp = document.getElementById("fontPills");
+    // 13 circular accent dots with live preview
+    const ad = $("accentDots");
+    ad.innerHTML = ACCENTS.map(c => `<div class="accent-dot ${String(s.accent || "").toUpperCase() === c ? "active" : ""}" tabindex="0" style="background:${c}" data-acc="${c}"></div>`).join("");
+    ad.querySelectorAll("[data-acc]").forEach(el => {
+      el.onclick = () => { s.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: s.accent }); };
+      el.onpointerenter = () => updateAppearancePreview({ accent: el.dataset.acc });
+      el.onfocus = () => updateAppearancePreview({ accent: el.dataset.acc });
+      el.onpointerleave = () => updateAppearancePreview(null);
+      el.onblur = () => updateAppearancePreview(null);
+    });
+
+    // 10 canonical font pills with live preview
+    const fp = $("fontPills");
     fp.innerHTML = FONTS.map(f => `<button class="font-pill ${s.font === f ? "active" : ""}" style="font-family:'${f}',sans-serif" data-font="${f}">${f}</button>`).join("");
-    fp.querySelectorAll("[data-font]").forEach(b => b.onclick = () => {
-      s.font = b.dataset.font; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { font: s.font });
+    fp.querySelectorAll("[data-font]").forEach(b => {
+      b.onclick = () => { s.font = b.dataset.font; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { font: s.font }); };
+      b.onpointerenter = () => updateAppearancePreview({ font: b.dataset.font });
+      b.onfocus = () => updateAppearancePreview({ font: b.dataset.font });
+      b.onpointerleave = () => updateAppearancePreview(null);
+      b.onblur = () => updateAppearancePreview(null);
     });
 
     renderDropdown("ddTransportWrap", [
@@ -1262,6 +1639,13 @@
       { value: "payload", label: "Payload (9090)" },
       { value: "manual", label: t("manual_transport") },
     ], s.transportMode || "auto", v => { s.transportMode = v; renderQueue(); ipc("save_settings", { transportMode: v }); });
+
+    renderDropdown("ddPostQueueWrap", [
+      { value: "none", label: t("pq_none") },
+      { value: "notify_tv", label: t("pq_notify_tv") },
+      { value: "ps4_rest", label: t("pq_ps4_rest") },
+      { value: "pc_sleep", label: t("pq_pc_sleep") },
+    ], s.postQueueAction || "none", v => { s.postQueueAction = v; ipc("save_settings", { postQueueAction: v }); });
 
     renderDropdown("ddSortWrap", [
       { value: "default", label: t("sort_default") }, { value: "title", label: t("sort_title") },
@@ -1281,9 +1665,8 @@
     renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); });
     renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); });
 
-    // My Backport Firmwares chips
     const myFws = new Set(s.myBackportFirmwares || ["5.05", "6.72", "9.00", "11.00"]);
-    const bpChips = document.getElementById("bpMyListChips");
+    const bpChips = $("bpMyListChips");
     bpChips.innerHTML = ["5.05", "6.72", "7.02", "7.55", "9.00", "10.00", "11.00", "11.50", "12.00", "13.00", "14.00", "14.05"]
       .map(f => `<button class="fw-chip ${myFws.has(f) ? "active" : ""}" data-myfw="${f}">${f}</button>`).join("");
     bpChips.querySelectorAll("[data-myfw]").forEach(b => b.onclick = () => {
@@ -1294,40 +1677,39 @@
       ipc("save_settings", { myBackportFirmwares: arr });
     });
 
-    const scaleEl = document.getElementById("rngScale");
-    scaleEl.value = s.uiScale || 100; updateRangePct(scaleEl);
-    document.getElementById("lblScaleVal").textContent = `${s.uiScale || 100}%`;
-    const connsEl = document.getElementById("rngConns");
+    const fanEl = $("rngFanThreshold");
+    if (fanEl) { fanEl.value = s.fanThresholdC || 70; updateRangePct(fanEl); $("lblFanVal").textContent = `${s.fanThresholdC || 70} C`; }
+    const connsEl = $("rngConns");
     connsEl.value = s.httpConnections || 16; updateRangePct(connsEl);
-    document.getElementById("lblConnsVal").textContent = String(s.httpConnections || 16);
-    const bpEl = document.getElementById("rngBpMaxMb");
+    $("lblConnsVal").textContent = String(s.httpConnections || 16);
+    const bpEl = $("rngBpMaxMb");
     bpEl.value = s.autoBackportMaxMb || 25; updateRangePct(bpEl);
-    document.getElementById("lblBpMaxMbVal").textContent = String(s.autoBackportMaxMb || 25);
-    const concEl = document.getElementById("rngConcurrent");
+    $("lblBpMaxMbVal").textContent = String(s.autoBackportMaxMb || 25);
+    const concEl = $("rngConcurrent");
     concEl.value = s.concurrentInstalls || 1; updateRangePct(concEl);
-    document.getElementById("lblConcurrentVal").textContent = String(s.concurrentInstalls || 1);
+    $("lblConcurrentVal").textContent = String(s.concurrentInstalls || 1);
 
-    document.getElementById("manualPortInput").value = s.manualPort > 0 ? String(s.manualPort) : "";
-    document.getElementById("setManualPort").value = String(s.manualPort || 0);
-    document.getElementById("setFtpPort").value = String(s.manualFtpPort || 2121);
-    document.getElementById("setPayloadPort").value = String(s.manualPayloadPort || 9090);
-    document.getElementById("chkCloseToTray").checked = s.closeToTray !== false;
-    document.getElementById("chkOverwrite").checked = !!s.overwriteInstalled;
-    document.getElementById("chkSetOverwrite").checked = !!s.overwriteInstalled;
-    document.getElementById("chkHidePinned").checked = !!s.hidePinned;
-    document.getElementById("chkAutoBackport").checked = s.autoBackportSmall !== false;
-    document.getElementById("chkSetAutoBp").checked = s.autoBackportSmall !== false;
-    document.getElementById("chkAutoBackup").checked = !!s.autoBackupEnabled;
-    document.getElementById("autoBackupInterval").value = String(s.autoBackupIntervalMin || 60);
-    document.getElementById("setDlDir").value = s.downloadDir || "";
-    document.getElementById("setExDir").value = s.extractDir || "";
-    document.getElementById("setSavesDir").value = s.saveBackupDir || "";
-    document.getElementById("setRtMirror").value = s.rutrackerMirror || "https://rutracker.org";
-    document.getElementById("setQbitUrl").value = s.qbitUrl || "";
-    document.getElementById("setQbitUser").value = s.qbitUsername || "";
-    document.getElementById("setTorznabUrl").value = s.torznabUrl || "";
-    document.getElementById("setTorznabKey").value = s.torznabApiKey || "";
-    document.getElementById("logsPre").textContent = (state.logs || []).join("\n");
+    $("manualPortInput").value = s.manualPort > 0 ? String(s.manualPort) : "";
+    $("setManualPort").value = String(s.manualPort || 0);
+    $("setFtpPort").value = String(s.manualFtpPort || 2121);
+    $("setPayloadPort").value = String(s.manualPayloadPort || 9090);
+    $("chkCloseToTray").checked = s.closeToTray !== false;
+    $("chkOverwrite").checked = !!s.overwriteInstalled;
+    $("chkSetOverwrite").checked = !!s.overwriteInstalled;
+    $("chkHidePinned").checked = !!s.hidePinned;
+    $("chkAutoBackport").checked = s.autoBackportSmall !== false;
+    $("chkSetAutoBp").checked = s.autoBackportSmall !== false;
+    $("chkAutoBackup").checked = !!s.autoBackupEnabled;
+    $("autoBackupInterval").value = String(s.autoBackupIntervalMin || 60);
+    $("setDlDir").value = s.downloadDir || "";
+    $("setExDir").value = s.extractDir || "";
+    $("setSavesDir").value = s.saveBackupDir || "";
+    $("setRtMirror").value = s.rutrackerMirror || "https://rutracker.org";
+    $("setQbitUrl").value = s.qbitUrl || "";
+    $("setQbitUser").value = s.qbitUsername || "";
+    $("setTorznabUrl").value = s.torznabUrl || "";
+    $("setTorznabKey").value = s.torznabApiKey || "";
+    $("logsPre").textContent = (state.logs || []).join("\n");
     if (activeSettingsTab === "about") renderAboutTab();
   }
 
@@ -1346,6 +1728,7 @@
     renderQueue();
     renderPipeline();
     renderSettingsControls();
+    renderVolumesBox();
     drawSpeedChart();
     if (!autoTourPrompted && state.settings && state.settings.tourCompleted === false) {
       autoTourPrompted = true;
@@ -1354,284 +1737,395 @@
   }
 
   // ---------- Event Wiring ----------
-  document.getElementById("btnToggleSidebar").onclick = () => {
+  $("btnToggleSidebar").onclick = () => {
     state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
     document.body.classList.toggle("sidebar-collapsed", state.settings.sidebarCollapsed);
     ipc("save_settings", { sidebarCollapsed: state.settings.sidebarCollapsed });
     setTimeout(drawSpeedChart, 240);
   };
-  document.getElementById("tbDrag").onmousedown = () => ipc("window_cmd", { action: "drag" });
+  $("tbDrag").onmousedown = () => ipc("window_cmd", { action: "drag" });
   document.querySelectorAll("[data-resize]").forEach(el => el.onmousedown = () => ipc("window_cmd", { action: el.dataset.resize }));
-  document.getElementById("btnMin").onclick = () => ipc("window_cmd", { action: "minimize" });
-  document.getElementById("btnMax").onclick = () => ipc("window_cmd", { action: "maximize" });
-  document.getElementById("btnClose").onclick = () => ipc("window_cmd", { action: "close" });
-  document.getElementById("btnConsolePill").onclick = () => { switchPage("console"); switchConsoleTab("apps"); };
-  document.getElementById("btnOpenGuide").onclick = startTour;
-  document.getElementById("btnStartTour").onclick = startTour;
-  document.getElementById("btnOpenRefGuide").onclick = () => openModal(t("btn_guide_ref"), window.StormGuide(lang()));
+  $("btnMin").onclick = () => ipc("window_cmd", { action: "minimize" });
+  $("btnMax").onclick = () => ipc("window_cmd", { action: "maximize" });
+  $("btnClose").onclick = () => ipc("window_cmd", { action: "close" });
+  $("btnConsolePill").onclick = () => { switchPage("console"); switchConsoleTab("apps"); };
+  $("btnOpenGuide").onclick = openGuidePage;
+  $("btnStartTour").onclick = startTour;
+  $("btnOpenRefGuide").onclick = openGuidePage;
 
-  document.getElementById("btnSyncInstalled").onclick = async () => {
+  $("btnSyncInstalled").onclick = async () => {
     const r = await ipc("sync_installed_apps");
     toast(r.ok ? "ok" : "err", r.ok ? `${t("msg_synced")} ${r.data.count}` : r.error);
   };
-  document.getElementById("btnCheckPatches").onclick = async () => {
+  $("btnCheckPatches").onclick = async () => {
     const r = await ipc("check_queue_versions");
     toast(r.ok ? "ok" : "err", r.ok ? `${t("msg_patches_checked")} ${r.data.checked}` : r.error);
   };
+  $("btnAddStreamUrl").onclick = openStreamUrlModal;
 
-  document.getElementById("btnAddPkg").onclick = () => ipc("pick_files", { mode: "pkg" });
-  document.getElementById("btnAddFolder").onclick = () => ipc("pick_folder", { target: "pkgs" });
-  document.getElementById("queueSearchInput").oninput = e => { queueSearch = e.target.value; renderQueue(); };
-  document.getElementById("btnToggleGroup").onclick = () => {
+  $("btnAddPkg").onclick = () => ipc("pick_files", { mode: "pkg" });
+  $("btnAddFolder").onclick = () => ipc("pick_folder", { target: "pkgs" });
+  $("queueSearchInput").oninput = e => { queueSearch = e.target.value; renderQueue(); };
+  $("btnToggleGroup").onclick = () => {
     groupByGame = !groupByGame; state.settings.groupByGame = groupByGame;
     applyThemeSettings(); renderQueue(); ipc("save_settings", { groupByGame });
   };
-  document.getElementById("btnCollapseAll").onclick = () => { (state.queue || []).forEach(it => { if (it.titleId) collapsedGroups.add(it.titleId); }); renderQueue(); };
-  document.getElementById("btnExpandAll").onclick = () => { collapsedGroups.clear(); renderQueue(); };
-  document.getElementById("btnSortDir").onclick = () => { sortAsc = !sortAsc; applyThemeSettings(); renderQueue(); };
-  document.getElementById("chkHidePinned").onchange = e => { state.settings.hidePinned = e.target.checked; renderQueue(); ipc("save_settings", { hidePinned: e.target.checked }); };
-  document.getElementById("btnColumnsModal").onclick = openColumnsModal;
-  document.getElementById("manualPortInput").onchange = e => {
+  $("btnCollapseAll").onclick = () => { (state.queue || []).forEach(it => { if (it.titleId) collapsedGroups.add(it.titleId); }); renderQueue(); };
+  $("btnExpandAll").onclick = () => { collapsedGroups.clear(); renderQueue(); };
+  $("btnSortDir").onclick = () => { sortAsc = !sortAsc; applyThemeSettings(); renderQueue(); };
+  $("chkHidePinned").onchange = e => { state.settings.hidePinned = e.target.checked; renderQueue(); ipc("save_settings", { hidePinned: e.target.checked }); };
+  $("btnColumnsModal").onclick = openColumnsModal;
+  $("manualPortInput").onchange = e => {
     const val = Math.max(0, Math.min(65535, Number(e.target.value || 0)));
     state.settings.manualPort = val;
     if (val > 0) state.settings.transportMode = "manual";
     ipc("save_settings", { manualPort: val, transportMode: state.settings.transportMode });
   };
-  document.getElementById("chkOverwrite").onchange = e => {
-    state.settings.overwriteInstalled = e.target.checked;
-    document.getElementById("chkSetOverwrite").checked = e.target.checked;
-    ipc("save_settings", { overwriteInstalled: e.target.checked });
-  };
-  document.getElementById("chkSetOverwrite").onchange = e => {
-    state.settings.overwriteInstalled = e.target.checked;
-    document.getElementById("chkOverwrite").checked = e.target.checked;
-    ipc("save_settings", { overwriteInstalled: e.target.checked });
-  };
-  document.getElementById("chkAutoBackport").onchange = e => {
-    state.settings.autoBackportSmall = e.target.checked;
-    document.getElementById("chkSetAutoBp").checked = e.target.checked;
-    ipc("save_settings", { autoBackportSmall: e.target.checked });
-  };
-  document.getElementById("chkSetAutoBp").onchange = e => {
-    state.settings.autoBackportSmall = e.target.checked;
-    document.getElementById("chkAutoBackport").checked = e.target.checked;
-    ipc("save_settings", { autoBackportSmall: e.target.checked });
-  };
+  $("chkOverwrite").onchange = e => { state.settings.overwriteInstalled = e.target.checked; $("chkSetOverwrite").checked = e.target.checked; ipc("save_settings", { overwriteInstalled: e.target.checked }); };
+  $("chkSetOverwrite").onchange = e => { state.settings.overwriteInstalled = e.target.checked; $("chkOverwrite").checked = e.target.checked; ipc("save_settings", { overwriteInstalled: e.target.checked }); };
+  $("chkAutoBackport").onchange = e => { state.settings.autoBackportSmall = e.target.checked; $("chkSetAutoBp").checked = e.target.checked; ipc("save_settings", { autoBackportSmall: e.target.checked }); };
+  $("chkSetAutoBp").onchange = e => { state.settings.autoBackportSmall = e.target.checked; $("chkAutoBackport").checked = e.target.checked; ipc("save_settings", { autoBackportSmall: e.target.checked }); };
 
-  document.getElementById("btnSendSelected").onclick = () => {
+  $("btnSendSelected").onclick = () => {
     const ids = Array.from(document.querySelectorAll(".q-chk:checked")).map(c => c.dataset.id);
     if (!ids.length) { toast("err", t("msg_select_pkg")); return; }
-    ipc("send_selected", { ids, transport: state.settings.transportMode || "auto", deleteAfter: document.getElementById("chkSenderDeleteAfter").checked });
+    ipc("send_selected", { ids, transport: state.settings.transportMode || "auto", deleteAfter: $("chkSenderDeleteAfter").checked });
   };
-  document.getElementById("btnSendAll").onclick = () => ipc("send_all", { transport: state.settings.transportMode || "auto", deleteAfter: document.getElementById("chkSenderDeleteAfter").checked });
-  document.getElementById("btnPauseAll").onclick = async () => { await ipc("pause_all"); toast("ok", t("msg_paused")); };
-  document.getElementById("btnResumeAll").onclick = async () => { await ipc("resume_all"); toast("ok", t("msg_resumed")); };
-  document.getElementById("btnCancelAll").onclick = async () => { await ipc("cancel_all"); toast("ok", t("msg_cancelled")); };
-  document.getElementById("btnClearQueue").onclick = () => ipc("queue_clear");
+  $("btnSendAll").onclick = () => ipc("send_all", { transport: state.settings.transportMode || "auto", deleteAfter: $("chkSenderDeleteAfter").checked });
+  $("btnPauseAll").onclick = async () => { await ipc("pause_all"); toast("ok", t("msg_paused")); };
+  $("btnResumeAll").onclick = async () => { await ipc("resume_all"); toast("ok", t("msg_resumed")); };
+  $("btnCancelAll").onclick = async () => { await ipc("cancel_all"); toast("ok", t("msg_cancelled")); };
+  $("btnClearQueue").onclick = () => ipc("queue_clear");
 
-  document.getElementById("btnRtSearch").onclick = runRuTrackerSearch;
-  document.getElementById("rtSearchInput").onkeydown = e => { if (e.key === "Enter") runRuTrackerSearch(); };
-  document.getElementById("btnRtAuth").onclick = () => ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewforum.php?f=973` });
+  $("btnRtSearch").onclick = runRuTrackerSearch;
+  $("rtSearchInput").onkeydown = e => { if (e.key === "Enter") runRuTrackerSearch(); };
+  $("btnRtAuth").onclick = () => ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewforum.php?f=973` });
 
   document.querySelectorAll(".portal-tab").forEach(btn => btn.onclick = () => {
     document.querySelectorAll(".portal-tab").forEach(x => x.classList.remove("active"));
     btn.classList.add("active"); activePortal = btn.dataset.site; portalPage = 1; loadPortal();
   });
-  document.getElementById("btnPortalSearch").onclick = () => { portalPage = 1; loadPortal(); };
-  document.getElementById("portalSearchInput").onkeydown = e => { if (e.key === "Enter") { portalPage = 1; loadPortal(); } };
-  document.getElementById("btnPortalPrev").onclick = () => { if (portalPage > 1) { portalPage--; loadPortal(); } };
-  document.getElementById("btnPortalNext").onclick = () => { portalPage++; loadPortal(); };
-  document.getElementById("btnPshomeLogout").onclick = async () => { await ipc("pshome_logout"); loadPortal(); };
+  $("btnPortalSearch").onclick = () => { portalPage = 1; loadPortal(); };
+  $("portalSearchInput").onkeydown = e => { if (e.key === "Enter") { portalPage = 1; loadPortal(); } };
+  $("btnPortalPrev").onclick = () => { if (portalPage > 1) { portalPage--; loadPortal(); } };
+  $("btnPortalNext").onclick = () => { portalPage++; loadPortal(); };
+  $("btnPshomeLogout").onclick = async () => { await ipc("pshome_logout"); loadPortal(); };
+  $("btnFpkgiPick").onclick = () => ipc("pick_files", { mode: "fpkgi" });
+  $("btnFpkgiLoad").onclick = loadFpkgiFeed;
 
-  document.getElementById("btnStartDirect").onclick = () => {
-    const u = document.getElementById("dlDirectUrl").value.trim();
+  $("btnStartDirect").onclick = () => {
+    const u = $("dlDirectUrl").value.trim();
     if (!u) return;
-    ipc("start_pipeline", { title: u.split("/").pop().slice(0, 60), source: "direct", url: u, kind: u.startsWith("magnet:") ? "magnet" : u.endsWith(".torrent") ? "torrent" : "direct", deleteAfter: document.getElementById("chkPortalDeleteAfter").checked, autoInstall: true });
+    ipc("start_pipeline", { title: u.split("/").pop().slice(0, 60), source: "direct", url: u, kind: u.startsWith("magnet:") ? "magnet" : u.endsWith(".torrent") ? "torrent" : "direct", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
   };
-  document.getElementById("btnFastExtract").onclick = () => ipc("pick_files", { mode: "archive" });
-  document.getElementById("btnRefreshQbit").onclick = async () => {
+  $("btnFastExtract").onclick = () => ipc("pick_files", { mode: "archive" });
+  $("btnRefreshQbit").onclick = async () => {
     const r = await ipc("qbit_list");
     toast(r.ok ? "ok" : "err", r.ok ? `qBittorrent: ${(r.data || []).length}` : r.error);
   };
-  document.getElementById("btnTorznabSearch").onclick = async () => {
-    const q = document.getElementById("dlDirectUrl").value.trim() || "PS4";
+  $("btnTorznabSearch").onclick = async () => {
+    const q = $("dlDirectUrl").value.trim() || "PS4";
     const r = await ipc("torznab_search", { query: q });
     toast(r.ok ? "ok" : "err", r.ok ? `Torznab: ${(r.data || []).length}` : r.error);
   };
 
-  document.getElementById("btnLoadSaves").onclick = loadSaves;
-  document.getElementById("chkSavesAll").onchange = e => document.querySelectorAll(".s-chk").forEach(c => c.checked = e.target.checked);
-  document.getElementById("chkAutoBackup").onchange = e => ipc("save_settings", { autoBackupEnabled: e.target.checked, autoBackupIntervalMin: Number(document.getElementById("autoBackupInterval").value || 60) });
-  document.getElementById("autoBackupInterval").onchange = e => ipc("save_settings", { autoBackupIntervalMin: Number(e.target.value || 60) });
-  document.getElementById("btnBackupSelSaves").onclick = async () => {
+  // Saves
+  $("btnLoadSaves").onclick = loadSaves;
+  $("chkSavesAll").onchange = e => document.querySelectorAll(".s-chk").forEach(c => c.checked = e.target.checked);
+  $("chkAutoBackup").onchange = e => ipc("save_settings", { autoBackupEnabled: e.target.checked, autoBackupIntervalMin: Number($("autoBackupInterval").value || 60) });
+  $("autoBackupInterval").onchange = e => ipc("save_settings", { autoBackupIntervalMin: Number(e.target.value || 60) });
+  $("btnBackupSelSaves").onclick = async () => {
     const sel = selectedSaves(false);
     if (!sel.length) { toast("err", t("msg_select_save")); return; }
-    const r = await ipc("saves_backup", { saves: sel, asZip: true });
+    const r = await ipc("saves_backup", { saves: sel, asZip: true, includeTrophies: $("chkIncludeTrophies").checked });
     toast(r.ok ? "ok" : "err", r.ok ? r.data.path : r.error);
   };
-  document.getElementById("btnBackupAllSaves").onclick = async () => {
+  $("btnBackupAllSaves").onclick = async () => {
     if (!savesCache.length) await loadSaves();
-    const r = await ipc("saves_backup", { saves: savesCache, asZip: true });
+    const r = await ipc("saves_backup", { saves: savesCache, asZip: true, includeTrophies: $("chkIncludeTrophies").checked });
     toast(r.ok ? "ok" : "err", r.ok ? r.data.path : r.error);
   };
-  document.getElementById("btnRestoreSave").onclick = () => ipc("pick_files", { mode: "backup" });
-  document.getElementById("btnTransferSaves").onclick = () => {
+  $("btnRestoreSave").onclick = () => ipc("pick_files", { mode: "backup" });
+  $("btnTransferSaves").onclick = () => {
     const sel = selectedSaves(false);
     if (!sel.length) { toast("err", t("msg_select_save")); return; }
     openModal(t("transfer_ps4"), `
       <input class="input" id="trTargetIp" placeholder="192.168.1.60"/>
       <input class="input" id="trTargetUid" placeholder="10000000"/>
       <label class="chk-pill"><input type="checkbox" id="trApollo"/><span>Apollo Save Tool (/data/apollo/)</span></label>
+      <label class="chk-pill"><input type="checkbox" id="trInjectKs"/><span>${esc(t("inject_ks_lbl"))}</span></label>
     `, [
       { label: t("cancel"), onClick: closeModal },
       { label: t("transfer_ps4"), cls: "primary", onClick: async () => {
-        const r = await ipc("saves_transfer", { targetIp: document.getElementById("trTargetIp").value.trim(), targetUserId: document.getElementById("trTargetUid").value.trim(), apolloStaging: document.getElementById("trApollo").checked, saves: sel });
+        const r = await ipc("saves_transfer", {
+          targetIp: $("trTargetIp").value.trim(),
+          targetUserId: $("trTargetUid").value.trim(),
+          apolloStaging: $("trApollo").checked,
+          injectKeystone: $("trInjectKs").checked,
+          includeTrophies: $("chkIncludeTrophies").checked,
+          saves: sel,
+        });
         if (r.ok) { toast("ok", `${r.data.transferred} ${r.data.warning || ""}`); closeModal(); }
         else toast("err", r.error);
       } },
     ]);
   };
 
+  // Console 5 tabs
   document.querySelectorAll("#consoleSubTabs .sub-tab").forEach(b => b.onclick = () => switchConsoleTab(b.dataset.ctab));
-  document.getElementById("btnDiscoverPs4").onclick = discoverPs4;
-  document.getElementById("btnAddConsole").onclick = async () => {
-    const ip = document.getElementById("manualIpInput").value.trim();
-    const customPort = Number(document.getElementById("consolePortInput").value || 0);
+  $("btnDiscoverPs4").onclick = discoverPs4;
+  $("btnAddConsole").onclick = async () => {
+    const ip = $("manualIpInput").value.trim();
+    const customPort = Number($("consolePortInput").value || 0);
     if (!ip) return;
     const r = await ipc("add_console_manual", { ip, customPort });
     toast(r.ok ? "ok" : "err", r.ok ? `${ip} (${portLabel(r.data.bestTransport, customPort)}:${r.data.bestPort})` : r.error);
     if (r.ok) loadConsoleApps();
   };
-  document.getElementById("btnDiagnostics").onclick = async () => {
+  $("btnDiagnostics").onclick = async () => {
     const r = await ipc("run_diagnostics");
-    if (r.ok) openModal(t("diag_btn"), `<pre class="mono" style="font-size:11.6px">${esc(JSON.stringify(r.data, null, 2))}</pre>`);
+    if (!r.ok) { toast("err", r.error); return; }
+    const adv = r.data.networkAdvice;
+    const advHtml = adv ? `<div class="card" style="border-color:${adv.tier === "fast_lan" ? "var(--ok)" : adv.tier === "bottleneck" ? "var(--err)" : "var(--amber)"}"><b>${esc(adv.speedMbps.toFixed(1))} ${esc(t("unit_mbs"))} (${esc(adv.tier)})</b><div class="muted" style="font-size:11.6px;margin-top:3px">${esc(adv.recommendation)}</div></div>` : "";
+    openModal(t("diag_btn"), `${advHtml}<pre class="mono" style="font-size:11.2px">${esc(JSON.stringify(r.data, null, 2))}</pre>`);
   };
-  document.getElementById("btnSendPayload").onclick = () => ipc("pick_files", { mode: "payload" });
-  document.getElementById("btnRefreshApps").onclick = loadConsoleApps;
-  document.getElementById("btnGhRefresh").onclick = loadGoldhenReleases;
-  document.getElementById("btnGhKofi").onclick = () => ipc("open_external", { url: "https://ko-fi.com/sistro/shop" });
-  document.getElementById("btnGhRepo").onclick = () => ipc("open_external", { url: "https://github.com/GoldHEN/GoldHEN/releases" });
-  document.getElementById("btnGhFilterAll").onclick = () => {
-    goldhenFilterMyFw = false;
-    document.getElementById("btnGhFilterAll").classList.add("active-toggle");
-    document.getElementById("btnGhFilterMyFw").classList.remove("active-toggle");
-    renderGoldhenTable();
+  $("btnSendPayload").onclick = () => ipc("pick_files", { mode: "payload" });
+  $("btnRefreshApps").onclick = loadConsoleApps;
+  $("btnPowerNotify").onclick = () => {
+    openModal(t("notify_tv_title"), `<input class="input" id="tvMsgVal" placeholder="${esc(t("notify_tv_ph"))}"/>`, [
+      { label: t("cancel"), onClick: closeModal },
+      { label: t("btn_notify_tv"), cls: "primary", onClick: async () => {
+        const msg = $("tvMsgVal").value.trim();
+        if (!msg) return;
+        const r = await ipc("console_notify", { message: msg });
+        toast(r.ok ? "ok" : "err", r.ok ? t("notify_sent") : r.error);
+        if (r.ok) closeModal();
+      } },
+    ]);
   };
-  document.getElementById("btnGhFilterMyFw").onclick = () => {
-    goldhenFilterMyFw = true;
-    document.getElementById("btnGhFilterMyFw").classList.add("active-toggle");
-    document.getElementById("btnGhFilterAll").classList.remove("active-toggle");
-    renderGoldhenTable();
+  $("btnClearRemoteTasks").onclick = async () => {
+    const r = await ipc("console_clear_tasks");
+    toast(r.ok ? "ok" : "err", r.ok ? t("clear_remote_done") : r.error);
+  };
+  $("btnPowerRest").onclick = () => confirmPower("rest", "power_confirm_rest");
+  $("btnPowerReboot").onclick = () => confirmPower("reboot", "power_confirm_reboot");
+  $("btnPowerShutdown").onclick = () => confirmPower("shutdown", "power_confirm_shutdown");
+  $("rngFanThreshold").oninput = e => { updateRangePct(e.target); $("lblFanVal").textContent = `${e.target.value} C`; };
+  $("btnApplyFan").onclick = async () => {
+    const v = String($("rngFanThreshold").value || 70);
+    const r = await ipc("goldhen_config_save", { values: { fan_threshold: v } });
+    toast(r.ok ? "ok" : "err", r.ok ? `${t("gh_cfg_saved")} (${v} C)` : r.error);
+  };
+  $("btnCheckBlocker").onclick = async () => {
+    const r = await ipc("update_blocker_check");
+    if (r.ok) $("updateBlockerLbl").textContent = `${r.data.blocked ? t("ub_active") : t("ub_inactive")} (${r.data.note})`;
+    else toast("err", r.error);
+  };
+  $("btnInstallBlocker").onclick = async () => {
+    const r = await ipc("update_blocker_install");
+    if (r.ok) { $("updateBlockerLbl").textContent = t("ub_active"); toast("ok", t("ub_installed")); }
+    else toast("err", r.error);
   };
 
-  document.getElementById("btnLocalUp").onclick = () => {
+  // GoldHEN Releases & Hub
+  $("btnGhRefresh").onclick = loadGoldhenReleases;
+  $("btnGhKofi").onclick = () => ipc("open_external", { url: "https://ko-fi.com/sistro/shop" });
+  $("btnGhRepo").onclick = () => ipc("open_external", { url: "https://github.com/GoldHEN/GoldHEN/releases" });
+  $("btnGhFilterAll").onclick = () => { goldhenFilterMyFw = false; $("btnGhFilterAll").classList.add("active-toggle"); $("btnGhFilterMyFw").classList.remove("active-toggle"); renderGoldhenTable(); };
+  $("btnGhFilterMyFw").onclick = () => { goldhenFilterMyFw = true; $("btnGhFilterMyFw").classList.add("active-toggle"); $("btnGhFilterAll").classList.remove("active-toggle"); renderGoldhenTable(); };
+  $("ghRepoSearch").oninput = renderGhRepo;
+  $("btnGhRepoLoad").onclick = loadGhRepo;
+  [["btnGhKindAll", "all"], ["btnGhKindPatch", "patch"], ["btnGhKindCheat", "cheat"]].forEach(([id, k]) => {
+    $(id).onclick = () => {
+      ghRepoKind = k;
+      ["btnGhKindAll", "btnGhKindPatch", "btnGhKindCheat"].forEach(x => $(x).classList.toggle("active-toggle", x === id));
+      loadGhRepo();
+    };
+  });
+  $("btnGhCfgLoad").onclick = loadGhConfig;
+  $("btnGhCfgSave").onclick = async () => {
+    const values = {};
+    document.querySelectorAll(".gh-cfg-chk").forEach(ch => { values[ch.dataset.cfgk] = ch.checked ? "1" : "0"; });
+    const r = await ipc("goldhen_config_save", { values });
+    toast(r.ok ? "ok" : "err", r.ok ? t("gh_cfg_saved") : r.error);
+  };
+  $("btnGhPlgLoad").onclick = loadGhPlugins;
+  $("btnGhPlgSave").onclick = async () => {
+    const r = await ipc("goldhen_plugins_ini_save", { raw: $("ghPluginsIniText").value });
+    toast(r.ok ? "ok" : "err", r.ok ? t("gh_plg_saved") : r.error);
+  };
+
+  // Klog & Error Decoder
+  $("btnKlogStart").onclick = async () => {
+    const r = await ipc("klog_start");
+    toast(r.ok ? "ok" : "err", r.ok ? t("klog_running") : r.error);
+  };
+  $("btnKlogStop").onclick = async () => { await ipc("klog_stop"); toast("ok", t("klog_stopped")); };
+  $("btnKlogClear").onclick = () => { klogLines = []; renderKlog(); };
+  $("btnKlogCopy").onclick = async () => {
+    await ipc("copy_text", { text: $("klogPre").textContent || "" });
+    toast("ok", t("copied_ok"));
+  };
+  document.querySelectorAll("#klogFilters [data-kf]").forEach(b => b.onclick = () => {
+    klogFilter = b.dataset.kf;
+    document.querySelectorAll("#klogFilters [data-kf]").forEach(x => x.classList.toggle("active-toggle", x === b));
+    renderKlog();
+  });
+  $("btnErrLookup").onclick = async () => {
+    const code = $("errLookupInput").value.trim();
+    const box = $("errDecodedCard");
+    const r = await ipc("decode_error", { code });
+    box.classList.remove("hidden");
+    const info = r.ok && r.data ? r.data.match : null;
+    if (!info) { box.innerHTML = `<span class="muted">${esc(t("err_unknown"))}: <b class="mono">${esc(code)}</b></span>`; return; }
+    box.innerHTML = `<b>${esc(info.code)} (${esc(info.category)}) - ${esc(info.title)}</b><div class="muted" style="font-size:11.6px;margin-top:3px">${esc(info.cause)}</div><div style="color:var(--ok);font-size:11.6px;margin-top:3px">${esc(info.fix)}</div>`;
+  };
+
+  // DB Backup & Restore
+  $("btnDbBackup").onclick = async () => {
+    const r = await ipc("db_backup");
+    if (r.ok) { $("dbStatus").textContent = `${t("db_backed_up")} ${r.data.dir} (${(r.data.files || []).join(", ")})`; toast("ok", t("db_backed_up")); }
+    else toast("err", r.error);
+  };
+  $("btnDbRestore").onclick = () => ipc("pick_folder", { target: "dbRestore" });
+
+  // Dual FTP
+  $("btnLocalUp").onclick = () => {
     const parent = localCurrentPath.replace(/[\\/][^\\/]+[\\/]?$/, "");
     loadLocalFs(parent || localCurrentPath);
   };
-  document.getElementById("btnLocalGo").onclick = () => loadLocalFs(document.getElementById("localPathInput").value.trim());
-  document.getElementById("btnLocalToQueue").onclick = () => {
+  $("btnLocalGo").onclick = () => loadLocalFs($("localPathInput").value.trim());
+  $("btnLocalToQueue").onclick = () => {
     const pkgs = localEntriesCache.filter(e => !e.isDir && e.name.toLowerCase().endsWith(".pkg")).map(e => e.path);
     if (!pkgs.length) { toast("err", t("msg_no_results")); return; }
     ipc("add_paths", { paths: pkgs });
     switchPage("sender");
   };
   document.querySelectorAll("[data-ftp]").forEach(b => b.onclick = () => loadFtp(b.dataset.ftp));
-  document.getElementById("btnFtpUp").onclick = () => {
+  $("btnFtpUp").onclick = () => {
     const p = remoteCurrentPath.replace(/\/$/, "").replace(/\/[^/]+$/, "") || "/";
     loadFtp(p.endsWith("/") ? p : `${p}/`);
   };
-  document.getElementById("btnFtpGo").onclick = () => loadFtp(document.getElementById("ftpPathInput").value.trim());
-  document.getElementById("btnFtpSearch").onclick = async () => {
-    const pat = document.getElementById("ftpSearchInput").value.trim();
+  $("btnFtpGo").onclick = () => loadFtp($("ftpPathInput").value.trim());
+  $("btnFtpSearch").onclick = async () => {
+    const pat = $("ftpSearchInput").value.trim();
     if (!pat) return;
     const r = await ipc("ftp_search", { path: remoteCurrentPath, pattern: pat });
     toast(r.ok ? "ok" : "err", r.ok ? `${t("msg_hits")} ${(r.data || []).length}` : r.error);
   };
-  document.getElementById("btnFtpMkdir").onclick = () => {
+  $("btnFtpMkdir").onclick = () => {
     openModal(t("btn_mkdir"), `<input class="input" id="mkDirVal" placeholder="${esc(t("folder_name_ph"))}"/>`, [
       { label: t("cancel"), onClick: closeModal },
       { label: t("btn_add"), cls: "primary", onClick: async () => {
-        const name = document.getElementById("mkDirVal").value.trim();
+        const name = $("mkDirVal").value.trim();
         if (!name) return;
-        const base = remoteCurrentPath.replace(/\/$/, "");
-        await ipc("ftp_mkdir", { path: `${base}/${name}` });
+        await ipc("ftp_mkdir", { path: `${remoteCurrentPath.replace(/\/$/, "")}/${name}` });
         closeModal(); loadFtp(remoteCurrentPath);
       } },
     ]);
   };
 
-  document.getElementById("btnBpPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
-  document.getElementById("btnBpExtractPass").onclick = async () => {
-    const p = document.getElementById("bpPkgPath").value.trim();
+  // Backport, Remarry, Keystone, USB
+  $("btnBpPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
+  $("btnBpExtractPass").onclick = async () => {
+    const p = $("bpPkgPath").value.trim();
     if (!p) { toast("err", t("msg_select_pkg")); return; }
     const r = await ipc("extract_passcode", { path: p });
-    if (r.ok) { document.getElementById("bpPasscode").value = r.data.passcode; toast("ok", t("msg_passcode_ok")); }
+    if (r.ok) { $("bpPasscode").value = r.data.passcode; toast("ok", t("msg_passcode_ok")); }
     else toast("err", r.error);
   };
-  document.getElementById("btnRunBackport").onclick = async () => {
-    const p = document.getElementById("bpPkgPath").value.trim();
+  $("btnRunBackport").onclick = async () => {
+    const p = $("bpPkgPath").value.trim();
     if (!p) { toast("err", t("msg_select_pkg")); return; }
-    document.getElementById("bpStatus").textContent = t("st_BACKPORTING");
-    const r = await ipc("backport_pkg", { path: p, targetFw: state.settings.myFirmware || "9.00", passcode: document.getElementById("bpPasscode").value.trim(), newTitle: document.getElementById("bpNewTitle").value.trim() });
-    document.getElementById("bpStatus").textContent = r.ok ? r.data.outputPath : r.error;
+    $("bpStatus").textContent = t("st_BACKPORTING");
+    const r = await ipc("backport_pkg", { path: p, targetFw: state.settings.myFirmware || "9.00", passcode: $("bpPasscode").value.trim(), newTitle: $("bpNewTitle").value.trim() });
+    $("bpStatus").textContent = r.ok ? r.data.outputPath : r.error;
   };
-  document.getElementById("btnRunBackportMulti").onclick = async () => {
-    const p = document.getElementById("bpPkgPath").value.trim();
+  $("btnRunBackportMulti").onclick = async () => {
+    const p = $("bpPkgPath").value.trim();
     const fws = state.settings.myBackportFirmwares || [];
     if (!p || !fws.length) { toast("err", t("msg_select_pkg")); return; }
-    document.getElementById("bpStatus").textContent = t("st_BACKPORTING");
-    const r = await ipc("backport_pkg_multi", { path: p, targetFws: fws, passcode: document.getElementById("bpPasscode").value.trim(), newTitle: document.getElementById("bpNewTitle").value.trim() });
-    document.getElementById("bpStatus").textContent = r.ok ? `${t("msg_bp_done")} ${(r.data.results || []).length}` : r.error;
+    $("bpStatus").textContent = t("st_BACKPORTING");
+    const r = await ipc("backport_pkg_multi", { path: p, targetFws: fws, passcode: $("bpPasscode").value.trim(), newTitle: $("bpNewTitle").value.trim() });
+    $("bpStatus").textContent = r.ok ? `${t("msg_bp_done")} ${(r.data.results || []).length}` : r.error;
+  };
+  $("btnRunRemarry").onclick = async () => {
+    const r = await ipc("remarry_update_pkg", {
+      basePath: $("rmBasePath").value.trim(),
+      updatePath: $("rmUpdatePath").value.trim(),
+      passcode: $("bpPasscode").value.trim(),
+    });
+    $("rmStatus").textContent = r.ok ? r.data.outputPath : r.error;
+  };
+  $("btnKsExtract").onclick = async () => {
+    const p = $("rmBasePath").value.trim() || $("bpPkgPath").value.trim();
+    if (!p) { toast("err", t("msg_select_pkg")); return; }
+    const r = await ipc("extract_keystone", { path: p });
+    $("rmStatus").textContent = r.ok ? r.data.outputPath : r.error;
+  };
+  $("btnKsInject").onclick = () => {
+    openModal(t("ks_inject"), `
+      <div class="set-field"><span class="set-label">PKG</span><input class="input" id="ksiPkg" value="${esc($("rmBasePath").value.trim() || $("bpPkgPath").value.trim())}"/></div>
+      <div class="set-field"><span class="set-label">Keystone</span><input class="input" id="ksiFile" placeholder="C:\\path\\keystone"/></div>
+    `, [
+      { label: t("cancel"), onClick: closeModal },
+      { label: t("ks_inject"), cls: "primary", onClick: async () => {
+        const r = await ipc("inject_keystone", { pkgPath: $("ksiPkg").value.trim(), keystonePath: $("ksiFile").value.trim() });
+        toast(r.ok ? "ok" : "err", r.ok ? t("ks_present") : r.error);
+        if (r.ok) closeModal();
+      } },
+    ]);
+  };
+  $("btnUsbRefresh").onclick = refreshUsbDrives;
+  $("btnUsbPrepare").onclick = async () => {
+    if (!selectedUsbDrive) { toast("err", t("usb_no_drives")); return; }
+    const r = await ipc("usb_prepare", { drive: selectedUsbDrive, pkgPaths: [] });
+    toast(r.ok ? "ok" : "err", r.ok ? `${t("usb_prepared")} ${selectedUsbDrive}` : r.error);
+    if (r.ok) refreshUsbDrives();
   };
 
+  // Settings
   document.querySelectorAll("#settingsSubTabs .sub-tab").forEach(b => b.onclick = () => switchSettingsTab(b.dataset.stab));
-  document.getElementById("rngScale").oninput = e => {
-    updateRangePct(e.target);
-    document.getElementById("lblScaleVal").textContent = e.target.value + "%";
-    document.documentElement.style.setProperty("--ui-scale", String(e.target.value / 100));
-  };
-  document.getElementById("rngScale").onchange = e => ipc("save_settings", { uiScale: Number(e.target.value) });
-  document.getElementById("rngConns").oninput = e => { updateRangePct(e.target); document.getElementById("lblConnsVal").textContent = e.target.value; };
-  document.getElementById("rngBpMaxMb").oninput = e => { updateRangePct(e.target); document.getElementById("lblBpMaxMbVal").textContent = e.target.value; };
-  document.getElementById("rngConcurrent").oninput = e => { updateRangePct(e.target); document.getElementById("lblConcurrentVal").textContent = e.target.value; };
-  document.getElementById("chkCloseToTray").onchange = e => ipc("save_settings", { closeToTray: e.target.checked });
-  document.getElementById("btnPickDlDir").onclick = () => ipc("pick_folder", { target: "downloads" });
-  document.getElementById("btnPickExDir").onclick = () => ipc("pick_folder", { target: "extract" });
-  document.getElementById("btnPickSavesDir").onclick = () => ipc("pick_folder", { target: "saves" });
-  document.getElementById("btnCheckUpdates").onclick = () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" });
-  document.getElementById("btnOpenSgw").onclick = () => ipc("open_external", { url: "https://stormgamesworld.ru/programs?repo=STORM_PS4_PKG_SENDER" });
-  document.getElementById("btnOpenGithub").onclick = () => ipc("open_external", { url: "https://github.com/ReiKatari/STORM_PS4_PKG_SENDER" });
+  $("rngConns").oninput = e => { updateRangePct(e.target); $("lblConnsVal").textContent = e.target.value; };
+  $("rngBpMaxMb").oninput = e => { updateRangePct(e.target); $("lblBpMaxMbVal").textContent = e.target.value; };
+  $("rngConcurrent").oninput = e => { updateRangePct(e.target); $("lblConcurrentVal").textContent = e.target.value; };
+  $("chkCloseToTray").onchange = e => ipc("save_settings", { closeToTray: e.target.checked });
+  $("btnPickDlDir").onclick = () => ipc("pick_folder", { target: "downloads" });
+  $("btnPickExDir").onclick = () => ipc("pick_folder", { target: "extract" });
+  $("btnPickSavesDir").onclick = () => ipc("pick_folder", { target: "saves" });
+  $("btnCheckUpdates").onclick = () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" });
+  $("btnOpenSgw").onclick = () => ipc("open_external", { url: "https://stormgamesworld.ru/programs?repo=STORM_PS4_PKG_SENDER" });
+  $("btnOpenGithub").onclick = () => ipc("open_external", { url: "https://github.com/ReiKatari/STORM_PS4_PKG_SENDER" });
 
-  document.getElementById("btnSaveNetSettings").onclick = async () => {
-    const mp = Math.max(0, Math.min(65535, Number(document.getElementById("setManualPort").value || 0)));
+  $("btnSaveNetSettings").onclick = async () => {
+    const mp = Math.max(0, Math.min(65535, Number($("setManualPort").value || 0)));
     await ipc("save_settings", {
       manualPort: mp,
-      manualFtpPort: Number(document.getElementById("setFtpPort").value || 2121),
-      manualPayloadPort: Number(document.getElementById("setPayloadPort").value || 9090),
-      concurrentInstalls: Number(document.getElementById("rngConcurrent").value || 1),
-      overwriteInstalled: document.getElementById("chkSetOverwrite").checked,
+      manualFtpPort: Number($("setFtpPort").value || 2121),
+      manualPayloadPort: Number($("setPayloadPort").value || 9090),
+      concurrentInstalls: Number($("rngConcurrent").value || 1),
+      overwriteInstalled: $("chkSetOverwrite").checked,
     });
     toast("ok", t("msg_saved"));
   };
-  document.getElementById("btnSaveSettings").onclick = async () => {
+  $("btnSaveSettings").onclick = async () => {
     await ipc("save_settings", {
-      httpConnections: Number(document.getElementById("rngConns").value),
-      autoBackportSmall: document.getElementById("chkSetAutoBp").checked,
-      autoBackportMaxMb: Number(document.getElementById("rngBpMaxMb").value),
-      downloadDir: document.getElementById("setDlDir").value.trim(),
-      extractDir: document.getElementById("setExDir").value.trim(),
-      saveBackupDir: document.getElementById("setSavesDir").value.trim(),
-      rutrackerMirror: document.getElementById("setRtMirror").value.trim(),
-      qbitUrl: document.getElementById("setQbitUrl").value.trim(),
-      qbitUsername: document.getElementById("setQbitUser").value.trim(),
-      qbitPassword: document.getElementById("setQbitPass").value,
-      torznabUrl: document.getElementById("setTorznabUrl").value.trim(),
-      torznabApiKey: document.getElementById("setTorznabKey").value.trim(),
+      httpConnections: Number($("rngConns").value),
+      autoBackportSmall: $("chkSetAutoBp").checked,
+      autoBackportMaxMb: Number($("rngBpMaxMb").value),
+      downloadDir: $("setDlDir").value.trim(),
+      extractDir: $("setExDir").value.trim(),
+      saveBackupDir: $("setSavesDir").value.trim(),
+      rutrackerMirror: $("setRtMirror").value.trim(),
+      qbitUrl: $("setQbitUrl").value.trim(),
+      qbitUsername: $("setQbitUser").value.trim(),
+      qbitPassword: $("setQbitPass").value,
+      torznabUrl: $("setTorznabUrl").value.trim(),
+      torznabApiKey: $("setTorznabKey").value.trim(),
     });
     toast("ok", t("msg_saved"));
   };
 
-  // Telemetry poll for unified 3-zone footer
   async function pollTelemetry() {
     try {
       const r = await ipc("app_telemetry");
@@ -1645,7 +2139,11 @@
       const msg = JSON.parse(ev.data);
       if (msg.event === "state") applyState(msg.payload);
       else if (msg.event === "toast") toast(msg.payload.kind, msg.payload.text);
-      else if (msg.event === "confirm_exit") showExitConfirm();
+      else if (msg.event === "klog_line") {
+        klogLines.push(msg.payload);
+        if (klogLines.length > 500) klogLines.shift();
+        if (activePage === "console" && activeConsoleTab === "klog") renderKlog();
+      } else if (msg.event === "confirm_exit") showExitConfirm();
       else if (msg.event === "update_checked") {
         if (msg.payload.hasUpdate) showUpdateModal(msg.payload);
         else toast("ok", `${t("upd_up_to_date")} (${msg.payload.currentVersion})`);
@@ -1655,21 +2153,32 @@
         const parts = String(msg.payload).split(":");
         const mode = parts[1], path = parts.slice(2).join(":");
         if (mode === "backportPkg") {
-          document.getElementById("bpPkgPath").value = path;
-          ipc("inspect_pkg", { path }).then(r => { if (r.ok) document.getElementById("sfoOut").textContent = JSON.stringify(r.data, null, 2); });
+          $("bpPkgPath").value = path;
+          ipc("inspect_pkg", { path }).then(r => { if (r.ok) $("sfoOut").textContent = JSON.stringify(r.data, null, 2); });
+        } else if (mode === "fpkgi") {
+          $("fpkgiSourceInput").value = path;
+          loadFpkgiFeed();
+        } else if (mode === "dbRestore") {
+          ipc("db_restore", { dir: path }).then(r => {
+            if (r.ok) { $("dbStatus").textContent = `${t("db_restored")} ${(r.data.restored || []).join(", ")}`; toast("ok", t("db_restored")); }
+            else toast("err", r.error);
+          });
         } else if (mode === "archive") {
           ipc("extract_archive", { path, deleteAfter: false }).then(r => toast(r.ok ? "ok" : "err", r.ok ? String(r.data.files.length) : r.error));
         } else if (mode === "payload") {
-          const port = Number(document.getElementById("ghBinPortInput").value || state.settings.manualPayloadPort || 9090);
+          const port = Number($("ghBinPortInput").value || state.settings.manualPayloadPort || 9090);
           ipc("inject_payload", { path, port }).then(r => toast(r.ok ? "ok" : "err", r.ok ? `${r.data.bytesSent} ${t("unit_b")}` : r.error));
         } else if (mode === "backup") {
-          openModal(t("restore"), `<input class="input" id="resUid" value="10000000" placeholder="${esc(t("uid_ps4_ph"))}"/>`, [
+          openModal(t("restore"), `
+            <input class="input" id="resUid" value="10000000" placeholder="${esc(t("uid_ps4_ph"))}"/>
+            <label class="chk-pill"><input type="checkbox" id="resInjectKs"/><span>${esc(t("inject_ks_lbl"))}</span></label>
+          `, [
             { label: t("cancel"), onClick: closeModal },
             { label: t("restore"), cls: "primary", onClick: async () => {
-              const uid = document.getElementById("resUid").value.trim();
+              const uid = $("resUid").value.trim();
               if (!uid) return;
-              const r = await ipc("saves_restore", { backupPath: path, targetUserId: uid });
-              toast(r.ok ? "ok" : "err", r.ok ? String(r.data.restored) : r.error);
+              const r = await ipc("saves_restore", { backupPath: path, targetUserId: uid, injectKeystone: $("resInjectKs").checked });
+              toast(r.ok ? "ok" : "err", r.ok ? `${r.data.restored} ${r.data.warning || ""}` : r.error);
               closeModal();
             } },
           ]);

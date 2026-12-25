@@ -16,8 +16,8 @@ use crate::models::{
     ALL_PS4_FIRMWARES, APP_NAME, APP_VERSION, AppSettings, ConsoleProfile, InstalledAppInfo,
     PipelineJob, PkgItem, UserEvent,
 };
-use crate::services::http_pkg_server::{local_lan_ip_for, HttpPkgServer};
-use crate::services::{backport, ftp_client, goldhen, patches, pipeline, pkg, portals, ps4_client, rutracker, saves, torrent_engine, updater};
+use crate::services::http_pkg_server::{local_lan_ip_for, HttpPkgServer, PkgSource, SplitPkgReader, VirtualPkgEntry, ZipSliceReader};
+use crate::services::{backport, ftp_client, goldhen, goldhen_hub, patches, pipeline, pkg, portals, ps4_client, ps4_tools, rutracker, saves, torrent_engine, updater};
 use crate::storage::{self, StoragePaths};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +60,7 @@ pub struct AppInner {
     pub queue_paused: Arc<AtomicBool>,
     pub queue_cancelled: Arc<AtomicBool>,
     pub item_controls: HashMap<String, (Arc<AtomicBool>, Arc<AtomicBool>)>,
+    pub klog_stop: Option<Arc<AtomicBool>>,
     pub logs: Vec<String>,
     pub http_server: Option<Arc<HttpPkgServer>>,
 }
@@ -92,6 +93,7 @@ impl AppController {
                 queue_paused: Arc::new(AtomicBool::new(false)),
                 queue_cancelled: Arc::new(AtomicBool::new(false)),
                 item_controls: HashMap::new(),
+                klog_stop: None,
                 logs: Vec::new(),
                 http_server,
             })),
@@ -122,7 +124,7 @@ impl AppController {
                 last_run = std::time::Instant::now();
                 if let Ok(list) = saves::list_console_saves(&ip, ftp_port, &cache_dir).await {
                     if !list.is_empty() {
-                        if let Ok(out) = saves::backup_saves(&ip, ftp_port, list, &dest, true).await {
+                        if let Ok(out) = saves::backup_saves(&ip, ftp_port, list, &dest, true, false).await {
                             bg.log("INFO", &format!("Auto-backup saves completed: {}", out.display()));
                         }
                     }
@@ -188,12 +190,47 @@ impl AppController {
                 auto_bp_max_bytes,
             );
         }
+        patches::detect_queue_intelligence(&mut g.queue);
+        if let Some(ref srv) = g.http_server {
+            srv.clear_catalog();
+            for it in &g.queue {
+                let src = match it.source_kind.as_str() {
+                    "split" => {
+                        let pts: Vec<(PathBuf, u64)> = it.split_parts.iter()
+                            .filter_map(|p| fs::metadata(p).ok().map(|m| (PathBuf::from(p), m.len())))
+                            .collect();
+                        PkgSource::SplitFiles(pts)
+                    }
+                    "zip_store" => PkgSource::ZipStoreEntry {
+                        archive: PathBuf::from(&it.path),
+                        data_offset: it.archive_entry_offset,
+                        data_len: it.archive_entry_size,
+                    },
+                    "proxy_url" => PkgSource::ProxyUrl {
+                        url: it.proxy_url.clone(),
+                        total_len: it.size_bytes,
+                        cookie: String::new(),
+                    },
+                    _ => PkgSource::File(PathBuf::from(&it.path)),
+                };
+                srv.set_catalog_entry(VirtualPkgEntry {
+                    id: it.id.clone(),
+                    title: if !it.alias.is_empty() { it.alias.clone() } else { it.title.clone() },
+                    title_id: it.title_id.clone(),
+                    category: it.category.clone(),
+                    file_name: it.file_name.clone(),
+                    total_bytes: it.size_bytes,
+                    source: src,
+                });
+            }
+        }
     }
 
     pub fn snapshot(&self) -> Value {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let http_port = g.http_server.as_ref().map(|s| s.port).unwrap_or(0);
         let mut safe_settings = g.settings.clone();
+        let resolved_lang = storage::resolve_effective_lang(&safe_settings.language);
         let pshome_logged_in = !safe_settings.pshome_cookie.trim().is_empty();
         let rutracker_has_auth = !safe_settings.rutracker_cookie.trim().is_empty() || !safe_settings.rutracker_cf_clearance.trim().is_empty();
         safe_settings.qbit_password = if safe_settings.qbit_password.is_empty() { String::new() } else { "********".into() };
@@ -206,6 +243,7 @@ impl AppController {
         let queue_c = g.queue.clone();
         let pipe_c = g.pipeline_jobs.clone();
         let logs_c: Vec<String> = g.logs.iter().rev().take(120).cloned().collect();
+        let patches_c = g.patches_cache.clone();
         drop(g);
 
         json!({
@@ -214,11 +252,13 @@ impl AppController {
             "platform": self.host.platform(),
             "httpServerPort": http_port,
             "isPortable": is_portable,
+            "resolvedLanguage": resolved_lang,
             "firmwares": ALL_PS4_FIRMWARES,
             "settings": safe_settings,
             "pshomeLoggedIn": pshome_logged_in,
             "rutrackerHasAuth": rutracker_has_auth,
             "installedApps": installed_list,
+            "patchesCache": patches_c,
             "queue": queue_c,
             "pipelineJobs": pipe_c,
             "logs": logs_c,
@@ -250,10 +290,14 @@ impl AppController {
     pub fn add_paths_to_queue(&self, paths: Vec<String>) -> usize {
         let mut added = 0usize;
         let mut pkg_files = Vec::new();
+        let mut zip_files = Vec::new();
         for raw in paths {
             let p = PathBuf::from(&raw);
-            if p.is_file() && p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("pkg")).unwrap_or(false) {
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            if p.is_file() && ext == "pkg" {
                 pkg_files.push(p);
+            } else if p.is_file() && ext == "zip" {
+                zip_files.push(p);
             } else if p.is_dir() {
                 for entry in walkdir::WalkDir::new(&p).into_iter().filter_map(|e| e.ok()) {
                     let ep = entry.path();
@@ -266,19 +310,51 @@ impl AppController {
             }
         }
 
+        // Detect Split-PKG sets (`foo_0.pkg`, `foo_1.pkg`, ...) and group them virtually
+        let re_split = regex::Regex::new(r"^(.*)_(\d+)\.pkg$").unwrap();
+        let mut split_groups: HashMap<String, Vec<(u32, PathBuf)>> = HashMap::new();
+        let mut plain_files = Vec::new();
+        for p in pkg_files {
+            let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if let Some(c) = re_split.captures(fname) {
+                let stem_key = p.parent().unwrap_or_else(|| Path::new(".")).join(&c[1]).to_string_lossy().to_string();
+                let part_idx: u32 = c[2].parse().unwrap_or(0);
+                split_groups.entry(stem_key).or_default().push((part_idx, p));
+            } else {
+                plain_files.push(p);
+            }
+        }
+        let mut virtual_splits: Vec<(String, Vec<(PathBuf, u64)>)> = Vec::new();
+        for (_key, mut parts) in split_groups {
+            parts.sort_by_key(|(i, _)| *i);
+            let is_split = parts.len() >= 2 && parts[0].0 == 0 && parts.windows(2).all(|w| w[1].0 == w[0].0 + 1);
+            if is_split {
+                let plist: Vec<(PathBuf, u64)> = parts.into_iter()
+                    .filter_map(|(_, fp)| fs::metadata(&fp).ok().map(|m| (fp, m.len())))
+                    .collect();
+                if let Some((first_p, _)) = plist.first() {
+                    let display = first_p.to_string_lossy().to_string();
+                    virtual_splits.push((display, plist));
+                }
+            } else {
+                for (_, fp) in parts {
+                    plain_files.push(fp);
+                }
+            }
+        }
+
         let mut missing_cover_tids = Vec::<String>::new();
         let icons_cache_dir = {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let cache_dir = g.paths.icons_cache_dir.clone();
-            for p in pkg_files {
-                let ps = p.to_string_lossy().to_string();
-                if g.queue.iter().any(|x| x.path.eq_ignore_ascii_case(&ps)) {
-                    continue;
+
+            let mut push_meta = |meta: pkg::PkgMetadata, icon_opt: Option<Vec<u8>>, source_kind: String, split_parts: Vec<String>, arc_off: u64, arc_sz: u64, proxy_url: String| {
+                let ps = meta.path.clone();
+                if g.queue.iter().any(|x| x.path.eq_ignore_ascii_case(&ps) && x.file_name == meta.file_name) {
+                    return;
                 }
-                let Ok(meta) = pkg::parse_pkg_metadata(&p) else { continue };
                 let id = format!("{:08x}", rand::random::<u32>());
-                let mut icon_bytes = pkg::extract_pkg_icon_png(&p);
-                // Reuse sibling cover with same title_id or disk cache
+                let mut icon_bytes = icon_opt;
                 if icon_bytes.is_none() && !meta.title_id.is_empty() && meta.title_id != "Unknown" {
                     if let Some(sib_id) = g.queue.iter().find(|x| x.title_id == meta.title_id && x.has_icon).map(|x| x.id.clone()) {
                         icon_bytes = g.pkg_icons.get(&sib_id).cloned();
@@ -289,7 +365,6 @@ impl AppController {
                 }
                 let has_icon = if let Some(png) = icon_bytes {
                     g.pkg_icons.insert(id.clone(), png.clone());
-                    // Share newly extracted cover with any existing sibling missing one
                     if !meta.title_id.is_empty() && meta.title_id != "Unknown" {
                         let sib_ids: Vec<String> = g.queue.iter_mut()
                             .filter(|x| x.title_id == meta.title_id && !x.has_icon)
@@ -310,7 +385,7 @@ impl AppController {
                 };
                 let pinned = g.settings.pinned_paths.contains(&ps);
                 let alias = g.settings.aliases.get(&ps).cloned().unwrap_or_default();
-
+                let err_info = if !meta.valid { ps4_tools::decode_ps4_error(&meta.validation_error) } else { None };
                 g.queue.push(PkgItem {
                     id,
                     path: ps,
@@ -332,6 +407,20 @@ impl AppController {
                     is_fpkg: meta.is_fpkg,
                     parental_level: meta.parental_level,
                     vr_support: meta.vr_support,
+                    pro_enhanced: meta.pro_enhanced,
+                    hdr_support: meta.hdr_support,
+                    keystone_present: meta.keystone_present,
+                    keystone_sha256: meta.keystone_sha256,
+                    source_kind,
+                    split_parts,
+                    archive_entry_offset: arc_off,
+                    archive_entry_size: arc_sz,
+                    proxy_url,
+                    marriage_status: "unknown".into(),
+                    marriage_note: String::new(),
+                    queue_warnings: Vec::new(),
+                    error_code: err_info.as_ref().map(|e| e.code.clone()).unwrap_or_default(),
+                    error_hint: err_info.as_ref().map(|e| e.fix.clone()).unwrap_or_default(),
                     installed_status: "none".into(),
                     installed_ver: String::new(),
                     latest_patch_ver: String::new(),
@@ -351,8 +440,46 @@ impl AppController {
                     valid: meta.valid,
                 });
                 added += 1;
+            };
+
+            for p in plain_files {
+                let Ok(meta) = pkg::parse_pkg_metadata(&p) else { continue };
+                let icon_bytes = pkg::extract_pkg_icon_png(&p);
+                push_meta(meta, icon_bytes, "file".into(), Vec::new(), 0, 0, String::new());
             }
-            // Sort pinned first, then GAME -> UPDATE -> DLC -> THEME
+            for (disp, plist) in virtual_splits {
+                let total_sz: u64 = plist.iter().map(|(_, s)| *s).sum();
+                let fname = Path::new(&disp).file_name().and_then(|n| n.to_str()).unwrap_or("split.pkg").to_string();
+                let mut reader = SplitPkgReader::new(plist.clone());
+                if let Ok(meta) = pkg::parse_pkg_metadata_from_reader(&mut reader, total_sz, &disp, &fname) {
+                    let parts_str: Vec<String> = plist.into_iter().map(|(fp, _)| fp.to_string_lossy().to_string()).collect();
+                    push_meta(meta, None, "split".into(), parts_str, 0, 0, String::new());
+                }
+            }
+            // Zero-Temp Store-ZIP streaming: detect uncompressed `.pkg` entries inside `.zip`
+            for zp in zip_files {
+                if let Ok(zf) = fs::File::open(&zp) {
+                    if let Ok(mut arc) = zip::ZipArchive::new(zf) {
+                        for i in 0..arc.len() {
+                            if let Ok(entry) = arc.by_index(i) {
+                                let en = entry.name().to_string();
+                                if en.to_ascii_lowercase().ends_with(".pkg") && entry.compression() == zip::CompressionMethod::Stored {
+                                    let d_off = entry.data_start();
+                                    let d_sz = entry.size();
+                                    drop(entry);
+                                    if let Ok(mut sr) = ZipSliceReader::open(&zp, d_off, d_sz) {
+                                        let fname = en.rsplit('/').next().unwrap_or(&en).to_string();
+                                        let disp = zp.to_string_lossy().to_string();
+                                        if let Ok(meta) = pkg::parse_pkg_metadata_from_reader(&mut sr, d_sz, &disp, &fname) {
+                                            push_meta(meta, None, "zip_store".into(), Vec::new(), d_off, d_sz, String::new());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             g.queue.sort_by_key(|i| {
                 let pin_rank = if i.pinned { 0 } else { 1 };
                 let cat_rank = match i.category.as_str() { "GAME" => 0, "UPDATE" => 1, "DLC" => 2, "THEME" => 3, _ => 4 };
@@ -470,11 +597,17 @@ impl AppController {
 
             "save_settings" => {
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(v) = payload.get("language").and_then(|x| x.as_str()) { g.settings.language = storage::normalize_os_lang(v); }
+                if let Some(v) = payload.get("language").and_then(|x| x.as_str()) { g.settings.language = storage::normalize_setting_lang(v); }
                 if let Some(v) = payload.get("theme").and_then(|x| x.as_str()) { g.settings.theme = v.to_string(); }
                 if let Some(v) = payload.get("accent").and_then(|x| x.as_str()) { g.settings.accent = v.to_string(); }
                 if let Some(v) = payload.get("font").and_then(|x| x.as_str()) { g.settings.font = v.to_string(); }
                 if let Some(v) = payload.get("uiScale").and_then(|x| x.as_u64()) { g.settings.ui_scale = (v as u32).clamp(75, 200); }
+                if let Some(v) = payload.get("uiScaleMode").and_then(|x| x.as_str()) { g.settings.ui_scale_mode = if v == "manual" { "manual".into() } else { "auto".into() }; }
+                if let Some(v) = payload.get("postQueueAction").and_then(|x| x.as_str()) { g.settings.post_queue_action = v.to_string(); }
+                if let Some(v) = payload.get("fanThresholdC").and_then(|x| x.as_u64()) { g.settings.fan_threshold_c = (v as u8).clamp(60, 79); }
+                if let Some(arr) = payload.get("fpkgiFeedUrls").and_then(|x| x.as_array()) {
+                    g.settings.fpkgi_feed_urls = arr.iter().filter_map(|x| x.as_str().map(|s| s.to_string())).collect();
+                }
                 if let Some(v) = payload.get("closeToTray").and_then(|x| x.as_bool()) { g.settings.close_to_tray = v; }
                 if let Some(v) = payload.get("autoCheckUpdates").and_then(|x| x.as_bool()) { g.settings.auto_check_updates = v; }
                 if let Some(v) = payload.get("myFirmware").and_then(|x| x.as_str()) { g.settings.my_firmware = v.to_string(); }
@@ -694,6 +827,10 @@ impl AppController {
                         existing.hen = if !c.hen.is_empty() { c.hen.clone() } else { existing.hen.clone() };
                         existing.storage_free_gb = c.storage_free_gb;
                         existing.storage_total_gb = c.storage_total_gb;
+                        existing.cpu_temp_c = c.cpu_temp_c;
+                        existing.soc_temp_c = c.soc_temp_c;
+                        existing.default_volume = c.default_volume.clone();
+                        existing.volumes = c.volumes.clone();
                         existing.storm_active = c.storm_active;
                         existing.pkgflow_active = c.pkgflow_active;
                         existing.rpi_active = c.rpi_active;
@@ -719,6 +856,10 @@ impl AppController {
                             last_seen: chrono::Local::now().format("%d.%m.%Y %H:%M").to_string(),
                             storage_free_gb: c.storage_free_gb,
                             storage_total_gb: c.storage_total_gb,
+                            cpu_temp_c: c.cpu_temp_c,
+                            soc_temp_c: c.soc_temp_c,
+                            default_volume: c.default_volume.clone(),
+                            volumes: c.volumes.clone(),
                             storm_active: c.storm_active,
                             pkgflow_active: c.pkgflow_active,
                             rpi_active: c.rpi_active,
@@ -766,6 +907,10 @@ impl AppController {
                     last_seen: chrono::Local::now().format("%d.%m.%Y %H:%M").to_string(),
                     storage_free_gb: info.storage_free_gb,
                     storage_total_gb: info.storage_total_gb,
+                    cpu_temp_c: info.cpu_temp_c,
+                    soc_temp_c: info.soc_temp_c,
+                    default_volume: info.default_volume.clone(),
+                    volumes: info.volumes.clone(),
                     storm_active: info.storm_active,
                     pkgflow_active: info.pkgflow_active,
                     rpi_active: info.rpi_active,
@@ -836,7 +981,26 @@ impl AppController {
                 };
                 let bench_url = if port > 0 { Some(format!("http://{local_ip}:{port}/bench/4")) } else { None };
                 let diag = ps4_client::run_diagnostics(&ip, bench_url.as_deref(), if mp > 0 { Some(mp) } else { None }).await;
-                IpcResponse::ok(json!(diag))
+                let advice = ps4_tools::analyze_network_bottleneck(diag.bench_mbps);
+                IpcResponse::ok(json!({
+                    "diagnostics": diag,
+                    "networkAdvice": advice,
+                    "ip": diag.ip,
+                    "storm12813": diag.storm_12813,
+                    "pkgflow12801": diag.pkgflow_12801,
+                    "rpi12800": diag.rpi_12800,
+                    "ftp2121": diag.ftp_2121,
+                    "payload9090": diag.payload_9090,
+                    "customPort": diag.custom_port,
+                    "customPortOpen": diag.custom_port_open,
+                    "bestTransport": diag.best_transport,
+                    "bestPort": diag.best_port,
+                    "benchMbps": diag.bench_mbps,
+                    "model": diag.model,
+                    "firmware": diag.firmware,
+                    "hen": diag.hen,
+                    "version": diag.version,
+                }))
             }
 
             "sync_installed_apps" => {
@@ -1041,6 +1205,12 @@ impl AppController {
                 {
                     drives.push("/".into());
                     if Path::new("/storage/emulated/0").exists() { drives.push("/storage/emulated/0".into()); }
+                    #[cfg(target_os = "android")]
+                    for r in crate::android::android_extra_roots() {
+                        if !drives.contains(&r) && Path::new(&r).exists() {
+                            drives.push(r);
+                        }
+                    }
                 }
                 IpcResponse::ok(json!(drives))
             }
@@ -1300,12 +1470,13 @@ impl AppController {
                 let ip = self.active_ip(&s("ip"));
                 let selected: Vec<saves::Ps4SaveEntry> = payload.get("saves").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
                 let as_zip = b("asZip", true);
+                let include_trophies = b("includeTrophies", false);
                 let (ftp_port, dest) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                     let fp = g.settings.consoles.iter().find(|c| c.ip == ip).map(|c| c.ftp_port).unwrap_or(2121);
                     (fp, PathBuf::from(&g.settings.save_backup_dir))
                 };
-                match saves::backup_saves(&ip, ftp_port, selected, &dest, as_zip).await {
+                match saves::backup_saves(&ip, ftp_port, selected, &dest, as_zip, include_trophies).await {
                     Ok(out) => IpcResponse::ok(json!({ "path": out.to_string_lossy() })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -1316,8 +1487,10 @@ impl AppController {
                 let dst_ip = s("targetIp");
                 let target_uid = s("targetUserId");
                 let apollo = b("apolloStaging", false);
+                let inject_ks = b("injectKeystone", false);
+                let include_trophies = b("includeTrophies", false);
                 let selected: Vec<saves::Ps4SaveEntry> = payload.get("saves").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-                match saves::transfer_saves_console_to_console(&src_ip, 2121, &dst_ip, 2121, &target_uid, selected, apollo).await {
+                match saves::transfer_saves_console_to_console(&src_ip, 2121, &dst_ip, 2121, &target_uid, selected, apollo, inject_ks, include_trophies).await {
                     Ok((count, warning)) => IpcResponse::ok(json!({ "transferred": count, "warning": warning })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -1327,8 +1500,9 @@ impl AppController {
                 let dst_ip = self.active_ip(&s("targetIp"));
                 let backup_path = s("backupPath");
                 let target_uid = s("targetUserId");
-                match saves::restore_local_backup(&dst_ip, 2121, Path::new(&backup_path), &target_uid).await {
-                    Ok(n) => IpcResponse::ok(json!({ "restored": n })),
+                let inject_ks = b("injectKeystone", false);
+                match saves::restore_local_backup(&dst_ip, 2121, Path::new(&backup_path), &target_uid, inject_ks).await {
+                    Ok((n, warning)) => IpcResponse::ok(json!({ "restored": n, "warning": warning })),
                     Err(e) => IpcResponse::err(e),
                 }
             }
@@ -1666,6 +1840,409 @@ impl AppController {
                 IpcResponse::ok(json!({ "started": true }))
             }
 
+            // ---------- Zero-Temp Proxy URL Streaming ----------
+            "add_proxy_pkg_url" => {
+                let url = s("url");
+                let title = s("title");
+                let tid = s("titleId").to_ascii_uppercase();
+                let cat = if s("category").is_empty() { "GAME".into() } else { s("category").to_ascii_uppercase() };
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
+                    return IpcResponse::err("Valid http/https URL required");
+                }
+                let mut total_sz = payload.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                if total_sz == 0 {
+                    if let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build() {
+                        if let Ok(resp) = client.head(&url).send().await {
+                            total_sz = resp.content_length().unwrap_or(0);
+                        }
+                    }
+                }
+                let fname = url.rsplit('/').next().unwrap_or("stream.pkg").split('?').next().unwrap_or("stream.pkg").to_string();
+                let id = format!("{:08x}", rand::random::<u32>());
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                g.queue.push(PkgItem {
+                    id: id.clone(),
+                    path: url.clone(),
+                    file_name: if fname.is_empty() { "stream.pkg".into() } else { fname },
+                    title: if title.is_empty() { "Streamed PKG".into() } else { title },
+                    title_id: if tid.is_empty() { "Unknown".into() } else { tid },
+                    content_id: String::new(),
+                    version: "01.00".into(),
+                    app_ver: String::new(),
+                    pkg_ver: String::new(),
+                    sdk_ver: String::new(),
+                    creation_date: String::new(),
+                    region: "-".into(),
+                    category: cat,
+                    sfo_category: String::new(),
+                    min_fw: String::new(),
+                    languages: Vec::new(),
+                    has_rus: false,
+                    is_fpkg: true,
+                    parental_level: 0,
+                    vr_support: false,
+                    pro_enhanced: false,
+                    hdr_support: false,
+                    keystone_present: false,
+                    keystone_sha256: String::new(),
+                    source_kind: "proxy_url".into(),
+                    split_parts: Vec::new(),
+                    archive_entry_offset: 0,
+                    archive_entry_size: 0,
+                    proxy_url: url,
+                    marriage_status: "unknown".into(),
+                    marriage_note: String::new(),
+                    queue_warnings: Vec::new(),
+                    error_code: String::new(),
+                    error_hint: String::new(),
+                    installed_status: "none".into(),
+                    installed_ver: String::new(),
+                    latest_patch_ver: String::new(),
+                    latest_patch_fw: String::new(),
+                    latest_patch_size: 0,
+                    backport_hint: "unknown".into(),
+                    size_bytes: total_sz,
+                    has_icon: false,
+                    pinned: false,
+                    alias: String::new(),
+                    status: "IDLE".into(),
+                    progress: 0.0,
+                    speed_mbps: 0.0,
+                    eta_sec: 0,
+                    task_id: None,
+                    message: String::new(),
+                    valid: true,
+                });
+                drop(g);
+                self.recompute_all_advisories();
+                self.push_state();
+                IpcResponse::ok(json!({ "id": id, "size": total_sz }))
+            }
+
+            // ---------- Deep Validator, Remarry & Keystone ----------
+            "validate_pkg_deep" => {
+                let path = s("path");
+                let res = tokio::task::spawn_blocking(move || pkg::validate_pkg_deep(Path::new(&path))).await;
+                match res {
+                    Ok(Ok(rep)) => IpcResponse::ok(json!(rep)),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "remarry_update_pkg" => {
+                let base = s("basePath");
+                let update = s("updatePath");
+                let out_dir = s("outDir");
+                let pass = s("passcode");
+                let res = tokio::task::spawn_blocking(move || {
+                    let od = if out_dir.is_empty() {
+                        PathBuf::from(&update).parent().unwrap_or_else(|| Path::new(".")).join("remarried")
+                    } else { PathBuf::from(&out_dir) };
+                    backport::remarry_update_to_base(Path::new(&base), Path::new(&update), &od, &pass)
+                }).await;
+                match res {
+                    Ok(Ok(op)) => IpcResponse::ok(json!({ "outputPath": op.to_string_lossy() })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "extract_keystone" => {
+                let pkg_path = s("path");
+                let res = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
+                    let p = PathBuf::from(&pkg_path);
+                    let ks = pkg::extract_pkg_keystone(&p)?;
+                    let out = p.parent().unwrap_or_else(|| Path::new(".")).join(format!(
+                        "{}_keystone",
+                        p.file_stem().and_then(|n| n.to_str()).unwrap_or("game")
+                    ));
+                    fs::write(&out, ks)?;
+                    Ok(out)
+                }).await;
+                match res {
+                    Ok(Ok(op)) => IpcResponse::ok(json!({ "outputPath": op.to_string_lossy() })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "inject_keystone" => {
+                let pkg_path = s("pkgPath");
+                let ks_path = s("keystonePath");
+                let res = tokio::task::spawn_blocking(move || -> Result<()> {
+                    let ks = fs::read(&ks_path)?;
+                    pkg::inject_pkg_keystone_inplace(Path::new(&pkg_path), &ks)
+                }).await;
+                match res {
+                    Ok(Ok(())) => IpcResponse::ok(json!({ "injected": true })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            // ---------- Console Power, Notify, Kill, Clear Tasks & Dump ----------
+            "console_kill_app" => {
+                let ip = self.active_ip(&s("ip"));
+                let mp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_port;
+                match ps4_client::kill_app(&ip, if mp > 0 { Some(mp) } else { None }, &s("titleId")).await {
+                    Ok(v) => IpcResponse::ok(v),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "console_notify" => {
+                let ip = self.active_ip(&s("ip"));
+                let msg = s("message");
+                let mp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_port;
+                match ps4_client::send_tv_notification(&ip, if mp > 0 { Some(mp) } else { None }, &msg).await {
+                    Ok(v) => IpcResponse::ok(v),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "console_power" => {
+                let ip = self.active_ip(&s("ip"));
+                let mode = s("mode");
+                let mp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_port;
+                match ps4_client::console_power(&ip, if mp > 0 { Some(mp) } else { None }, &mode).await {
+                    Ok(v) => IpcResponse::ok(v),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "console_clear_tasks" => {
+                let ip = self.active_ip(&s("ip"));
+                let mp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_port;
+                match ps4_client::clear_finished_tasks(&ip, if mp > 0 { Some(mp) } else { None }).await {
+                    Ok(v) => IpcResponse::ok(v),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "console_dump_app" => {
+                let ip = self.active_ip(&s("ip"));
+                let tid = s("titleId");
+                let inc_patch = b("includePatch", true);
+                let inc_dlc = b("includeDlc", true);
+                let (fp, dest) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let c = g.settings.consoles.iter().find(|x| x.ip == ip);
+                    let d = if s("destDir").is_empty() { PathBuf::from(&g.settings.download_dir).join("dumps") } else { PathBuf::from(s("destDir")) };
+                    (c.map(|x| x.ftp_port).unwrap_or(g.settings.manual_ftp_port), d)
+                };
+                let res = tokio::task::spawn_blocking(move || ps4_tools::dump_app_via_ftp(&ip, fp, &tid, &dest, inc_patch, inc_dlc)).await;
+                match res {
+                    Ok(Ok((path, files, bytes))) => IpcResponse::ok(json!({ "path": path.to_string_lossy(), "files": files, "bytes": bytes })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            // ---------- Live Klog Viewer (TCP 3232) & PS4 Error Code Decoder ----------
+            "klog_start" => {
+                let ip = self.active_ip(&s("ip"));
+                if ip.is_empty() { return IpcResponse::err("PS4 offline"); }
+                let port = payload.get("port").and_then(|v| v.as_u64()).unwrap_or(3232) as u16;
+                let stop = Arc::new(AtomicBool::new(false));
+                {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(prev) = g.klog_stop.take() {
+                        prev.store(true, Ordering::SeqCst);
+                    }
+                    g.klog_stop = Some(stop.clone());
+                }
+                let host = self.host.clone();
+                ps4_tools::spawn_klog_stream(ip, port, stop, move |ev| {
+                    host.emit_event(UserEvent::KlogLine(Box::new(ev)));
+                });
+                IpcResponse::ok(json!({ "started": true }))
+            }
+
+            "klog_stop" => {
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(prev) = g.klog_stop.take() {
+                    prev.store(true, Ordering::SeqCst);
+                }
+                IpcResponse::ok(json!({ "stopped": true }))
+            }
+
+            "decode_error" => {
+                let code = s("code");
+                if code.trim().is_empty() {
+                    IpcResponse::ok(json!({ "all": ps4_tools::list_known_errors() }))
+                } else {
+                    IpcResponse::ok(json!({ "match": ps4_tools::decode_ps4_error(&code) }))
+                }
+            }
+
+            // ---------- GoldHEN Hub: Config.ini, Plugins, 60 FPS Patches & Cheats ----------
+            "goldhen_config_read" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                match goldhen_hub::read_config_ini(&ip, fp).await {
+                    Ok(cfg) => IpcResponse::ok(json!(cfg)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_config_save" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let updates: std::collections::BTreeMap<String, String> = payload
+                    .get("values")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_default();
+                if let Some(ft) = updates.get("fan_threshold").and_then(|v| v.parse::<u8>().ok()) {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    g.settings.fan_threshold_c = ft.clamp(60, 79);
+                    let _ = storage::save_settings(&g.paths, &g.settings);
+                }
+                match goldhen_hub::save_config_ini(&ip, fp, updates).await {
+                    Ok(cfg) => IpcResponse::ok(json!(cfg)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_plugins_list" => {
+                match goldhen_hub::list_official_plugins().await {
+                    Ok(list) => IpcResponse::ok(json!(list)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_plugin_install" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                match goldhen_hub::install_plugin_ftp(&ip, fp, &s("fileName"), &s("downloadUrl")).await {
+                    Ok(n) => IpcResponse::ok(json!({ "bytes": n })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_plugins_ini_read" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                match goldhen_hub::read_plugins_ini(&ip, fp).await {
+                    Ok(doc) => IpcResponse::ok(json!(doc)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_plugins_ini_save" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let doc: goldhen_hub::PluginsIniDoc = if let Some(raw) = payload.get("raw").and_then(|v| v.as_str()) {
+                    goldhen_hub::PluginsIniDoc::parse(raw)
+                } else {
+                    match serde_json::from_value(payload.get("doc").cloned().unwrap_or(json!({}))) {
+                        Ok(d) => d,
+                        Err(e) => return IpcResponse::err(e),
+                    }
+                };
+                match goldhen_hub::save_plugins_ini(&ip, fp, &doc).await {
+                    Ok(()) => IpcResponse::ok(json!({ "saved": true })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_patches_cheats_list" => {
+                let kind = if s("kind").is_empty() { "all".into() } else { s("kind") };
+                let query = s("query");
+                let (installed, q_tids) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (g.installed_apps.clone(), g.queue.iter().map(|i| i.title_id.clone()).collect::<Vec<_>>())
+                };
+                match goldhen_hub::fetch_patches_and_cheats(&installed, &q_tids, &kind, &query).await {
+                    Ok(list) => IpcResponse::ok(json!(list)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "goldhen_patch_cheat_install" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                match goldhen_hub::install_repo_item_ftp(&ip, fp, &s("downloadUrl"), &s("remotePath")).await {
+                    Ok(n) => IpcResponse::ok(json!({ "bytes": n })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            // ---------- DB Backup/Restore, Update-Blocker, FPKGi, USB Assistant ----------
+            "db_backup" => {
+                let ip = self.active_ip(&s("ip"));
+                let (fp, dest) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (g.settings.manual_ftp_port, g.paths.saves_dir.join("db_backups"))
+                };
+                let res = tokio::task::spawn_blocking(move || ps4_tools::backup_ps4_databases(&ip, fp, &dest)).await;
+                match res {
+                    Ok(Ok((dir, files))) => IpcResponse::ok(json!({ "dir": dir.to_string_lossy(), "files": files })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "db_restore" => {
+                let ip = self.active_ip(&s("ip"));
+                let dir = s("dir");
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let res = tokio::task::spawn_blocking(move || ps4_tools::restore_ps4_databases(&ip, fp, Path::new(&dir))).await;
+                match res {
+                    Ok(Ok(files)) => IpcResponse::ok(json!({ "restored": files })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "update_blocker_check" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let res = tokio::task::spawn_blocking(move || ps4_tools::check_update_blocker(&ip, fp)).await;
+                match res {
+                    Ok(Ok(st)) => IpcResponse::ok(json!(st)),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "update_blocker_install" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let res = tokio::task::spawn_blocking(move || ps4_tools::install_update_blocker(&ip, fp)).await;
+                match res {
+                    Ok(Ok(st)) => IpcResponse::ok(json!(st)),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "fpkgi_load" => {
+                let source = s("source");
+                match ps4_tools::load_fpkgi_feed(&source).await {
+                    Ok(items) => IpcResponse::ok(json!(items)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+            "usb_list_drives" => IpcResponse::ok(json!(ps4_tools::list_usb_drives())),
+
+            "usb_prepare" => {
+                let drive = s("drive");
+                let pkgs: Vec<PathBuf> = payload.get("pkgPaths").and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+                    .unwrap_or_default().into_iter().map(PathBuf::from).collect();
+                let gh_bin = if s("goldhenBin").is_empty() { None } else { Some(PathBuf::from(s("goldhenBin"))) };
+                let bp_fw = if s("backportFw").is_empty() { None } else { Some(s("backportFw")) };
+                let res = tokio::task::spawn_blocking(move || {
+                    ps4_tools::prepare_usb_drive(Path::new(&drive), &pkgs, gh_bin.as_deref(), bp_fw.as_deref())
+                }).await;
+                match res {
+                    Ok(Ok(copied)) => IpcResponse::ok(json!({ "copied": copied })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
             _ => IpcResponse::err(format!("Unknown command: {cmd}")),
         }
     }
@@ -1680,7 +2257,7 @@ impl AppController {
     }
 
     async fn process_send_batch(&self, ids: Vec<String>, transport: String, delete_after: bool) {
-        let (console, server, local_ip, auto_bp, bp_max_bytes, my_fw, cleanup_bp, q_paused, q_cancelled, overwrite, manual_port, stall_timeout, concurrency) = {
+        let (console, server, local_ip, auto_bp, bp_max_bytes, my_fw, cleanup_bp, q_paused, q_cancelled, overwrite, manual_port, stall_timeout, concurrency, post_action) = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let Some(c) = g.settings.active_console().cloned() else {
                 drop(g);
@@ -1702,6 +2279,7 @@ impl AppController {
                 g.settings.manual_port,
                 g.settings.stall_timeout_sec.max(10),
                 g.settings.concurrent_installs.clamp(1, 4) as usize,
+                g.settings.post_queue_action.clone(),
             )
         };
         let Some(srv) = server else {
@@ -1725,6 +2303,13 @@ impl AppController {
                     ctrl_pair.1.store(false, Ordering::SeqCst);
                     list.push((cloned, icon, ctrl_pair.0, ctrl_pair.1));
                 }
+            }
+        }
+        // Pre-flight 2x largest-file disk-space check (BGFT transient space rule)
+        if console.storage_free_gb > 0.0 {
+            let max_pkg_gb = list.iter().map(|(it, _, _, _)| it.size_bytes as f64 / 1073741824.0).fold(0.0f64, f64::max);
+            if max_pkg_gb > 0.0 && console.storage_free_gb < max_pkg_gb * 2.0 {
+                self.toast("err", &format!("Low PS4 free space: {:.1} GB free, {:.1} GB recommended (2x largest PKG)", console.storage_free_gb, max_pkg_gb * 2.0));
             }
         }
         // Order: GAME -> UPDATE -> DLC -> THEME (_1 before _2)
@@ -1754,7 +2339,7 @@ impl AppController {
                         item, icon, item_paused, item_cancelled,
                         &console, &srv, &local_ip, &transport,
                         auto_bp, bp_max_bytes, &my_fw, cleanup_bp, delete_after,
-                        &q_paused, &q_cancelled, manual_port, stall_timeout,
+                        &q_paused, &q_cancelled, manual_port, stall_timeout, overwrite,
                     ).await;
                 }
             } else {
@@ -1776,12 +2361,34 @@ impl AppController {
                             item, icon, item_paused, item_cancelled,
                             &con_c, &srv_c, &lip_c, &tr_c,
                             auto_bp, bp_max_bytes, &fw_c, cleanup_bp, delete_after,
-                            &qp_c, &qc_c, manual_port, stall_timeout,
+                            &qp_c, &qc_c, manual_port, stall_timeout, overwrite,
                         ).await;
                     }));
                 }
                 for h in handles {
                     let _ = h.await;
+                }
+            }
+        }
+
+        // Post-queue action (only if at least one item succeeded and queue not cancelled)
+        if !q_cancelled.load(Ordering::SeqCst) {
+            let installed_ok = {
+                let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                g.queue.iter().filter(|x| ids.contains(&x.id) && x.status == "INSTALLED").count()
+            };
+            if installed_ok > 0 {
+                match post_action.as_str() {
+                    "notify_tv" => {
+                        let _ = ps4_client::send_tv_notification(&console.ip, if manual_port > 0 { Some(manual_port) } else { None }, &format!("STORM SENDER: {installed_ok} PKG installed")).await;
+                    }
+                    "ps4_rest" => {
+                        let _ = ps4_client::console_power(&console.ip, if manual_port > 0 { Some(manual_port) } else { None }, "rest").await;
+                    }
+                    "pc_sleep" => {
+                        let _ = ps4_tools::sleep_host_pc();
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1807,6 +2414,7 @@ impl AppController {
         q_cancelled: &Arc<AtomicBool>,
         manual_port: u16,
         stall_timeout: u64,
+        overwrite: bool,
     ) {
         // Respect global and per-item pause/cancel
         while q_paused.load(Ordering::SeqCst) || item_paused.load(Ordering::SeqCst) {
@@ -1830,6 +2438,7 @@ impl AppController {
         let mut temp_bp_path: Option<PathBuf> = None;
         let console_fw = if !console.firmware.is_empty() { console.firmware.as_str() } else { my_fw };
         let needs_auto_bp = auto_bp
+            && item.source_kind == "file"
             && item.size_bytes > 0
             && item.size_bytes <= bp_max_bytes
             && !item.min_fw.is_empty()
@@ -1859,11 +2468,44 @@ impl AppController {
             }
         }
 
-        let url = srv.url_for(local_ip, &item.id, &serve_path);
+        let v_src = if temp_bp_path.is_some() {
+            PkgSource::File(serve_path.clone())
+        } else {
+            match item.source_kind.as_str() {
+                "split" => {
+                    let pts: Vec<(PathBuf, u64)> = item.split_parts.iter()
+                        .filter_map(|p| fs::metadata(p).ok().map(|m| (PathBuf::from(p), m.len())))
+                        .collect();
+                    PkgSource::SplitFiles(pts)
+                }
+                "zip_store" => PkgSource::ZipStoreEntry {
+                    archive: PathBuf::from(&item.path),
+                    data_offset: item.archive_entry_offset,
+                    data_len: item.archive_entry_size,
+                },
+                "proxy_url" => PkgSource::ProxyUrl {
+                    url: item.proxy_url.clone(),
+                    total_len: item.size_bytes,
+                    cookie: String::new(),
+                },
+                _ => PkgSource::File(serve_path.clone()),
+            }
+        };
+        let url = srv.url_for_entry(local_ip, VirtualPkgEntry {
+            id: item.id.clone(),
+            title: item.title.clone(),
+            title_id: item.title_id.clone(),
+            category: item.category.clone(),
+            file_name: item.file_name.clone(),
+            total_bytes: item.size_bytes,
+            source: v_src,
+        });
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
                 it.status = "INSTALLING".into();
+                it.error_code.clear();
+                it.error_hint.clear();
             }
         }
         self.push_state();
@@ -1878,65 +2520,130 @@ impl AppController {
             icon.as_deref(),
             transport,
             manual_port,
+            overwrite,
+            srv.port,
         )
         .await;
 
         match res {
-            Ok((via, tid)) => {
+            Ok((via, tid, dbl_warn)) => {
+                if dbl_warn {
+                    self.toast("err", &format!("PS4 2x space warning for {}", item.title));
+                }
                 self.log("INFO", &format!("Sent {} via {via} (task={tid:?})", item.title));
-                // 20-second Unconfirmed Download Watchdog + live HTTP Range telemetry check
+                let via_port: u16 = via.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(12813);
                 let is_http_transport = !via.starts_with("payload");
                 let mut final_status = "INSTALLED".to_string();
+                let mut err_msg = String::new();
                 if is_http_transport {
                     let started = std::time::Instant::now();
+                    let mut last_ps4_poll = std::time::Instant::now();
                     let mut seen_bytes = false;
-                    while started.elapsed().as_secs() < stall_timeout {
+                    loop {
                         if q_cancelled.load(Ordering::SeqCst) || item_cancelled.load(Ordering::SeqCst) {
                             final_status = "CANCELLED".into();
                             break;
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                        if let Some((sent, total, bps, _idle)) = srv.get_telemetry(&item.id) {
-                            if sent > 0 {
+
+                        let mut idle_sec = started.elapsed().as_secs_f64();
+                        let mut pct_now = 0.0f32;
+                        let mut speed_now = 0.0f64;
+                        let mut eta_now = 0u64;
+                        let mut done_by_http = false;
+
+                        if let Some((sent_max, total, bps, idle)) = srv.get_telemetry(&item.id) {
+                            idle_sec = idle;
+                            if sent_max > 0 {
                                 seen_bytes = true;
-                                let pct = if total > 0 { (sent as f32 / total as f32) * 100.0 } else { 0.0 };
-                                let mbps = (bps as f64) / (1024.0 * 1024.0);
-                                let eta = if bps > 0 && total > sent { (total - sent) / bps } else { 0 };
-                                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                                if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
-                                    it.progress = pct;
-                                    it.speed_mbps = mbps;
-                                    it.eta_sec = eta;
+                                pct_now = if total > 0 { ((sent_max as f32 / total as f32) * 100.0).min(99.9) } else { 0.0 };
+                                speed_now = (bps as f64) / (1024.0 * 1024.0);
+                                eta_now = if bps > 0 && total > sent_max { (total - sent_max) / bps } else { 0 };
+                                self.host.emit_event(UserEvent::TaskbarProgress { done: sent_max, total, tip: APP_NAME.to_string() });
+                                if total > 0 && sent_max >= total {
+                                    done_by_http = true;
                                 }
-                                drop(g);
-                                self.host.emit_event(UserEvent::TaskbarProgress { done: sent, total, tip: APP_NAME.to_string() });
-                                self.push_state();
-                                if sent >= total { break; }
                             }
                         }
-                    }
-                    if !seen_bytes && final_status == "INSTALLED" {
-                        final_status = "UNCONFIRMED".into();
+
+                        // Poll true PS4 BGFT status every 2 seconds (prevents premature 20s exit & false delete!)
+                        let mut ps4_done = false;
+                        let mut ps4_failed = false;
+                        if let Some(rtid) = tid {
+                            if done_by_http || last_ps4_poll.elapsed().as_secs() >= 2 {
+                                last_ps4_poll = std::time::Instant::now();
+                                if let Ok((ps4_pct, ps4_state)) = ps4_client::get_task_progress(&console.ip, via_port, rtid).await {
+                                    if ps4_pct > pct_now { pct_now = ps4_pct; }
+                                    let low_st = ps4_state.to_ascii_lowercase();
+                                    if low_st.contains("completed") || low_st.contains("installed") {
+                                        ps4_done = true;
+                                    } else if low_st.starts_with("err:") || low_st.contains("error") {
+                                        ps4_failed = true;
+                                        err_msg = ps4_state;
+                                    }
+                                }
+                            }
+                        } else if done_by_http {
+                            ps4_done = true;
+                        }
+
+                        {
+                            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                                if pct_now > it.progress { it.progress = pct_now; }
+                                it.speed_mbps = speed_now;
+                                it.eta_sec = eta_now;
+                            }
+                        }
+                        self.push_state();
+
+                        if ps4_done {
+                            final_status = "INSTALLED".into();
+                            break;
+                        }
+                        if ps4_failed {
+                            final_status = "ERROR".into();
+                            break;
+                        }
+                        if !seen_bytes && started.elapsed().as_secs() >= stall_timeout {
+                            final_status = "UNCONFIRMED".into();
+                            break;
+                        }
+                        if seen_bytes && idle_sec >= (stall_timeout as f64) * 2.0 {
+                            final_status = if done_by_http && tid.is_none() { "INSTALLED".into() } else { "UNCONFIRMED".into() };
+                            break;
+                        }
                     }
                 }
+                let err_dec = if !err_msg.is_empty() { ps4_tools::decode_ps4_error(&err_msg) } else { None };
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
                     it.status = final_status.clone();
                     if final_status == "INSTALLED" { it.progress = 100.0; }
                     it.task_id = tid;
-                    it.message = via;
+                    it.message = if err_msg.is_empty() { via } else { err_msg };
+                    if let Some(d) = err_dec {
+                        it.error_code = d.code;
+                        it.error_hint = d.fix;
+                    }
                 }
                 drop(g);
-                if delete_after && final_status == "INSTALLED" {
+                if delete_after && final_status == "INSTALLED" && item.source_kind == "file" {
                     let _ = fs::remove_file(&item.path);
                 }
             }
             Err(e) => {
-                self.log("ERROR", &format!("Send failed for {}: {e}", item.title));
+                let es = e.to_string();
+                let dec = ps4_tools::decode_ps4_error(&es);
+                self.log("ERROR", &format!("Send failed for {}: {es}", item.title));
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
                     it.status = "ERROR".into();
-                    it.message = e.to_string();
+                    it.message = es;
+                    if let Some(d) = dec {
+                        it.error_code = d.code;
+                        it.error_hint = d.fix;
+                    }
                 }
             }
         }

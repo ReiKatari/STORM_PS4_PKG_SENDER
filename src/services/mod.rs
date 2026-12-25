@@ -1,12 +1,14 @@
 pub mod backport;
 pub mod ftp_client;
 pub mod goldhen;
+pub mod goldhen_hub;
 pub mod http_pkg_server;
 pub mod patches;
 pub mod pipeline;
 pub mod pkg;
 pub mod portals;
 pub mod ps4_client;
+pub mod ps4_tools;
 pub mod rutracker;
 pub mod saves;
 pub mod torrent_engine;

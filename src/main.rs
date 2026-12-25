@@ -71,6 +71,9 @@ impl HostBridge for WinHost {
             UserEvent::OpenAuthBrowser { site, url } => {
                 self.emit_sse("action", json!({ "action": "authBrowser", "site": site, "url": url }));
             }
+            UserEvent::KlogLine(v) => {
+                self.emit_sse("klog_line", (**v).clone());
+            }
             _ => {}
         }
         let _ = self.proxy.send_event(event);
@@ -88,8 +91,12 @@ impl HostBridge for WinHost {
                     dlg = dlg.add_filter("Archives", &["zip", "7z", "rar", "tar", "zst", "001"]);
                 } else if m == "backup" {
                     dlg = dlg.add_filter("Save Backups", &["zip"]);
+                } else if m == "fpkgi" {
+                    dlg = dlg.add_filter("FPKGi JSON", &["json"]);
+                } else if m == "archive_stream" {
+                    dlg = dlg.add_filter("Uncompressed ZIP PKGs", &["zip"]);
                 } else {
-                    dlg = dlg.add_filter("PS4 Packages", &["pkg"]);
+                    dlg = dlg.add_filter("PS4 Packages", &["pkg", "zip"]);
                 }
                 dlg.pick_files()
             })
@@ -126,9 +133,9 @@ impl HostBridge for WinHost {
                     "downloads" => g.settings.download_dir = s,
                     "extract" => g.settings.extract_dir = s,
                     "saves" => g.settings.save_backup_dir = s,
-                    "backportOut" => {
+                    "backportOut" | "dumpOut" | "dbRestore" => {
                         drop(g);
-                        ctrl.host.emit_event(UserEvent::ExternalArg(format!("picked:backportOut:{s}")));
+                        ctrl.host.emit_event(UserEvent::ExternalArg(format!("picked:{target}:{s}")));
                         return;
                     }
                     _ => g.settings.download_dir = s,

@@ -42,6 +42,7 @@ impl HostBridge for AndroidHostBridge {
                 self.emit("update_download", json!({ "downloaded": downloaded, "total": total, "percent": percent, "status": status }));
             }
             UserEvent::OpenAuthBrowser { site, url } => self.emit("action", json!({ "action": "authBrowser", "site": site, "url": url })),
+            UserEvent::KlogLine(v) => self.emit("klog_line", *v),
             UserEvent::ExternalArg(s) => self.emit("picked", json!(s)),
             _ => {}
         }
@@ -160,6 +161,32 @@ pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_onAuthCookies(
     let ua = jstr(&mut env, user_agent);
     if !ck.is_empty() {
         h.ctrl.apply_auth_cookies(&s, &ck, &ua);
+    }
+}
+
+static EXTERNAL_ROOTS: OnceLock<std::sync::Mutex<Vec<String>>> = OnceLock::new();
+
+pub fn android_extra_roots() -> Vec<String> {
+    EXTERNAL_ROOTS
+        .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_setExternalStorageRoots(
+    mut env: JNIEnv,
+    _class: JClass,
+    roots_json: JString,
+) {
+    let raw = jstr(&mut env, roots_json);
+    if let Ok(list) = serde_json::from_str::<Vec<String>>(&raw) {
+        let mut g = EXTERNAL_ROOTS
+            .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        *g = list;
     }
 }
 

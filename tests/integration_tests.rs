@@ -134,7 +134,7 @@ fn test_sfo_and_pkg_inplace_rename_digest() {
 
 #[test]
 fn test_real_installer_pkg_metadata() {
-    let real_pkg = PathBuf::from(r"f:\STORM PS4 PKG INSTALLER\Files\STORM_PS4_PKG_INSTALLER_2.0.0.pkg");
+    let real_pkg = PathBuf::from(r"f:\STORM PS4 PKG INSTALLER\Files\STORM_PS4_PKG_INSTALLER_2.1.0.pkg");
     if !real_pkg.exists() {
         eprintln!("Skipping real PKG check (not found)");
         return;
@@ -143,7 +143,7 @@ fn test_real_installer_pkg_metadata() {
     println!("REAL PKG META: {:?}", meta);
     assert!(meta.valid, "Real PKG should be valid: {:?}", meta.validation_error);
     assert_eq!(meta.title_id, "SPPI01313");
-    assert_eq!(meta.version, "2.0.0");
+    assert_eq!(meta.version, "2.1.0");
     assert!(meta.title.contains("STORM PS4 PKG INSTALLER"));
 }
 
@@ -282,6 +282,10 @@ fn test_pkg_languages_pubtool_and_advisories_and_goldhen_allowlist() {
         creation_date: "20.11.2024".into(), region: "US".into(), category: "UPDATE".into(),
         sfo_category: "gp".into(), min_fw: "9.00".into(), languages: vec!["RU".into()],
         has_rus: true, is_fpkg: true, parental_level: 0, vr_support: false,
+        pro_enhanced: true, hdr_support: true, keystone_present: false, keystone_sha256: String::new(),
+        source_kind: "file".into(), split_parts: vec![], archive_entry_offset: 0, archive_entry_size: 0,
+        proxy_url: String::new(), marriage_status: "unknown".into(), marriage_note: String::new(),
+        queue_warnings: vec![], error_code: String::new(), error_hint: String::new(),
         installed_status: String::new(), installed_ver: String::new(),
         latest_patch_ver: String::new(), latest_patch_fw: String::new(), latest_patch_size: 0,
         backport_hint: String::new(), size_bytes: 500 * 1024 * 1024, has_icon: false,
@@ -295,7 +299,8 @@ fn test_pkg_languages_pubtool_and_advisories_and_goldhen_allowlist() {
     });
     let patch = OfficialPatchInfo {
         title_id: "CUSA34384".into(), official_title: "GOW".into(), latest_version: "06.05".into(),
-        latest_fw: "12.50".into(), latest_size_bytes: 24_000_000_000, fetched_at: 0,
+        latest_fw: "12.50".into(), latest_size_bytes: 24_000_000_000,
+        changeinfo_url: String::new(), changelog: vec![], fetched_at: 0,
     };
     compute_item_advisories(&mut item, &HashSet::new(), &installed, Some(&patch), "6.72", true, 25 * 1024 * 1024);
     assert_eq!(item.installed_status, "newer_patch");
@@ -526,4 +531,319 @@ async fn test_live_portals_smoke() {
         let detail = portals::fetch_portal_detail("dlpsgame", &first.url, "", "").await.unwrap();
         println!("dlpsgame detail: title={} links={}", detail.title, detail.links.len());
     }
+}
+
+#[test]
+fn test_fself_and_module_param_patching() {
+    use storm_ps4_sender_core::services::backport::{patch_elf_bytes_in_memory, patch_elf_firmware};
+
+    // 1. In-memory ELF64 with PT_SCE_MODULE_PARAM (0x61000002, sdk_ver at p_offset + 0x0C)
+    let mut elf = vec![0u8; 0x200];
+    elf[0..4].copy_from_slice(b"\x7FELF");
+    elf[32..40].copy_from_slice(&64u64.to_le_bytes());
+    elf[54..56].copy_from_slice(&56u16.to_le_bytes());
+    elf[56..58].copy_from_slice(&1u16.to_le_bytes());
+    elf[64..68].copy_from_slice(&0x6100_0002u32.to_le_bytes());
+    elf[72..80].copy_from_slice(&0x100u64.to_le_bytes());
+    elf[96..104].copy_from_slice(&0x20u64.to_le_bytes());
+    elf[0x10C..0x110].copy_from_slice(&0x1202_0000u32.to_le_bytes());
+    assert_eq!(patch_elf_bytes_in_memory(&mut elf, 0x0900_0000), 1);
+    assert_eq!(u32::from_le_bytes(elf[0x10C..0x110].try_into().unwrap()), 0x0900_0000);
+
+    // 2. Fake SELF (4F 15 3D 1D) file wrapping an embedded ELF64 patched via patch_elf_firmware
+    let dir = std::env::temp_dir().join(format!("storm_fself_test_{}", rand::random::<u32>()));
+    fs::create_dir_all(&dir).unwrap();
+    let fself_path = dir.join("eboot.bin");
+    let mut blob = vec![0u8; 0x300];
+    blob[0..4].copy_from_slice(&[0x4F, 0x15, 0x3D, 0x1D]);
+    // 3 segment table entries (3 * 32 = 0x60) at 0x20..0x80 so embedded ELF starts at base = 0x80
+    blob[0x18..0x1A].copy_from_slice(&3u16.to_le_bytes());
+    let base = 0x80usize;
+    let seg_off = (base + 0x100) as u64;
+    // Segment 0: blocked (0x800), unencrypted, uncompressed, ph index = 0 (bits 20..31)
+    blob[0x20..0x28].copy_from_slice(&0x800u64.to_le_bytes());
+    blob[0x28..0x30].copy_from_slice(&seg_off.to_le_bytes());
+    blob[0x30..0x38].copy_from_slice(&0x20u64.to_le_bytes());
+    blob[0x38..0x40].copy_from_slice(&0x20u64.to_le_bytes());
+    blob[base..base + 4].copy_from_slice(b"\x7FELF");
+    blob[base + 32..base + 40].copy_from_slice(&64u64.to_le_bytes());
+    blob[base + 54..base + 56].copy_from_slice(&56u16.to_le_bytes());
+    blob[base + 56..base + 58].copy_from_slice(&1u16.to_le_bytes());
+    let ph = base + 64;
+    blob[ph..ph + 4].copy_from_slice(&0x6100_0002u32.to_le_bytes());
+    blob[ph + 8..ph + 16].copy_from_slice(&0x100u64.to_le_bytes());
+    blob[ph + 32..ph + 40].copy_from_slice(&0x20u64.to_le_bytes());
+    blob[base + 0x10C..base + 0x110].copy_from_slice(&0x1202_0000u32.to_le_bytes());
+    fs::write(&fself_path, &blob).unwrap();
+
+    let n = patch_elf_firmware(&fself_path, "9.00").unwrap();
+    assert_eq!(n, 1, "Expected 1 PT_SCE_MODULE_PARAM patch inside FSELF");
+    let after = fs::read(&fself_path).unwrap();
+    assert_eq!(u32::from_le_bytes(after[base + 0x10C..base + 0x110].try_into().unwrap()), 0x0900_0000);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_strict_fpkg_retail_pro_hdr_and_keystone_roundtrip() {
+    use storm_ps4_sender_core::services::pkg::{extract_pkg_keystone, inject_pkg_keystone_inplace, validate_pkg_deep};
+
+    // Build SFO with ATTRIBUTE (PRO 0x00800000) and ATTRIBUTE2 (HDR 0x2)
+    let mut keys = Vec::new();
+    let mut data = Vec::new();
+    let mut entries = Vec::new();
+    let items: Vec<(&str, u16, Vec<u8>, usize)> = vec![
+        ("APP_VER", 0x0204, b"01.00".to_vec(), 8),
+        ("ATTRIBUTE", 0x0404, 0x0080_0000u32.to_le_bytes().to_vec(), 4),
+        ("ATTRIBUTE2", 0x0404, 0x0000_0002u32.to_le_bytes().to_vec(), 4),
+        ("CATEGORY", 0x0204, b"gd".to_vec(), 4),
+        ("TITLE", 0x0204, b"Pro HDR Game".to_vec(), 64),
+        ("TITLE_ID", 0x0204, b"CUSA99999".to_vec(), 12),
+    ];
+    for (k, fmt, val, max_len) in &items {
+        let key_off = keys.len() as u16;
+        keys.extend_from_slice(k.as_bytes());
+        keys.push(0);
+        let data_off = data.len() as u32;
+        let mut slot = vec![0u8; *max_len];
+        let copy_len = val.len().min(*max_len - (*fmt == 0x0204) as usize);
+        slot[..copy_len].copy_from_slice(&val[..copy_len]);
+        data.extend_from_slice(&slot);
+        let dlen = if *fmt == 0x0404 { 4 } else { (copy_len + 1) as u32 };
+        entries.push((key_off, *fmt, dlen, *max_len as u32, data_off));
+    }
+    while keys.len() % 4 != 0 { keys.push(0); }
+    let koff = 20u32 + (entries.len() as u32) * 16;
+    let doff = koff + keys.len() as u32;
+    let mut sfo = Vec::new();
+    sfo.extend_from_slice(b"\x00PSF");
+    sfo.extend_from_slice(&0x0000_0101u32.to_le_bytes());
+    sfo.extend_from_slice(&koff.to_le_bytes());
+    sfo.extend_from_slice(&doff.to_le_bytes());
+    sfo.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (k, f, l, m, d) in entries {
+        sfo.extend_from_slice(&k.to_le_bytes());
+        sfo.extend_from_slice(&f.to_le_bytes());
+        sfo.extend_from_slice(&l.to_le_bytes());
+        sfo.extend_from_slice(&m.to_le_bytes());
+        sfo.extend_from_slice(&d.to_le_bytes());
+    }
+    sfo.extend_from_slice(&keys);
+    sfo.extend_from_slice(&data);
+
+    let make_pkg = |path: &PathBuf, pkg_flags: u32, ks_bytes: &[u8]| {
+        let table_off = 0x200u32;
+        let entry_count = 3u32; // 0x0001 digests, 0x0010 keystone, 0x1000 param.sfo
+        let digests_off = 0x280u32;
+        let ks_off = 0x320u32;
+        let sfo_off = 0x380u32;
+        let total = sfo_off as usize + sfo.len();
+        let mut buf = vec![0u8; total];
+        buf[0..4].copy_from_slice(b"\x7FCNT");
+        buf[0x04..0x08].copy_from_slice(&pkg_flags.to_be_bytes());
+        buf[0x10..0x14].copy_from_slice(&entry_count.to_be_bytes());
+        buf[0x18..0x1C].copy_from_slice(&table_off.to_be_bytes());
+        let cid = b"EP0001-CUSA99999_00-PROHDRTEST000000";
+        buf[0x40..0x40 + cid.len()].copy_from_slice(cid);
+
+        // 0x0001 digests
+        let e0 = table_off as usize;
+        buf[e0..e0 + 4].copy_from_slice(&0x0001u32.to_be_bytes());
+        buf[e0 + 16..e0 + 20].copy_from_slice(&digests_off.to_be_bytes());
+        buf[e0 + 20..e0 + 24].copy_from_slice(&(entry_count * 32).to_be_bytes());
+        // 0x0010 keystone
+        let e1 = e0 + 32;
+        buf[e1..e1 + 4].copy_from_slice(&0x0010u32.to_be_bytes());
+        buf[e1 + 16..e1 + 20].copy_from_slice(&ks_off.to_be_bytes());
+        buf[e1 + 20..e1 + 24].copy_from_slice(&(ks_bytes.len() as u32).to_be_bytes());
+        // 0x1000 param.sfo
+        let e2 = e0 + 64;
+        buf[e2..e2 + 4].copy_from_slice(&0x1000u32.to_be_bytes());
+        buf[e2 + 16..e2 + 20].copy_from_slice(&sfo_off.to_be_bytes());
+        buf[e2 + 20..e2 + 24].copy_from_slice(&(sfo.len() as u32).to_be_bytes());
+
+        buf[ks_off as usize..ks_off as usize + ks_bytes.len()].copy_from_slice(ks_bytes);
+        buf[sfo_off as usize..sfo_off as usize + sfo.len()].copy_from_slice(&sfo);
+        let h_ks = Sha256::digest(ks_bytes);
+        let h_sfo = Sha256::digest(&sfo);
+        buf[digests_off as usize + 32..digests_off as usize + 64].copy_from_slice(&h_ks);
+        buf[digests_off as usize + 64..digests_off as usize + 96].copy_from_slice(&h_sfo);
+        fs::write(path, buf).unwrap();
+    };
+
+    let dir = std::env::temp_dir().join(format!("storm_ks_test_{}", rand::random::<u32>()));
+    fs::create_dir_all(&dir).unwrap();
+    let retail_p = dir.join("retail.pkg");
+    let fpkg_p = dir.join("fpkg.pkg");
+    let ks_a = vec![0x42u8; 64];
+    let ks_b = vec![0x7Au8; 64];
+    make_pkg(&retail_p, 0x0000_0000, &ks_a);
+    make_pkg(&fpkg_p, 0x8000_0000, &ks_a);
+
+    let m_ret = parse_pkg_metadata(&retail_p).unwrap();
+    assert!(!m_ret.is_fpkg, "Retail PKG with pkg_flags=0 and no PUBTOOLINFO img_type=0 must NOT be FPKG");
+    assert!(m_ret.pro_enhanced);
+    assert!(m_ret.hdr_support);
+    assert!(m_ret.keystone_present);
+
+    let m_fpkg = parse_pkg_metadata(&fpkg_p).unwrap();
+    assert!(m_fpkg.is_fpkg);
+    assert_eq!(extract_pkg_keystone(&fpkg_p).unwrap(), ks_a);
+
+    let rep = validate_pkg_deep(&fpkg_p).unwrap();
+    assert!(rep.valid, "Expected valid report: {:?}", rep.issues);
+    assert!(rep.is_fpkg);
+    assert!(rep.keystone_present);
+    assert_eq!(rep.digests_failed, 0);
+
+    inject_pkg_keystone_inplace(&fpkg_p, &ks_b).unwrap();
+    assert_eq!(extract_pkg_keystone(&fpkg_p).unwrap(), ks_b);
+
+    let rep2 = validate_pkg_deep(&fpkg_p).unwrap();
+    assert!(rep2.valid, "Report after keystone inject should remain valid: {:?}", rep2.issues);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn test_split_pkg_zip_store_range_and_catalog_api() {
+    use storm_ps4_sender_core::services::http_pkg_server::{PkgSource, VirtualPkgEntry};
+
+    let dir = std::env::temp_dir().join(format!("storm_vpkg_test_{}", rand::random::<u32>()));
+    fs::create_dir_all(&dir).unwrap();
+
+    // Split PKG (2 parts of 64 KB each)
+    let p0 = dir.join("game_0.pkg");
+    let p1 = dir.join("game_1.pkg");
+    let full_data: Vec<u8> = (0..(128 * 1024)).map(|i| (i % 253) as u8).collect();
+    fs::write(&p0, &full_data[..65536]).unwrap();
+    fs::write(&p1, &full_data[65536..]).unwrap();
+
+    // Store ZIP containing payload.pkg
+    let zpath = dir.join("bundle.zip");
+    let zdata: Vec<u8> = (0..(32 * 1024)).map(|i| ((i * 7) % 251) as u8).collect();
+    {
+        let f = File::create(&zpath).unwrap();
+        let mut zw = zip::ZipWriter::new(f);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        zw.start_file("payload.pkg", opts).unwrap();
+        zw.write_all(&zdata).unwrap();
+        zw.finish().unwrap();
+    }
+    let zf = File::open(&zpath).unwrap();
+    let mut za = zip::ZipArchive::new(zf).unwrap();
+    let ze = za.by_name("payload.pkg").unwrap();
+    let data_off = ze.data_start();
+    let data_len = ze.size();
+
+    let srv = HttpPkgServer::start(0).await.unwrap();
+    let split_entry = VirtualPkgEntry {
+        id: "split1".into(),
+        title: "Split Game".into(),
+        title_id: "CUSA11111".into(),
+        category: "GAME".into(),
+        file_name: "game.pkg".into(),
+        total_bytes: full_data.len() as u64,
+        source: PkgSource::SplitFiles(vec![(p0, 65536), (p1, 65536)]),
+    };
+    let zip_entry = VirtualPkgEntry {
+        id: "zip1".into(),
+        title: "Zip Store Game".into(),
+        title_id: "CUSA22222".into(),
+        category: "GAME".into(),
+        file_name: "payload.pkg".into(),
+        total_bytes: data_len,
+        source: PkgSource::ZipStoreEntry { archive: zpath.clone(), data_offset: data_off, data_len },
+    };
+    let u_split = srv.url_for_entry("127.0.0.1", split_entry.clone());
+    let u_zip = srv.url_for_entry("127.0.0.1", zip_entry.clone());
+    srv.set_catalog_entry(split_entry);
+    srv.set_catalog_entry(zip_entry);
+
+    let client = reqwest::Client::new();
+    // Cross-boundary range request across part 0 -> part 1!
+    let r1 = client.get(&u_split).header("Range", "bytes=65000-66099").send().await.unwrap();
+    assert_eq!(r1.status().as_u16(), 206);
+    assert_eq!(&r1.bytes().await.unwrap()[..], &full_data[65000..66100]);
+
+    // Store ZIP range request
+    let r2 = client.get(&u_zip).header("Range", "bytes=512-2559").send().await.unwrap();
+    assert_eq!(r2.status().as_u16(), 206);
+    assert_eq!(&r2.bytes().await.unwrap()[..], &zdata[512..2560]);
+
+    // GET /api/catalog
+    let cat_url = format!("http://127.0.0.1:{}/api/catalog", srv.port);
+    let r3 = client.get(&cat_url).send().await.unwrap();
+    assert_eq!(r3.status().as_u16(), 200);
+    let body = r3.text().await.unwrap();
+    assert!(body.contains("CUSA11111") && body.contains("CUSA22222"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_queue_intelligence_errors_goldhen_hub_fpkgi_changeinfo() {
+    use std::collections::BTreeMap;
+    use storm_ps4_sender_core::models::PkgItem;
+    use storm_ps4_sender_core::services::goldhen_hub::{is_official_goldhen_hub_url, GoldHenConfig, PluginsIniDoc};
+    use storm_ps4_sender_core::services::patches::{detect_queue_intelligence, parse_changeinfo_xml};
+    use storm_ps4_sender_core::services::ps4_tools::{decode_ps4_error, parse_fpkgi_json};
+
+    let make_item = |id: &str, tid: &str, cat: &str, ver: &str, reg: &str, ks: &str| PkgItem {
+        id: id.into(), path: String::new(), file_name: format!("{id}.pkg"), title: "Game".into(),
+        title_id: tid.into(), content_id: String::new(), version: ver.into(),
+        app_ver: ver.into(), pkg_ver: "01.00".into(), sdk_ver: "9.00".into(),
+        creation_date: String::new(), region: reg.into(), category: cat.into(),
+        sfo_category: String::new(), min_fw: "9.00".into(), languages: vec![],
+        has_rus: false, is_fpkg: true, parental_level: 0, vr_support: false,
+        pro_enhanced: false, hdr_support: false, keystone_present: !ks.is_empty(),
+        keystone_sha256: ks.into(), source_kind: "file".into(), split_parts: vec![],
+        archive_entry_offset: 0, archive_entry_size: 0, proxy_url: String::new(),
+        marriage_status: "unknown".into(), marriage_note: String::new(), queue_warnings: vec![],
+        error_code: String::new(), error_hint: String::new(), installed_status: String::new(),
+        installed_ver: String::new(), latest_patch_ver: String::new(), latest_patch_fw: String::new(),
+        latest_patch_size: 0, backport_hint: String::new(), size_bytes: 100, has_icon: false,
+        pinned: false, alias: String::new(), status: "IDLE".into(), progress: 0.0,
+        speed_mbps: 0.0, eta_sec: 0, task_id: None, message: String::new(), valid: true,
+    };
+
+    let mut q = vec![
+        make_item("b1", "CUSA00001", "GAME", "01.00", "US", "aaaa"),
+        make_item("u1", "CUSA00001", "UPDATE", "01.05", "US", "bbbb"),
+        make_item("u2", "CUSA00001", "UPDATE", "01.06", "US", "aaaa"),
+        make_item("d1", "CUSA00002", "DLC", "01.00", "EU", "cccc"),
+    ];
+    detect_queue_intelligence(&mut q);
+    assert_eq!(q[1].marriage_status, "mismatch");
+    assert_eq!(q[2].marriage_status, "ok");
+    assert!(q[1].queue_warnings.iter().any(|w| w.starts_with("duplicate_patch:")));
+    assert!(q[3].queue_warnings.iter().any(|w| w.starts_with("region_mismatch:")));
+
+    // Error decoder
+    let err = decode_ps4_error("BGFT failed: CE-36434-0 during install").unwrap();
+    assert_eq!(err.code, "CE-36434-0");
+    assert!(decode_ps4_error("all good").is_none());
+
+    // GoldHEN Hub allowlist & config.ini / plugins.ini roundtrip
+    assert!(is_official_goldhen_hub_url("https://raw.githubusercontent.com/GoldHEN/GoldHEN_Patch_Repository/main/patches/xml/CUSA00001.xml"));
+    assert!(!is_official_goldhen_hub_url("https://untrusted.example.com/patch.xml"));
+    let mut cfg = GoldHenConfig::parse("[GoldHEN]\nFTPServer=1\nfan_threshold=68\n");
+    let mut upd = BTreeMap::new();
+    upd.insert("fan_threshold".to_string(), "72".to_string());
+    let saved_ini = cfg.apply_and_serialize(&upd);
+    assert!(saved_ini.contains("fan_threshold = 72") && saved_ini.contains("FTPServer=1"));
+    let pdoc = PluginsIniDoc::parse("[default]\n/data/GoldHEN/plugins/game_patch.prx\n");
+    assert_eq!(pdoc.sections.get("default").map(|v| v.len()), Some(1));
+
+    // FPKGi JSON parser
+    let fpkgi_json = r#"{"DATA":{"https://cdn.example.com/gow.pkg":{"title_id":"CUSA34384","name":"God of War Ragnarok","region":"US","version":"01.00","size":84000000000,"category":"GAME"}}}"#;
+    let fp = parse_fpkgi_json(fpkgi_json).unwrap();
+    assert_eq!(fp.len(), 1);
+    assert_eq!(fp[0].title_id, "CUSA34384");
+    assert_eq!(fp[0].pkg_url, "https://cdn.example.com/gow.pkg");
+
+    // Sony changeinfo.xml parser
+    let ci_xml = r#"<changeinfo><changes app_ver="06.05">Stability fixes and 60 FPS polish</changes><changes app_ver="05.05">New Game Plus</changes></changeinfo>"#;
+    let ci = parse_changeinfo_xml(ci_xml);
+    assert_eq!(ci.len(), 2);
+    assert_eq!(ci[0].0, "06.05");
 }

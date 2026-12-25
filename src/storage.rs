@@ -213,13 +213,28 @@ pub fn unprotect_secret(stored: &str) -> String {
     stored.to_string()
 }
 
+pub fn normalize_setting_lang(raw: &str) -> String {
+    if raw.trim().eq_ignore_ascii_case("auto") {
+        return "auto".to_string();
+    }
+    normalize_os_lang(raw)
+}
+
+pub fn resolve_effective_lang(raw: &str) -> String {
+    if raw.trim().is_empty() || raw.trim().eq_ignore_ascii_case("auto") {
+        detect_os_language()
+    } else {
+        normalize_os_lang(raw)
+    }
+}
+
 pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSettings {
     for cand in [&paths.settings_file, &paths.settings_bak] {
         if let Ok(txt) = fs::read_to_string(cand) {
             let clean = txt.trim_start_matches('\u{feff}');
             if let Ok(mut s) = serde_json::from_str::<AppSettings>(clean) {
                 s.version = crate::models::APP_VERSION.to_string();
-                s.language = normalize_os_lang(&s.language);
+                s.language = normalize_setting_lang(&s.language);
                 if s.download_dir.is_empty() {
                     s.download_dir = paths.downloads_dir.to_string_lossy().to_string();
                 }
@@ -233,9 +248,9 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
             }
         }
     }
-    let lang = fallback_lang.map(normalize_os_lang).unwrap_or_else(detect_os_language);
+    let _ = fallback_lang;
     AppSettings::default_with(
-        &lang,
+        "auto",
         paths.downloads_dir.to_string_lossy().to_string(),
         paths.extracted_dir.to_string_lossy().to_string(),
         paths.saves_dir.to_string_lossy().to_string(),
