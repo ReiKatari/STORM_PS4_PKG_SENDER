@@ -1,6 +1,6 @@
 [package]
 name = "storm_ps4_pkg_sender"
-version = "2.3.3"
+version = "2.3.4"
 edition = "2021"
 description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, and saves manager"
 
@@ -44,7 +44,7 @@ encoding_rs = "0.8"
 chardetng = "1.0"
 
 # HTTP client (pure Rust TLS - works identically on Windows & Android)
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies", "gzip", "brotli", "deflate"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "cookies", "gzip", "brotli", "deflate", "socks"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = "0.26"
 webpki-roots = "1.0"

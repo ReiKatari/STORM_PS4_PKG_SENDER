@@ -70,128 +70,128 @@ window.StormGuide = (function () {
       [["Five portals and FPKGi", "Switch between dlpsgame, catorrent, ps4torrent, torfiles, pshome, and FPKGi JSON feed loader."], ["Auth and filters", "Sign in to pshome.org when needed, filter PS4 catalogs, and toggle automatic cleanup after installation."], ["Direct queue or stream", "Download and unpack archives at max speed or push direct FPKGi URLs straight into the PKG sender."]],
       [["Console tabs", "Move cleanly between Console and games, GoldHEN releases, Patches/Config/Plugins, Live klog, and DB backup."], ["Official GoldHEN only", "Fetch verified SiSTR0 releases from SiSTR0 Ko-fi (2.4b19.2) / GitHub with SHA-256 checks, plus 60 FPS patches and config.ini."], ["Power, klog and apps", "Launch, stop, dump or rename apps, monitor TCP 3232 klog, update blocker, fan threshold, and safe power actions."]],
       [["Load saves and trophies", "Read saves over GoldHEN FTP (2121), inspect Keystone presence, and optionally bundle trophies in backups."], ["Backup and restore", "Create compressed ZIP backups with Account ID and keystone SHA-256 manifests for safe recovery."], ["Transfer between consoles", "Move saves to another PS4 with Apollo Save Tool staging and automatic CE-33116-4 keystone mismatch checks."]],
-      [["Live spotlight tour", "Click Launch live tour anytime to highlight real buttons and controls directly inside the workspace."], ["Backport and FSELF patch", "Single or batch multi-FW backports (1.76 - 14.05) with in-memory Fake SELF patching and Base passcode extraction."], ["Remarry, keystone and USB", "Remarry update PKGs to a base game, extract or inject keystones, and prepare exFAT USB drives with PS4 folders."]],
-      [["Canonical settings", "Switch between Appearance, PS4 and network, Downloads and backport, Event log, and About."], ["Live appearance preview", "Hover or focus any of the 9 themes, 13 accents, or 11 fonts to preview changes before applying."], ["16 languages and updates", "Use Auto (system) or pick any language alphabetically, scale UI from 75% to 200%, and check GitHub or SGW updates."]],
+      [["Backport and FSELF patch", "Single or batch multi-FW backports (1.76 - 14.05) with in-memory Fake SELF patching, Popular HEN preset, and Base passcode extraction."], ["Remarry, keystone and USB", "Remarry update PKGs to a base game, extract or inject keystones, and prepare exFAT USB drives with PS4 folders."], ["param.sfo editor and validator", "Edit param.sfo values in-place without full rebuild and run deep PKG integrity validation."]],
+      [["Canonical settings", "Switch between Appearance, PS4 and network, Downloads and backport, Event log, and About."], ["Live appearance preview", "Hover or focus any of the 10 themes (including STORM MATRIX), 14 accents, or 11 fonts to preview changes before applying."], ["16 languages and updates", "Use Auto (system) or pick any language alphabetically, scale UI from 75% to 200%, and check GitHub or SGW updates."]],
     ],
     ru: [
       [["Сайдбар и карточка PS4", "Кнопка-бутерброд сворачивает меню. Внизу видны IP, порт, ПО, температура APU/SoC, диски и статусы сервисов."], ["Библиотека и потоки", "Добавляйте PKG, папки, split-части, ZIP без сжатия или прямые URL. Ищите по названию, коду и языку."], ["Таблица и диагностика", "Обложки, метки PRO/HDR/VR, проверка связки Base+Update, патчи Sony, дубликаты и расшифровка ошибок PS4."]],
       [["Пять порталов и FPKGi", "Переключайтесь между dlpsgame, catorrent, ps4torrent, torfiles, pshome и загрузчиком лент FPKGi JSON."], ["Авторизация и фильтры", "Входите на pshome.org при необходимости, ищите только игры PS4 и включайте автоудаление после установки."], ["Прямая очередь или поток", "Скачивайте и распаковывайте архивы на максимальной скорости или отправляйте ссылки FPKGi сразу в очередь."]],
       [["Вкладки консоли", "Переключайтесь между играми, загрузчиком GoldHEN, патчами/config/плагинами, живым klog и бэкапом БД."], ["Только официальный GoldHEN", "Загружайте релизы SiSTR0 с SiSTR0 Ko-fi (2.4b19.2) / GitHub с проверкой SHA-256, а также патчи 60 FPS и config.ini."], ["Питание, klog и игры", "Запуск, остановка, дамп и переименование игр, лог TCP 3232, блокер обновлений, порог кулера и питание."]],
       [["Сохранения и трофеи", "Загружайте сохранения по GoldHEN FTP (2121), проверяйте наличие Keystone и включайте трофеи в архив."], ["Бэкап и восстановление", "ZIP-копии хранят Account ID и SHA-256 keystone для безопасного восстановления без потери прогресса."], ["Перенос на другую PS4", "Переносите сохранения через Apollo Save Tool с автоматической проверкой риска ошибки CE-33116-4."]],
-      [["Интерактивный тур", "Нажмите «Запустить живой тур», чтобы подсветить реальные элементы управления прямо в интерфейсе."], ["Бэкпорт и FSELF", "Одиночный и пакетный бэкпорт (1.76 - 14.05) с патчем Fake SELF и извлечением passcode из Base PKG."], ["Remarry, keystone и USB", "Привязывайте патчи к базе, извлекайте и внедряйте keystone, готовьте USB/exFAT накопители для PS4."]],
-      [["Единые настройки", "Удобные вкладки: Оформление, PS4 и сеть, Загрузки и бэкпорт, Журнал событий и О программе."], ["Живой предпросмотр", "Наводите на любую из 9 тем, 13 акцентов и 11 шрифтов для мгновенного предпросмотра."], ["16 языков и обновления", "Автоопределение языка или ручной выбор, масштаб 75% - 200% и обновления с GitHub или SGW."]],
+      [["Бэкпорт и FSELF", "Одиночный и пакетный бэкпорт (1.76 - 14.05) с патчем Fake SELF, пресетом Популярные HEN и извлечением passcode из Base PKG."], ["Remarry, keystone и USB", "Привязывайте патчи к базе, извлекайте и внедряйте keystone, готовьте USB/exFAT накопители для PS4."], ["Редактор param.sfo и проверка", "Редактируйте param.sfo прямо внутри PKG без полной пересборки и запускайте глубокую проверку целостности."]],
+      [["Единые настройки", "Удобные вкладки: Оформление, PS4 и сеть, Загрузки и бэкпорт, Журнал событий и О программе."], ["Живой предпросмотр", "Наводите на любую из 10 тем (включая STORM MATRIX), 14 акцентов и 11 шрифтов для мгновенного предпросмотра."], ["16 языков и обновления", "Автоопределение языка или ручной выбор, масштаб 75% - 200% и обновления с GitHub или SGW."]],
     ],
     de: [
       [["Seitenleiste und PS4-Karte", "Menü per Hamburger-Button umschalten. Unten erscheinen IP, Port, FW, APU/SoC-Temperatur und Dienste."], ["Bibliothek und Streams", "PKGs, Ordner, Split-Dateien, ZIP-Streams oder direkte URLs hinzufügen und nach Titel, Code oder Sprache filtern."], ["Erweiterte Tabelle", "Cover, PRO/HDR/VR, Verknüpfungsprüfung, Sony-Patches, Duplikate und klickbare PS4-Fehlercodes."]],
       [["Fünf Portale und FPKGi", "Wechsle zwischen dlpsgame, catorrent, ps4torrent, torfiles, pshome und dem FPKGi-JSON-Feed."], ["Login und Filter", "Bei Bedarf bei pshome.org anmelden, PS4-Kataloge durchsuchen und Auto-Löschen umschalten."], ["Warteschlange oder Stream", "Archive schnell entpacken oder FPKGi-Links direkt an den PKG-Sender übergeben."]],
       [["Konsolen-Tabs", "Wechsle zwischen Spielen, GoldHEN, Patches/Config/Plugins, Live-klog und Datenbank-Backup."], ["Nur offizielles GoldHEN", "SiSTR0-Releases mit SHA-256 direkt von GitHub laden sowie 60-FPS-Patches und config.ini verwalten."], ["Strom, klog und Apps", "Apps starten, stoppen, dumpen oder umbenennen; TCP-3232-klog, Update-Blocker und Lüfterschwelle."]],
       [["Speicherstände und Trophäen", "Über GoldHEN FTP (2121) laden, Keystone prüfen und optional Trophäen mitsichern."], ["Backup und Wiederherstellung", "ZIP-Backups speichern Account ID und Keystone-SHA-256 für sichere Wiederherstellung."], ["Auf andere PS4 übertragen", "Mit Apollo-Staging und automatischer CE-33116-4-Keystone-Prüfung übertragen."]],
-      [["Interaktive Live-Tour", "Starte die Live-Tour, um echte Steuerelemente direkt im Fenster hervorzuheben."], ["Backport und FSELF", "Einzel- oder Stapel-Backports (1.76 - 14.05) mit Fake-SELF-Patch und Base-Passcode-Extraktion."], ["Remarry, Keystone und USB", "Updates mit Basisspielen verknüpfen, Keystones verwalten und exFAT-USB-Laufwerke vorbereiten."]],
-      [["Einheitliche Einstellungen", "Tabs für Darstellung, PS4 und Netzwerk, Downloads und Backport, Protokoll und Über."], ["Live-Vorschau", "9 Designs, 13 Akzente und 11 Schriftarten direkt beim Überfahren vorschauen."], ["16 Sprachen und Updates", "Auto-Systemsprache, Skalierung 75% - 200% und Updates via GitHub oder SGW."]],
+      [["Backport und FSELF", "Einzel- oder Stapel-Backports (1.76 - 14.05) mit Fake-SELF-Patch und Base-Passcode-Extraktion."], ["Remarry, Keystone und USB", "Updates mit Basisspielen verknüpfen, Keystones verwalten und exFAT-USB-Laufwerke vorbereiten."], ["param.sfo-Editor und Prüfer", "param.sfo direkt im PKG bearbeiten und tiefe PKG-Integritätsprüfung starten."]],
+      [["Einheitliche Einstellungen", "Tabs für Darstellung, PS4 und Netzwerk, Downloads und Backport, Protokoll und Über."], ["Live-Vorschau", "10 Designs, 14 Akzente und 11 Schriftarten direkt beim Überfahren vorschauen."], ["16 Sprachen und Updates", "Auto-Systemsprache, Skalierung 75% - 200% und Updates via GitHub oder SGW."]],
     ],
     es: [
       [["Barra lateral y tarjeta PS4", "Alterna el menú con el botón hamburguesa. Abajo ves IP, puerto, FW, temperatura APU/SoC y servicios."], ["Biblioteca y flujos", "Añade PKG, carpetas, archivos split, ZIP sin compresión o URLs directas y filtra por idioma o código."], ["Tabla enriquecida", "Portadas, PRO/HDR/VR, validación de vínculo, parches Sony, duplicados y decodificador de errores."]],
       [["Cinco portales y FPKGi", "Cambia entre dlpsgame, catorrent, ps4torrent, torfiles, pshome y feeds JSON de FPKGi."], ["Acceso y filtros", "Inicia sesión en pshome.org si hace falta, busca juegos PS4 y activa el borrado automático."], ["Cola o streaming directo", "Descarga y descomprime rápido o envía enlaces FPKGi directo a la cola."]],
       [["Pestañas de consola", "Juegos, descargas GoldHEN, parches/config/plugins, klog en vivo y respaldo de BD."], ["Solo GoldHEN oficial", "Descarga versiones de SiSTR0 con SHA-256 desde GitHub más parches 60 FPS y config.ini."], ["Energía, klog y apps", "Inicia, detiene, vuelca o renombra juegos; klog TCP 3232, bloqueador y umbral del ventilador."]],
       [["Guardados y trofeos", "Lee guardados por GoldHEN FTP (2121), verifica keystone e incluye trofeos opcionalmente."], ["Respaldo y restauración", "Copias ZIP con Account ID y SHA-256 del keystone para restaurar sin riesgos."], ["Transferir entre PS4", "Usa Apollo Save Tool con detección automática de conflictos CE-33116-4."]],
-      [["Recorrido en vivo", "Pulsa Iniciar recorrido para resaltar botones reales dentro de la aplicación."], ["Backport y FSELF", "Backport individual o por lotes (1.76 - 14.05) con parche Fake SELF y extracción de passcode."], ["Remarry, keystone y USB", "Vincula parches a la base, gestiona keystones y prepara unidades USB exFAT."]],
-      [["Ajustes unificados", "Apariencia, PS4 y red, Descargas y backport, Registro e Información."], ["Vista previa en vivo", "Pasa el cursor por los 9 temas, 13 acentos o 11 fuentes para previsualizar al instante."], ["16 idiomas y updates", "Detección automática de idioma, escala 75% - 200% y espejos GitHub o SGW."]],
+      [["Backport y FSELF", "Backport individual o por lotes (1.76 - 14.05) con parche Fake SELF y extracción de passcode."], ["Remarry, keystone y USB", "Vincula parches a la base, gestiona keystones y prepara unidades USB exFAT."], ["Editor param.sfo y validador", "Edita param.sfo directamente en el PKG y ejecuta la validación profunda de integridad."]],
+      [["Ajustes unificados", "Apariencia, PS4 y red, Descargas y backport, Registro e Información."], ["Vista previa en vivo", "Pasa el cursor por los 10 temas, 14 acentos o 11 fuentes para previsualizar al instante."], ["16 idiomas y updates", "Detección automática de idioma, escala 75% - 200% y espejos GitHub o SGW."]],
     ],
     fr: [
       [["Barre latérale et carte PS4", "Repliez le menu via le bouton hamburger. La carte affiche IP, port, FW, température APU/SoC et services."], ["Bibliothèque et flux", "Ajoutez des PKG, dossiers, fichiers split, ZIP ou URL directes et filtrez par titre, code ou langue."], ["Tableau complet", "Jaquettes, PRO/HDR/VR, vérification de lien, patchs Sony, doublons et décodeur d'erreurs."]],
       [["Cinq portails et FPKGi", "Basculez entre dlpsgame, catorrent, ps4torrent, torfiles, pshome et le flux JSON FPKGi."], ["Connexion et filtres", "Connectez-vous à pshome.org si requis, filtrez les jeux PS4 et gérez la suppression auto."], ["File ou flux direct", "Extrayez vite vos archives ou envoyez directement les liens FPKGi vers la file PKG."]],
       [["Onglets console", "Jeux, GoldHEN, patchs/config/plugins, klog en direct et sauvegarde de base de données."], ["GoldHEN officiel uniquement", "Versions SiSTR0 vérifiées SHA-256 depuis GitHub, patchs 60 FPS et config.ini."], ["Alimentation, klog et apps", "Lancer, arrêter, dumper ou renommer; klog TCP 3232, bloqueur MAJ et seuil ventilateur."]],
       [["Sauvegardes et trophées", "Lisez via GoldHEN FTP (2121), vérifiez keystone et incluez les trophées si voulu."], ["Sauvegarde et restauration", "Archives ZIP avec Account ID et SHA-256 du keystone."], ["Transfert entre PS4", "Transfert Apollo Save Tool avec alerte automatique CE-33116-4."]],
-      [["Visite interactive", "Lancez la visite pour surligner les vrais contrôles dans l'interface."], ["Backport et FSELF", "Backport simple ou par lot (1.76 - 14.05) avec patch Fake SELF et passcode de base."], ["Remarry, keystone et USB", "Associez les patchs à la base, gérez les keystones et préparez vos clés USB exFAT."]],
-      [["Paramètres unifiés", "Apparence, PS4 et réseau, Téléchargements et backport, Journal et À propos."], ["Aperçu en direct", "Survolez les 9 thèmes, 13 accents ou 11 polices pour prévisualiser instantanément."], ["16 langues et mises à jour", "Langue système auto, échelle 75% - 200% et miroirs GitHub ou SGW."]],
+      [["Backport et FSELF", "Backport simple ou par lot (1.76 - 14.05) avec patch Fake SELF et passcode de base."], ["Remarry, keystone et USB", "Associez les patchs à la base, gérez les keystones et préparez vos clés USB exFAT."], ["Éditeur param.sfo et vérif.", "Modifiez param.sfo sur place sans reconstruire et lancez la vérification approfondie PKG."]],
+      [["Paramètres unifiés", "Apparence, PS4 et réseau, Téléchargements et backport, Journal et À propos."], ["Aperçu en direct", "Survolez les 10 thèmes, 14 accents ou 11 polices pour prévisualiser instantanément."], ["16 langues et mises à jour", "Langue système auto, échelle 75% - 200% et miroirs GitHub ou SGW."]],
     ],
     it: [
       [["Barra laterale e scheda PS4", "Comprimi il menu col pulsante hamburger. In basso trovi IP, porta, FW, temperatura APU/SoC e servizi."], ["Libreria e stream", "Aggiungi PKG, cartelle, file split, ZIP o URL diretti e filtra per titolo, codice o lingua."], ["Tabella completa", "Copertine, PRO/HDR/VR, controllo collegamento, patch Sony, duplicati e decodifica errori."]],
       [["Cinque portali e FPKGi", "Passa tra dlpsgame, catorrent, ps4torrent, torfiles, pshome e feed JSON FPKGi."], ["Login e filtri", "Accedi a pshome.org se richiesto, cerca giochi PS4 e attiva l'eliminazione automatica."], ["Coda o stream diretto", "Estrai archivi velocemente o invia link FPKGi direttamente nella coda PKG."]],
       [["Schede console", "Giochi, GoldHEN, patch/config/plugin, klog live e backup database."], ["Solo GoldHEN ufficiale", "Release SiSTR0 con SHA-256 da GitHub più patch 60 FPS e config.ini."], ["Energia, klog e app", "Avvia, ferma, dumpa o rinomina; klog TCP 3232, blocco update e soglia ventola."]],
       [["Salvataggi e trofei", "Leggi via GoldHEN FTP (2121), verifica keystone e includi trofei su richiesta."], ["Backup e ripristino", "Archivi ZIP con Account ID e SHA-256 del keystone."], ["Trasferimento tra PS4", "Staging Apollo Save Tool con controllo automatico CE-33116-4."]],
-      [["Tour live", "Avvia il tour per evidenziare i controlli reali dentro l'interfaccia."], ["Backport e FSELF", "Backport singolo o multiplo (1.76 - 14.05) con patch Fake SELF ed estrazione passcode."], ["Remarry, keystone e USB", "Collega update al gioco base, gestisci keystone e prepara USB exFAT."]],
-      [["Impostazioni unificate", "Aspetto, PS4 e rete, Download e backport, Registro e Info."], ["Anteprima live", "Passa sui 9 temi, 13 accenti o 11 font per vedere l'effetto in tempo reale."], ["16 lingue e aggiornamenti", "Lingua sistema automatica, scala 75% - 200% e mirror GitHub o SGW."]],
+      [["Backport e FSELF", "Backport singolo o multiplo (1.76 - 14.05) con patch Fake SELF ed estrazione passcode."], ["Remarry, keystone e USB", "Collega update al gioco base, gestisci keystone e prepara USB exFAT."], ["Editor param.sfo e verifica", "Modifica param.sfo sul posto nel PKG ed esegui la verifica profonda dell'integrità."]],
+      [["Impostazioni unificate", "Aspetto, PS4 e rete, Download e backport, Registro e Info."], ["Anteprima live", "Passa sui 10 temi, 14 accenti o 11 font per vedere l'effetto in tempo reale."], ["16 lingue e aggiornamenti", "Lingua sistema automatica, scala 75% - 200% e mirror GitHub o SGW."]],
     ],
     "pt-BR": [
       [["Barra lateral e card PS4", "Recolha o menu pelo botão hambúrguer. Abaixo veja IP, porta, FW, temperatura APU/SoC e serviços."], ["Biblioteca e stream", "Adicione PKG, pastas, arquivos split, ZIP ou URLs diretas e filtre por nome, código ou idioma."], ["Tabela completa", "Capas, PRO/HDR/VR, verificação de vínculo, patches Sony, duplicados e decodificador de erros."]],
       [["Cinco portais e FPKGi", "Alterne entre dlpsgame, catorrent, ps4torrent, torfiles, pshome e feed JSON FPKGi."], ["Login e filtros", "Entre no pshome.org quando necessário, pesquise jogos PS4 e ative a limpeza automática."], ["Fila ou stream direto", "Baixe e extraia rapidamente ou envie links FPKGi direto para a fila PKG."]],
       [["Abas do console", "Jogos, GoldHEN, patches/config/plugins, klog ao vivo e backup de banco de dados."], ["Somente GoldHEN oficial", "Versões SiSTR0 com SHA-256 do GitHub, patches 60 FPS e config.ini."], ["Energia, klog e apps", "Inicie, pare, faça dump ou renomeie; klog TCP 3232, bloqueador e limite do cooler."]],
       [["Saves e troféus", "Leia via GoldHEN FTP (2121), veja o status do keystone e inclua troféus se desejar."], ["Backup e restauração", "Arquivos ZIP com Account ID e SHA-256 do keystone."], ["Transferência entre PS4", "Apollo Save Tool com alerta automático de conflito CE-33116-4."]],
-      [["Tour ao vivo", "Clique em Iniciar tour ao vivo para destacar botões reais na interface."], ["Backport e FSELF", "Backport único ou em lote (1.76 - 14.05) com patch Fake SELF e extração de passcode."], ["Remarry, keystone e USB", "Vincule updates à base, gerencie keystones e prepare pendrives USB exFAT."]],
-      [["Configurações unificadas", "Aparência, PS4 e rede, Downloads e backport, Registro e Sobre."], ["Prévia ao vivo", "Passe o cursor pelos 9 temas, 13 destaques ou 11 fontes para ver antes de salvar."], ["16 idiomas e updates", "Detecção automática do sistema, escala 75% - 200% e espelhos GitHub ou SGW."]],
+      [["Backport e FSELF", "Backport único ou em lote (1.76 - 14.05) com patch Fake SELF e extração de passcode."], ["Remarry, keystone e USB", "Vincule updates à base, gerencie keystones e prepare pendrives USB exFAT."], ["Editor param.sfo e validador", "Edite o param.sfo diretamente no PKG e execute a verificação profunda de integridade."]],
+      [["Configurações unificadas", "Aparência, PS4 e rede, Downloads e backport, Registro e Sobre."], ["Prévia ao vivo", "Passe o cursor pelos 10 temas, 14 destaques ou 11 fontes para ver antes de salvar."], ["16 idiomas e updates", "Detecção automática do sistema, escala 75% - 200% e espelhos GitHub ou SGW."]],
     ],
     vi: [
       [["Thanh bên và thẻ PS4", "Ẩn/hiện menu bằng nút ba gạch. Bên dưới hiện IP, cổng, FW, nhiệt độ APU/SoC và dịch vụ."], ["Thư viện và luồng trực tiếp", "Thêm PKG, thư mục, tệp split, ZIP hoặc URL trực tiếp, lọc theo tên, mã hoặc ngôn ngữ."], ["Bảng thông tin đầy đủ", "Ảnh bìa, PRO/HDR/VR, kiểm tra ghép bản, patch Sony, trùng lặp và giải mã lỗi PS4."]],
       [["Năm cổng game và FPKGi", "Chuyển giữa dlpsgame, catorrent, ps4torrent, torfiles, pshome và nguồn JSON FPKGi."], ["Đăng nhập và lọc", "Đăng nhập pshome.org khi cần, tìm game PS4 và bật tự xóa sau khi cài."], ["Hàng đợi hoặc phát trực tiếp", "Tải và giải nén tốc độ cao hoặc gửi liên kết FPKGi thẳng vào hàng đợi PKG."]],
       [["Các tab máy chơi game", "Game, GoldHEN, patch/config/plugin, klog trực tiếp và sao lưu CSDL."], ["Chỉ GoldHEN chính thức", "Tải bản SiSTR0 kiểm SHA-256 từ GitHub kèm patch 60 FPS và config.ini."], ["Nguồn, klog và ứng dụng", "Chạy, dừng, dump hoặc đổi tên; klog TCP 3232, chặn cập nhật và ngưỡng quạt."]],
       [["Save và cúp", "Đọc qua GoldHEN FTP (2121), kiểm tra keystone và chọn gộp cúp vào bản sao lưu."], ["Sao lưu và khôi phục", "Tệp ZIP lưu kèm Account ID và SHA-256 keystone."], ["Chuyển giữa hai PS4", "Hỗ trợ Apollo Save Tool và cảnh báo lệch keystone CE-33116-4."]],
-      [["Tour trực tiếp", "Nhấn Chạy tour trực tiếp để làm nổi bật nút thật ngay trên giao diện."], ["Backport và FSELF", "Backport đơn hoặc hàng loạt (1.76 - 14.05) với vá Fake SELF và trích passcode."], ["Remarry, keystone và USB", "Ghép bản cập nhật vào game gốc, quản lý keystone và chuẩn bị USB exFAT."]],
-      [["Cài đặt thống nhất", "Giao diện, PS4 và mạng, Tải xuống và backport, Nhật ký và Giới thiệu."], ["Xem trước trực tiếp", "Di chuột qua 9 giao diện, 13 màu nhấn hoặc 11 phông chữ để xem trước."], ["16 ngôn ngữ và cập nhật", "Tự nhận diện ngôn ngữ, tỷ lệ 75% - 200% và máy chủ GitHub hoặc SGW."]],
+      [["Backport và FSELF", "Backport đơn hoặc hàng loạt (1.76 - 14.05) với vá Fake SELF và trích passcode."], ["Remarry, keystone và USB", "Ghép bản cập nhật vào game gốc, quản lý keystone và chuẩn bị USB exFAT."], ["Trình sửa param.sfo và kiểm tra", "Chỉnh sửa param.sfo trực tiếp trong PKG và chạy kiểm tra toàn vẹn sâu."]],
+      [["Cài đặt thống nhất", "Giao diện, PS4 và mạng, Tải xuống và backport, Nhật ký và Giới thiệu."], ["Xem trước trực tiếp", "Di chuột qua 10 giao diện, 14 màu nhấn hoặc 11 phông chữ để xem trước."], ["16 ngôn ngữ và cập nhật", "Tự nhận diện ngôn ngữ, tỷ lệ 75% - 200% và máy chủ GitHub hoặc SGW."]],
     ],
     be: [
       [["Сайдбар і картка PS4", "Кнопка меню згортвае панэль. Унізе бачныя IP, порт, ПЗ, тэмпература APU/SoC і сэрвісы."], ["Бібліятэка і патокі", "Дадавайце PKG, папкі, split-часткі, ZIP або прамыя URL і шукайце па назве ці мове."], ["Табліца і дыягностыка", "Вокладкі, PRO/HDR/VR, праверка звязкі, патчы Sony, дублікаты і расшыфроўка памылак."]],
       [["Пяць парталаў і FPKGi", "Пераключайцеся паміж dlpsgame, catorrent, ps4torrent, torfiles, pshome і стужкай FPKGi."], ["Уваход і фільтры", "Увайдзіце на pshome.org пры патрэбе, фільтруйце гульні PS4 і ўключайце аўтавыдаленне."], ["Чарга або паток", "Хутка распакоўвайце архівы або дасылайце спасылкі FPKGi адразу ў чаргу."]],
       [["Укладкі кансолі", "Гульні, GoldHEN, патчы/config/плагіны, жывы klog і бэкап БД."], ["Толькі афіцыйны GoldHEN", "Спампоўка рэлізаў SiSTR0 з SHA-256 з GitHub, патчы 60 FPS і config.ini."], ["Сілкаванне, klog і гульні", "Запуск, прыпынак, дамп і перайменаванне; klog TCP 3232, блокер і кулер."]],
       [["Захаванні і трафеі", "Чытайце па GoldHEN FTP (2121), правярайце keystone і дадавайце трафеі."], ["Бэкап і аднаўленне", "ZIP-копіі з Account ID і SHA-256 keystone."], ["Перанос на іншую PS4", "Apollo Save Tool з праверкай рызыкі CE-33116-4."]],
-      [["Інтэрактыўны тур", "Запусціце жывы тур для падсветкі рэальных кнопак у праграме."], ["Бэкпорт і FSELF", "Адзіночны і пакетны бэкпорт (1.76 - 14.05) з патчам Fake SELF і passcode."], ["Remarry, keystone і USB", "Прывязка патчаў да базы, keystone і падрыхтоўка USB/exFAT."]],
-      [["Адзіныя налады", "Афармленне, PS4 і сетка, Спампоўкі і бэкпорт, Часопіс і Аб праграме."], ["Жывы прагляд", "Наводзьце на 9 тэм, 13 акцэнтаў або 11 шрыфтоў для імгненнага прагляду."], ["16 моў і абнаўленні", "Аўтавызначэнне мовы, маштаб 75% - 200% і люстэркі GitHub або SGW."]],
+      [["Бэкпорт і FSELF", "Адзіночны і пакетны бэкпорт (1.76 - 14.05) з патчам Fake SELF і passcode."], ["Remarry, keystone і USB", "Прывязка патчаў да базы, keystone і падрыхтоўка USB/exFAT."], ["Рэдактар param.sfo і праверка", "Змяняйце param.sfo на месцы ўнутры PKG і выконвайце глыбокую праверку цэласнасці."]],
+      [["Адзіныя налады", "Афармленне, PS4 і сетка, Спампоўкі і бэкпорт, Часопіс і Аб праграме."], ["Жывы прагляд", "Наводзьце на 10 тэм, 14 акцэнтаў або 11 шрыфтоў для імгненнага прагляду."], ["16 моў і абнаўленні", "Аўтавызначэнне мовы, маштаб 75% - 200% і люстэркі GitHub або SGW."]],
     ],
     uk: [
       [["Сайдбар і картка PS4", "Кнопка меню згортає панель. Внизу видно IP, порт, ПЗ, температуру APU/SoC і сервіси."], ["Бібліятэка і потоки", "Додавайте PKG, папки, split-частини, ZIP або прямі URL і шукайте за назвою чи мовою."], ["Таблиця та діагностика", "Обкладинки, PRO/HDR/VR, перевірка зв'язки, патчі Sony, дублікати та розшифровка помилок."]],
       [["П'ять порталів і FPKGi", "Перемикайтеся між dlpsgame, catorrent, ps4torrent, torfiles, pshome та стрічкою FPKGi."], ["Вхід і фільтри", "Увійдіть на pshome.org за потреби, фільтруйте ігри PS4 та вмикайте автовидалення."], ["Черга або потік", "Швидко розпаковуйте архіви або надсилайте посилання FPKGi одразу в чергу."]],
       [["Вкладки консолі", "Ігри, GoldHEN, патчі/config/плагіни, живий klog і бекап БД."], ["Лише офіційний GoldHEN", "Завантаження релізів SiSTR0 з SHA-256 із GitHub, патчі 60 FPS і config.ini."], ["Живлення, klog і ігри", "Запуск, зупинка, дамп і перейменування; klog TCP 3232, блокер і кулер."]],
       [["Збереження і трофеї", "Читайте через GoldHEN FTP (2121), перевіряйте keystone та додавайте трофеї."], ["Бекап і відновлення", "ZIP-копії з Account ID та SHA-256 keystone."], ["Перенесення на іншу PS4", "Apollo Save Tool з перевіркою ризику CE-33116-4."]],
-      [["Інтерактивний тур", "Запустіть живий тур для підсвічування реальних кнопок у програмі."], ["Бекпорт і FSELF", "Одиночний і пакетний бекпорт (1.76 - 14.05) із патчем Fake SELF і passcode."], ["Remarry, keystone і USB", "Прив'язка патчів до бази, keystone та підготовка USB/exFAT."]],
-      [["Єдині налаштування", "Оформлення, PS4 і мережа, Завантаження і бекпорт, Журнал і Про програму."], ["Живий перегляд", "Наводьте на 9 тем, 13 акцентів або 11 шрифтів для миттєвого перегляду."], ["16 мов і оновлення", "Автовизначення мови, масштаб 75% - 200% і дзеркала GitHub або SGW."]],
+      [["Бекпорт і FSELF", "Одиночний і пакетний бекпорт (1.76 - 14.05) із патчем Fake SELF і passcode."], ["Remarry, keystone і USB", "Прив'язка патчів до бази, keystone та підготовка USB/exFAT."], ["Редактор param.sfo і перевірка", "Редагуйте param.sfo прямо всередині PKG і запускайте глибоку перевірку цілісності."]],
+      [["Єдині налаштування", "Оформлення, PS4 і мережа, Завантаження і бекпорт, Журнал і Про програму."], ["Живий перегляд", "Наводьте на 10 тем, 14 акцентів або 11 шрифтів для миттєвого перегляду."], ["16 мов і оновлення", "Автовизначення мови, масштаб 75% - 200% і дзеркала GitHub або SGW."]],
     ],
     ur: [
       [["سائیڈبار اور PS4 کارڈ", "ہیمبرگر بٹن سے مینو چھپائیں۔ نیچے IP، پورٹ، FW، درجہ حرارت اور سروسز نظر آتی ہیں۔"], ["لائبریری اور اسٹریم", "PKG، فولڈرز، split، ZIP یا براہ راست URL شامل کریں اور زبان یا کوڈ سے تلاش کریں۔"], ["مکمل جدول", "کور، PRO/HDR/VR، جوڑ کی جانچ، Sony پیچز، ڈپلیکیٹس اور خرابی کوڈ کی وضاحت۔"]],
       [["پانچ پورٹلز اور FPKGi", "dlpsgame، catorrent، ps4torrent، torfiles، pshome اور FPKGi JSON فیڈ استعمال کریں۔"], ["لاگ ان اور فلٹر", "pshome.org پر لاگ ان کریں، صرف PS4 گیمز تلاش کریں اور آٹو حذف فعال کریں۔"], ["قطار یا براہ راست اسٹریم", "تیزی سے ان زپ کریں یا FPKGi لنکس سیدھے قطار میں بھیجیں۔"]],
       [["کنسول ٹیبز", "گیمز، GoldHEN، پیچز/config/پلگ انز، لائیو klog اور ڈیٹا بیس بیک اپ۔"], ["صرف سرکاری GoldHEN", "GitHub سے SHA-256 تصدیق شدہ SiSTR0 ریلیز، 60 FPS پیچز اور config.ini۔"], ["پاور، klog اور ایپس", "لانچ، اسٹاپ، ڈمپ، نام تبدیلی، klog TCP 3232 اور پنکھے کی حد۔"]],
       [["سیوز اور ٹرافیاں", "GoldHEN FTP (2121) سے پڑھیں، keystone دیکھیں اور ٹرافیاں شامل کریں۔"], ["بیک اپ اور بحالی", "Account ID اور keystone SHA-256 کے ساتھ محفوظ ZIP بیک اپ۔"], ["دوسرے PS4 پر منتقلی", "Apollo Save Tool اور CE-33116-4 کی خودکار جانچ۔"]],
-      [["لائیو ٹور", "اصلی بٹنز کو ہائی لائٹ کرنے کے لیے لائیو ٹور شروع کریں۔"], ["بیک پورٹ اور FSELF", "Fake SELF پیچ اور Base passcode کے ساتھ 1.76 - 14.05 بیک پورٹ۔"], ["Remarry، keystone اور USB", "اپ ڈیٹ جوڑ، keystone ٹولز اور exFAT USB تیاری۔"]],
-      [["یکساں ترتیبات", "ظاہری شکل، PS4 اور نیٹ ورک، ڈاؤن لوڈ اور بیک پورٹ، لاگ اور تعارف۔"], ["لائیو پیش نظارہ", "9 تھیمز، 13 رنگ اور 11 فونٹس محفوظ کرنے سے پہلے دیکھیں۔"], ["16 زبانیں اور اپ ڈیٹس", "سسٹم زبان کا خودکار انتخاب، 75% - 200% اسکیل اور GitHub/SGW اپ ڈیٹس۔"]],
+      [["بیک پورٹ اور FSELF", "Fake SELF پیچ اور Base passcode کے ساتھ 1.76 - 14.05 بیک پورٹ۔"], ["Remarry، keystone اور USB", "اپ ڈیٹ جوڑ، keystone ٹولز اور exFAT USB تیاری۔"], ["param.sfo ایڈیٹر اور جانچ", "PKG کے اندر براہ راست param.sfo ترمیم کریں اور گہری جانچ چلائیں۔"]],
+      [["یکساں ترتیبات", "ظاہری شکل، PS4 اور نیٹ ورک، ڈاؤن لوڈ اور بیک پورٹ، لاگ اور تعارف۔"], ["لائیو پیش نظارہ", "10 تھیمز، 14 رنگ اور 11 فونٹس محفوظ کرنے سے پہلے دیکھیں۔"], ["16 زبانیں اور اپ ڈیٹس", "سسٹم زبان کا خودکار انتخاب، 75% - 200% اسکیل اور GitHub/SGW اپ ڈیٹس۔"]],
     ],
     ar: [
       [["الشريط الجانبي وبطاقة PS4", "أخفِ القائمة بزر القائمة. بالأسفل تظهر IP والمنفذ و FW وحرارة APU/SoC والخدمات."], ["المكتبة والبث", "أضف PKG ومجلدات وملفات مقسمة و ZIP أو روابط بث مباشرة وابحث باللغة أو الرمز."], ["الجدول الغني", "الأغلفة و PRO/HDR/VR وفحص الربط وتحديثات Sony والتكرارات ومحلل الأخطاء."]],
       [["خمس بوابات و FPKGi", "بدّل بين dlpsgame و catorrent و ps4torrent و torfiles و pshome و FPKGi JSON."], ["الدخول والتصفية", "سجل الدخول في pshome.org عند الحاجة وفعل الحذف التلقائي بعد التثبيت."], ["القائمة أو البث", "فك الضغط بسرعة أو أرسل روابط FPKGi مباشرة إلى قائمة PKG."]],
       [["تبويبات المنصة", "الألعاب و GoldHEN والباتشات/config/الإضافات و klog المباشر ونسخ القواعد."], ["GoldHEN الرسمي فقط", "إصدارات SiSTR0 من GitHub مع SHA-256 وباتشات 60 FPS و config.ini."], ["الطاقة و klog والألعاب", "تشغيل وإيقاف وسحب وتغيير اسم و klog TCP 3232 وحد المروحة."]],
       [["الحفظ والكؤوس", "اقرأ عبر GoldHEN FTP (2121) وتحقق من keystone وأدرج الكؤوس اختياريا."], ["النسخ والاستعادة", "ملفات ZIP تتضمن Account ID و SHA-256 للـ keystone."], ["النقل بين منصتين", "Apollo Save Tool مع كشف تعارض CE-33116-4 تلقائيا."]],
-      [["الجولة الحية", "ابدأ الجولة لتظليل الأزرار الفعلية داخل الواجهة."], ["باكبورت و FSELF", "باكبورت فردي أو دفعي (1.76 - 14.05) مع ترقيع Fake SELF واستخراج passcode."], ["الربط و keystone و USB", "اربط التحديثات بالأساس وأدر keystones وهيئ أقراص USB exFAT."]],
-      [["إعدادات موحدة", "المظهر و PS4 والشبكة والتنزيلات والباكبورت والسجل وحول البرنامج."], ["معاينة مباشرة", "مرر المؤشر فوق 9 سمات و 13 لونا و 11 خطوط للمعاينة الفورية."], ["16 لغة والتحديثات", "كشف لغة النظام ومقياس 75% - 200% وتحديثات GitHub أو SGW."]],
+      [["باكبورت و FSELF", "باكبورت فردي أو دفعي (1.76 - 14.05) مع ترقيع Fake SELF واستخراج passcode."], ["الربط و keystone و USB", "اربط التحديثات بالأساس وأدر keystones وهيئ أقراص USB exFAT."], ["محرر param.sfo والفحص", "عدّل param.sfo مباشرة داخل PKG وشغّل الفحص العميق لسلامة الحزمة."]],
+      [["إعدادات موحدة", "المظهر و PS4 والشبكة والتنزيلات والباكبورت والسجل وحول البرنامج."], ["معاينة مباشرة", "مرر المؤشر فوق 10 سمات و 14 لونا و 11 خطوط للمعاينة الفورية."], ["16 لغة والتحديثات", "كشف لغة النظام ومقياس 75% - 200% وتحديثات GitHub أو SGW."]],
     ],
     hi: [
       [["साइडबार और PS4 कार्ड", "मेनू बटन से साइडबार बदलें। नीचे IP, पोर्ट, FW, APU/SoC तापमान और सेवाएं दिखती हैं।"], ["लाइब्रेरी और स्ट्रीम", "PKG, फ़ोल्डर, split, ZIP या सीधे URL जोड़ें और भाषा या कोड से खोजें।"], ["विस्तृत तालिका", "कवर, PRO/HDR/VR, जोड़ जांच, Sony पैच, डुप्लिकेट और क्लिकेबल त्रुटि डिकोडर।"]],
       [["पांच पोर्टल और FPKGi", "dlpsgame, catorrent, ps4torrent, torfiles, pshome और FPKGi JSON फ़ीड चुनें।"], ["लॉग इन और फ़िल्टर", "ज़रूरत होने पर pshome.org पर लॉग इन करें और ऑटो हटाएं चालू करें।"], ["कतार या सीधी स्ट्रीम", "आर्काइव तेज़ी से निकालें या FPKGi लिंक सीधे PKG कतार में भेजें।"]],
       [["कंसोल टैब", "गेम, GoldHEN, पैच/config/प्लगइन, लाइव klog और डेटाबेस बैकअप।"], ["केवल आधिकारिक GoldHEN", "GitHub से SHA-256 सत्यापित SiSTR0 रिलीज़, 60 FPS पैच और config.ini।"], ["पावर, klog और ऐप", "लॉन्च, रोकें, डंप, नाम बदलें, klog TCP 3232 और फ़ैन सीमा।"]],
       [["सेव और ट्रॉफ़ी", "GoldHEN FTP (2121) से पढ़ें, keystone जांचें और चाहें तो ट्रॉफ़ी जोड़ें।"], ["बैकअप और पुनर्स्थापना", "Account ID और keystone SHA-256 के साथ सुरक्षित ZIP कॉपी।"], ["दूसरी PS4 पर भेजें", "Apollo Save Tool और CE-33116-4 जांच के साथ ट्रांसफ़र।"]],
-      [["लाइव टूर", "असली बटन हाइलाइट करने के लिए लाइव टूर शुरू करें।"], ["बैकपोर्ट और FSELF", "Fake SELF पैच और Base passcode के साथ 1.76 - 14.05 बैकपोर्ट।"], ["Remarry, keystone और USB", "अपडेट जोड़ें, keystone बदलें और exFAT USB फ़ोल्डर तैयार करें।"]],
-      [["एकीकृत सेटिंग्स", "रूप, PS4 और नेटवर्क, डाउनलोड और बैकपोर्ट, लॉग और परिचय।"], ["लाइव पूर्वावलोकन", "9 थीम, 13 एक्सेंट या 11 फ़ॉन्ट पर होवर करके तुरंत देखें।"], ["16 भाषाएं और अपडेट", "सिस्टम भाषा पहचान, 75% - 200% स्केल और GitHub/SGW अपडेट।"]],
+      [["बैकपोर्ट और FSELF", "Fake SELF पैच और Base passcode के साथ 1.76 - 14.05 बैकपोर्ट।"], ["Remarry, keystone और USB", "अपडेट जोड़ें, keystone बदलें और exFAT USB फ़ोल्डर तैयार करें।"], ["param.sfo संपादक और जांच", "PKG के भीतर सीधे param.sfo संपादित करें और गहरी अखंडता जांच चलाएं।"]],
+      [["एकीकृत सेटिंग्स", "रूप, PS4 और नेटवर्क, डाउनलोड और बैकपोर्ट, लॉग और परिचय।"], ["लाइव पूर्वावलोकन", "10 थीम, 14 एक्सेंट या 11 फ़ॉन्ट पर होवर करके तुरंत देखें।"], ["16 भाषाएं और अपडेट", "सिस्टम भाषा पहचान, 75% - 200% स्केल और GitHub/SGW अपडेट।"]],
     ],
     bn: [
       [["সাইডবার ও PS4 কার্ড", "মেনু বোতামে সাইডবার লুকান। নিচে IP, পোর্ট, FW, APU/SoC তাপমাত্রা ও সেবা দেখা যায়।"], ["লাইব্রেরি ও স্ট্রিম", "PKG, ফোল্ডার, split, ZIP বা সরাসরি URL যোগ করুন এবং ভাষা বা কোডে খুঁজুন।"], ["বিস্তারিত টেবিল", "কভার, PRO/HDR/VR, সংযোগ যাচাই, Sony প্যাচ, ডুপ্লিকেট ও ত্রুটি ডিকোডার।"]],
       [["পাঁচ পোর্টাল ও FPKGi", "dlpsgame, catorrent, ps4torrent, torfiles, pshome এবং FPKGi JSON ফিড ব্যবহার করুন।"], ["লগ ইন ও ফিল্টার", "প্রয়োজনে pshome.org এ লগ ইন করুন ও অটো মোছা চালু করুন।"], ["সারি বা সরাসরি স্ট্রিম", "দ্রুত আনপ্যাক করুন অথবা FPKGi লিঙ্ক সরাসরি সারিতে পাঠান।"]],
       [["কনসোল ট্যাব", "গেম, GoldHEN, প্যাচ/config/প্লাগইন, লাইভ klog ও ডেটাবেস ব্যাকআপ।"], ["শুধু অফিসিয়াল GoldHEN", "GitHub থেকে SHA-256 যাচাইকৃত SiSTR0 রিলিজ, 60 FPS প্যাচ ও config.ini।"], ["পাওয়ার, klog ও অ্যাপ", "চালান, বন্ধ, ডাম্প, নাম বদল, klog TCP 3232 ও ফ্যান সীমা।"]],
       [["সেভ ও ট্রফি", "GoldHEN FTP (2121) থেকে পড়ুন, keystone যাচাই করুন এবং ট্রফি যুক্ত করুন।"], ["ব্যাকআপ ও পুনরুদ্ধার", "Account ID এবং keystone SHA-256 সহ ZIP ব্যাকআপ।"], ["অন্য PS4 এ স্থানান্তর", "Apollo Save Tool এবং CE-33116-4 সতর্কতা সহ স্থানান্তর।"]],
-      [["লাইভ ট্যুর", "আসল বোতাম হাইলাইট করতে লাইভ ট্যুর চালু করুন।"], ["ব্যাকপোর্ট ও FSELF", "Fake SELF প্যাচ ও Base passcode সহ 1.76 - 14.05 ব্যাকপোর্ট।"], ["Remarry, keystone ও USB", "আপডেট যুক্ত করুন, keystone পরিচালনা করুন ও exFAT USB তৈরি করুন।"]],
-      [["একীভূত সেটিংস", "চেহারা, PS4 ও নেটওয়ার্ক, ডাউনলোড ও ব্যাকপোর্ট, লগ এবং পরিচিতি।"], ["লাইভ প্রিভিউ", "9 থিম, 13 রঙ বা 11 ফন্টের ওপর মাউস নিয়ে তাৎক্ষণিক দেখুন।"], ["16 ভাষা ও আপডেট", "অটো ভাষা, 75% - 200% স্কেল এবং GitHub বা SGW আপডেট।"]],
+      [["ব্যাকপোর্ট ও FSELF", "Fake SELF প্যাচ ও Base passcode সহ 1.76 - 14.05 ব্যাকপোর্ট।"], ["Remarry, keystone ও USB", "আপডেট যুক্ত করুন, keystone পরিচালনা করুন ও exFAT USB তৈরি করুন।"], ["param.sfo এডিটর ও যাচাই", "পুনর্নির্মাণ ছাড়াই PKG-র ভেতরে param.sfo সম্পাদনা ও গভীর যাচাই করুন।"]],
+      [["একীভূত সেটিংস", "চেহারা, PS4 ও নেটওয়ার্ক, ডাউনলোড ও ব্যাকপোর্ট, লগ এবং পরিচিতি।"], ["লাইভ প্রিভিউ", "10 থিম, 14 রঙ বা 11 ফন্টের ওপর মাউস নিয়ে তাৎক্ষণিক দেখুন।"], ["16 ভাষা ও আপডেট", "অটো ভাষা, 75% - 200% স্কেল এবং GitHub বা SGW আপডেট।"]],
     ],
     ja: [
       [["サイドバーと PS4 カード", "左上のボタンでメニューを開閉。下部に IP、ポート、FW、APU/SoC 温度、各サービスを表示。"], ["ライブラリとストリーム", "PKG・フォルダ・分割・無圧縮 ZIP・直リンクを追加し、名前・コード・言語で検索。"], ["詳細なキュー表", "カバー、PRO/HDR/VR、結合判定、Sony パッチ、重複警告、エラー解析を搭載。"]],
       [["5 ポータルと FPKGi", "dlpsgame、catorrent、ps4torrent、torfiles、pshome、FPKGi JSON フィードを切替。"], ["認証とフィルタ", "必要時に pshome.org へログインし、導入後の自動削除を設定可能。"], ["キュー追加または直配信", "高速展開するか、FPKGi リンクを直接 PKG キューへ送ります。"]],
       [["本体タブ", "ゲーム一覧、GoldHEN、パッチ/config/プラグイン、ライブ klog、DB バックアップ。"], ["公式 GoldHEN のみ", "SHA-256 検証付きで GitHub から SiSTR0 版を取得し、60 FPS パッチと設定を管理。"], ["電源・klog・アプリ", "起動・停止・ダンプ・名前変更、TCP 3232 klog、更新ブロック、ファン温度。"]],
       [["セーブとトロフィー", "GoldHEN FTP (2121) で読込、keystone 確認、トロフィー同梱バックアップに対応。"], ["保存と復元", "Account ID と keystone SHA-256 を含む ZIP バックアップ。"], ["別 PS4 への転送", "Apollo Save Tool 経由と CE-33116-4 自動警告に対応。"]],
-      [["ライブツアー", "「ライブツアー開始」で実際の操作ボタンを順に表示します。"], ["バックポートと FSELF", "1.76 - 14.05 対応の単体/一括作成、Fake SELF 修正、Passcode 抽出。"], ["結合・keystone・USB", "更新の結合、keystone 抽出/注入、exFAT USB フォルダ作成。"]],
-      [["統一設定", "外観、PS4 とネットワーク、取得とバックポート、ログ、情報タブ。"], ["ライブプレビュー", "9 テーマ・13 色・11 フォントをホバーするだけで即時確認。"], ["16 言語と更新", "OS 言語自動判定、75% - 200% 倍率、GitHub / SGW 更新に対応。"]],
+      [["バックポートと FSELF", "1.76 - 14.05 対応の単体/一括作成、Fake SELF 修正、Passcode 抽出。"], ["結合・keystone・USB", "更新の結合、keystone 抽出/注入、exFAT USB フォルダ作成。"], ["param.sfo 編集と検証", "再構築なしで PKG 内の param.sfo を編集し、深い整合性検証を実行。"]],
+      [["統一設定", "外観、PS4 とネットワーク、取得とバックポート、ログ、情報タブ。"], ["ライブプレビュー", "10 テーマ・14 色・11 フォントをホバーするだけで即時確認。"], ["16 言語と更新", "OS 言語自動判定、75% - 200% 倍率、GitHub / SGW 更新に対応。"]],
     ],
     zh: [
       [["侧边栏与 PS4 状态卡", "点击左上角汉堡按钮折叠菜单，底部显示 IP、端口、固件、APU/SoC 温度及服务状态。"], ["资源库与直链推流", "支持 PKG、文件夹、分卷、无压缩 ZIP 及直链 URL，按名称、编号或语言搜索。"], ["高信息密度队列", "显示封面、PRO/HDR/VR、配对检测、Sony 补丁、重复提醒及可点击错误解析。"]],
       [["五大门户与 FPKGi", "在 dlpsgame、catorrent、ps4torrent、torfiles、pshome 与 FPKGi JSON 订阅间切换。"], ["登录与筛选", "按需登录 pshome.org，仅浏览 PS4 游戏并支持安装后自动清理。"], ["加入队列或直推", "极速下载解压或将 FPKGi 链接直接推送至 PKG 发送队列。"]],
       [["主机功能标签", "包含已装游戏、GoldHEN、补丁/配置/插件、实时 klog 与数据库备份。"], ["仅官方 GoldHEN", "仅从 GitHub 获取带 SHA-256 校验的 SiSTR0 版本及 60 FPS 补丁与 config.ini。"], ["电源、klog 与应用", "启动、停止、转储或重命名游戏，查看 TCP 3232 klog、更新拦截与风扇温控。"]],
       [["存档与奖杯", "通过 GoldHEN FTP (2121) 读取，检测 keystone 并可选打包奖杯。"], ["备份与还原", "ZIP 备份内含 Account ID 与 keystone SHA-256 清单。"], ["跨主机传输", "支持 Apollo Save Tool 目录并自动提示 CE-33116-4 风险。"]],
-      [["交互式导览", "点击启动实时导览，在真实界面中逐项高亮核心按钮。"], ["降级与 FSELF", "支持 1.76 - 14.05 单包与批量降级、Fake SELF 修补及 passcode 提取。"], ["重配对、keystone 与 USB", "重新绑定更新包、提取/注入 keystone，并一键准备 exFAT USB 目录。"]],
-      [["统一设置", "外观、PS4 与网络、下载与降级、事件日志以及关于页面。"], ["实时外观预览", "悬停 9 套主题、13 种强调色或 11 款字体即可实时预览。"], ["16 种语言与更新", "自动识别系统语言，75% - 200% 缩放，支持 GitHub / SGW 更新。"]],
+      [["降级与 FSELF", "支持 1.76 - 14.05 单包与批量降级、Fake SELF 修补及 passcode 提取。"], ["重配对、keystone 与 USB", "重新绑定更新包、提取/注入 keystone，并一键准备 exFAT USB 目录。"], ["param.sfo 编辑与校验", "无需重新打包即可原地修改 param.sfo，并执行 PKG 深度完整性校验。"]],
+      [["统一设置", "外观、PS4 与网络、下载与降级、事件日志以及关于页面。"], ["实时外观预览", "悬停 10 套主题、14 种强调色或 11 款字体即可实时预览。"], ["16 种语言与更新", "自动识别系统语言，75% - 200% 缩放，支持 GitHub / SGW 更新。"]],
     ],
   };
 
@@ -207,14 +207,12 @@ window.StormGuide = (function () {
     const chSteps = pack[curChapter] || STEPS.en[curChapter];
     if (curStep >= chSteps.length) curStep = 0;
 
-    const isRtl = document.documentElement.dir === "rtl";
+    // Screenshots are LTR captures - keep callout box coordinates pinned directly to screenshot pixels even in RTL locales
     const tabsHtml = CHAPTERS.map((c, i) => `<button class="guide-tab ${i === curChapter ? "active" : ""}" data-gch="${i}">${i + 1}. ${t(c.titleKey)}</button>`).join("");
     const overlaysHtml = ch.boxes.map((b, i) => {
       const [x, y, w, h] = b;
-      const bx = isRtl ? (100 - x - w) : x;
-      const px = isRtl ? (100 - x) : x;
-      return `<div class="guide-box ${i === curStep ? "active" : ""}" style="left:${bx}%;top:${y}%;width:${w}%;height:${h}%"></div>
-              <button type="button" class="guide-pin ${i === curStep ? "active" : ""}" data-gst="${i}" style="left:${Math.min(97, Math.max(3, px))}%;top:${Math.min(96, Math.max(4, y))}%">${i + 1}</button>`;
+      return `<div class="guide-box ${i === curStep ? "active" : ""}" style="left:${x}%;top:${y}%;width:${w}%;height:${h}%"></div>
+              <button type="button" class="guide-pin ${i === curStep ? "active" : ""}" data-gst="${i}" style="left:${Math.min(97, Math.max(3, x))}%;top:${Math.min(96, Math.max(4, y))}%">${i + 1}</button>`;
     }).join("");
     const cardsHtml = chSteps.map(([title, body], i) => `
       <div class="guide-step-card ${i === curStep ? "active" : ""}" data-gst="${i}">
@@ -550,6 +548,7 @@ window.StormTour = (function () {
       card.style.left = "50%"; card.style.top = "50%"; card.style.transform = "translate(-50%, -50%)";
       return;
     }
+    try { el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) {}
     const r = el.getBoundingClientRect();
     const pad = 6;
     const sx = Math.max(4, r.left - pad);
@@ -576,6 +575,9 @@ window.StormTour = (function () {
     const list = stepsFor(lang);
     const step = list[idx];
     ctx.switchPage(step.page);
+    if (document.body.classList.contains("sidebar-collapsed") && (step.sel.includes("ps4Card") || step.sel.includes("sidebar"))) {
+      document.body.classList.remove("sidebar-collapsed");
+    }
     document.getElementById("tourTitle").textContent = step.title;
     document.getElementById("tourBody").textContent = step.body;
     document.getElementById("tourStepNum").textContent = `${idx + 1} / ${list.length}`;
@@ -583,11 +585,12 @@ window.StormTour = (function () {
     document.getElementById("tourPrev").textContent = t("tour_prev");
     document.getElementById("tourPrev").disabled = idx === 0;
     document.getElementById("tourNext").textContent = idx === list.length - 1 ? t("tour_done") : t("tour_next");
-    setTimeout(positionCard, 90);
+    setTimeout(positionCard, 110);
   }
 
   function finish(markDone) {
     active = false;
+    window.removeEventListener("resize", positionCard);
     const root = document.getElementById("tourOverlay");
     if (root) root.classList.add("hidden");
     if (markDone && ctx && ctx.onComplete) ctx.onComplete();
@@ -604,9 +607,10 @@ window.StormTour = (function () {
       if (idx < list.length - 1) { idx++; renderStep(); }
       else finish(true);
     };
+    window.removeEventListener("resize", positionCard);
     window.addEventListener("resize", positionCard);
     renderStep();
   }
 
-  return { start, stop: () => finish(false), isActive: () => active, renderStep };
+  return { start, stop: (markDone = true) => finish(markDone), isActive: () => active, renderStep };
 })();

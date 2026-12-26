@@ -64,6 +64,8 @@ struct ImgProxyQuery {
     url: String,
     #[serde(default)]
     site: String,
+    #[serde(default)]
+    token: String,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +74,8 @@ struct TitleCoverQuery {
     tid: String,
     #[serde(default)]
     title: String,
+    #[serde(default)]
+    token: String,
 }
 
 static IMG_FAIL_CACHE: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
@@ -134,20 +138,106 @@ fn is_loopback_host(hdrs: &HeaderMap) -> bool {
     h == "127.0.0.1" || h == "localhost" || h == "[::1]" || h.is_empty()
 }
 
-fn is_ssrf_blocked(url_str: &str) -> bool {
+pub fn is_ssrf_blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            let is_cgnat = oct[0] == 100 && (oct[1] & 0xC0) == 64;
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || v4.is_documentation()
+                || oct[0] == 0
+                || is_cgnat
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_ssrf_blocked_ip(std::net::IpAddr::V4(v4));
+            }
+            let seg = v6.segments();
+            let is_ula = (seg[0] & 0xfe00) == 0xfc00;
+            let is_ll = (seg[0] & 0xffc0) == 0xfe80;
+            v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || is_ula || is_ll
+        }
+    }
+}
+
+pub fn is_ssrf_blocked(url_str: &str) -> bool {
     let Ok(parsed) = url::Url::parse(url_str) else { return true; };
-    let Some(host) = parsed.host_str() else { return true; };
-    let low = host.to_ascii_lowercase();
-    if low == "localhost" || low == "127.0.0.1" || low == "::1" || low == "0.0.0.0" {
+    if !matches!(parsed.scheme(), "http" | "https") {
         return true;
     }
-    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
-        return match ip {
-            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified(),
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
-        };
+    let Some(host) = parsed.host_str() else { return true; };
+    let low = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    if low.is_empty()
+        || low == "localhost"
+        || low == "127.0.0.1"
+        || low == "::1"
+        || low == "0.0.0.0"
+        || low.ends_with(".localhost")
+        || low.ends_with(".local")
+        || low.ends_with(".internal")
+    {
+        return true;
+    }
+    if let Ok(ip) = low.parse::<std::net::IpAddr>() {
+        return is_ssrf_blocked_ip(ip);
     }
     false
+}
+
+fn is_known_portal_host(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    const KNOWN: &[&str] = &[
+        "dlpsgame.com", "catorrent.net", "ps4torrent.net", "torfiles.ru",
+        "pshome.org", "orbispatches.com", "playstation.net", "playstation.com",
+        "rutracker.org", "superpsx.com", "stormgamesworld.ru", "github.com",
+        "githubusercontent.com",
+    ];
+    KNOWN.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
+
+async fn is_ssrf_blocked_async(url_str: &str) -> bool {
+    if is_ssrf_blocked(url_str) {
+        return true;
+    }
+    let Ok(parsed) = url::Url::parse(url_str) else { return true; };
+    let Some(host) = parsed.host_str() else { return true; };
+    // Known PS4 portal domains may be ISP-sinkholed in local DNS and are resolved via DoH in cf_bypass.
+    if is_known_portal_host(host) {
+        return false;
+    }
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    if let Ok(Ok(addrs)) = tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::net::lookup_host((host, port)),
+    ).await {
+        for addr in addrs {
+            if is_ssrf_blocked_ip(addr.ip()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn site_matches_host(site: &str, url_str: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url_str) else { return false; };
+    let Some(host) = parsed.host_str() else { return false; };
+    let h = host.to_ascii_lowercase();
+    let expected = match site {
+        "dlpsgame" => "dlpsgame.com",
+        "catorrent" => "catorrent.net",
+        "ps4torrent" => "ps4torrent.net",
+        "torfiles" => "torfiles.ru",
+        "pshome" => "pshome.org",
+        "rutracker" => "rutracker.org",
+        _ => return false,
+    };
+    h == expected || h.ends_with(&format!(".{expected}"))
 }
 
 async fn security_headers_mw(req: Request<axum::body::Body>, next: Next) -> Response {
@@ -228,8 +318,8 @@ pub fn start_server(
 
 async fn serve_index(State(st): State<WebState>, Query(q): Query<TokenQuery>) -> Response {
     let mut r = bytes_resp("text/html; charset=utf-8", UI_INDEX_HTML.as_bytes().to_vec());
-    if q.token == st.token || !st.token.is_empty() {
-        let ck = format!("storm_tok={}; Path=/; SameSite=Strict", st.token);
+    if !st.token.is_empty() && q.token == st.token {
+        let ck = format!("storm_tok={}; Path=/; HttpOnly; SameSite=Strict", st.token);
         if let Ok(hv) = ck.parse() {
             r.headers_mut().insert(SET_COOKIE, hv);
         }
@@ -333,15 +423,21 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
     let ua = cf_bypass::DEFAULT_UA;
     let mut extra: Vec<(&str, &str)> = vec![("User-Agent", ua)];
     if !referer.is_empty() { extra.push(("Referer", referer)); }
-    if !cookie.trim().is_empty() { extra.push(("Cookie", cookie.trim())); }
+    if !cookie.trim().is_empty() && site_matches_host(site, u) {
+        extra.push(("Cookie", cookie.trim()));
+    }
     if let Ok(Ok((200, bytes))) = tokio::time::timeout(
         Duration::from_millis(4500),
         cf_bypass::smart_fetch_bytes(u, &extra, "", true, 4),
     ).await {
         if let Some(ct) = detect_image_mime(&bytes) {
             if let Some(cf) = cache_file {
-                if let Some(par) = cf.parent() { let _ = std::fs::create_dir_all(par); }
-                let _ = std::fs::write(cf, &bytes);
+                let cf_owned = cf.to_path_buf();
+                let bytes_clone = bytes.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    if let Some(par) = cf_owned.parent() { let _ = std::fs::create_dir_all(par); }
+                    let _ = std::fs::write(&cf_owned, &bytes_clone);
+                }).await;
             }
             return Some((ct, bytes));
         }
@@ -350,15 +446,19 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
     None
 }
 
-async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQuery>) -> Response {
+async fn handle_img_proxy(State(st): State<WebState>, hdrs: HeaderMap, Query(q): Query<ImgProxyQuery>) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
     let u = q.url.trim();
-    if !(u.starts_with("https://") || u.starts_with("http://")) || is_ssrf_blocked(u) {
+    if !(u.starts_with("https://") || u.starts_with("http://")) || is_ssrf_blocked_async(u).await {
         return bytes_resp("image/png", ICON_128_PNG.to_vec());
     }
     let (cookie, cache_dir) = {
         let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = g.as_ref() {
-            (c.get_site_cookie(&q.site), Some(c.icons_cache_dir()))
+            let ck = if site_matches_host(&q.site, u) { c.get_site_cookie(&q.site) } else { String::new() };
+            (ck, Some(c.icons_cache_dir()))
         } else {
             (String::new(), None)
         }
@@ -366,7 +466,8 @@ async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQu
     let hash = format!("{:x}", Sha1::digest(u.as_bytes()));
     let cache_file = cache_dir.as_ref().map(|d| d.join(format!("portal_{hash}.img")));
     if let Some(ref cf) = cache_file {
-        if let Ok(cached) = std::fs::read(cf) {
+        let cf_c = cf.clone();
+        if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&cf_c)).await {
             if let Some(ct) = detect_image_mime(&cached) {
                 return img_cached_resp(ct, cached);
             }
@@ -378,7 +479,10 @@ async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQu
     bytes_resp("image/png", ICON_128_PNG.to_vec())
 }
 
-async fn handle_title_cover(State(st): State<WebState>, Query(q): Query<TitleCoverQuery>) -> Response {
+async fn handle_title_cover(State(st): State<WebState>, hdrs: HeaderMap, Query(q): Query<TitleCoverQuery>) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
     let tid = q.tid.trim().to_ascii_uppercase();
     let title = q.title.trim();
     let cache_dir = {
@@ -391,7 +495,7 @@ async fn handle_title_cover(State(st): State<WebState>, Query(q): Query<TitleCov
     let valid_tid = tid.len() == 9 && tid.starts_with("CUSA") && tid[4..].chars().all(|c| c.is_ascii_digit());
     if valid_tid {
         let p = cdir.join(format!("{tid}.png"));
-        if let Ok(cached) = std::fs::read(&p) {
+        if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&p)).await {
             if let Some(ct) = detect_image_mime(&cached) {
                 return img_cached_resp(ct, cached);
             }
@@ -403,7 +507,8 @@ async fn handle_title_cover(State(st): State<WebState>, Query(q): Query<TitleCov
     }
     let rt_hash = format!("{:x}", Sha1::digest(key_src.to_ascii_lowercase().as_bytes()));
     let rt_cache = cdir.join(format!("rt_{rt_hash}.img"));
-    if let Ok(cached) = std::fs::read(&rt_cache) {
+    let rt_cache_read = rt_cache.clone();
+    if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&rt_cache_read)).await {
         if let Some(ct) = detect_image_mime(&cached) {
             return img_cached_resp(ct, cached);
         }
@@ -413,7 +518,7 @@ async fn handle_title_cover(State(st): State<WebState>, Query(q): Query<TitleCov
         return bytes_resp("image/png", ICON_128_PNG.to_vec());
     }
     if let Some(cover_url) = portals::lookup_cached_cover_url(&tid, title) {
-        if !is_ssrf_blocked(&cover_url) {
+        if !is_ssrf_blocked_async(&cover_url).await {
             let site_hint = if cover_url.contains("dlpsgame") { "dlpsgame" }
                 else if cover_url.contains("catorrent") { "catorrent" }
                 else if cover_url.contains("ps4torrent") { "ps4torrent" }
@@ -422,7 +527,10 @@ async fn handle_title_cover(State(st): State<WebState>, Query(q): Query<TitleCov
                 else { "" };
             let cookie = {
                 let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
-                g.as_ref().map(|c| c.get_site_cookie(site_hint)).unwrap_or_default()
+                g.as_ref()
+                    .filter(|_| site_matches_host(site_hint, &cover_url))
+                    .map(|c| c.get_site_cookie(site_hint))
+                    .unwrap_or_default()
             };
             if let Some((ct, bytes)) = fetch_and_cache_portal_img(&cover_url, site_hint, &cookie, Some(&rt_cache)).await {
                 return img_cached_resp(ct, bytes);

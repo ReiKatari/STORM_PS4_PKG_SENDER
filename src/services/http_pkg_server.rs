@@ -316,19 +316,47 @@ pub fn local_lan_ip_for(remote_ip: &str) -> String {
         .unwrap_or_else(|_| "127.0.0.1".to_string())
 }
 
-fn parse_range(hdr: &HeaderMap, total: u64) -> Option<(u64, u64)> {
-    let raw = hdr.get("range")?.to_str().ok()?;
-    let spec = raw.strip_prefix("bytes=")?;
-    let (s, e) = spec.split_once('-')?;
-    let start: u64 = s.trim().parse().ok()?;
-    if start >= total { return None; }
-    let end: u64 = if e.trim().is_empty() {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RangeResult {
+    NoRange,
+    Valid(u64, u64),
+    Unsatisfiable,
+}
+
+pub fn parse_range_strict(hdr: &HeaderMap, total: u64) -> RangeResult {
+    let Some(raw_val) = hdr.get("range") else { return RangeResult::NoRange; };
+    let Ok(raw) = raw_val.to_str() else { return RangeResult::Unsatisfiable; };
+    let Some(spec_all) = raw.trim().strip_prefix("bytes=") else { return RangeResult::Unsatisfiable; };
+    let spec = spec_all.split(',').next().unwrap_or("").trim();
+    let Some((s, e)) = spec.split_once('-') else { return RangeResult::Unsatisfiable; };
+    if total == 0 {
+        return RangeResult::Unsatisfiable;
+    }
+    let s_trim = s.trim();
+    let e_trim = e.trim();
+    if s_trim.is_empty() {
+        // Suffix range: bytes=-N
+        let Ok(suffix) = e_trim.parse::<u64>() else { return RangeResult::Unsatisfiable; };
+        if suffix == 0 {
+            return RangeResult::Unsatisfiable;
+        }
+        let start = total.saturating_sub(suffix);
+        return RangeResult::Valid(start, total - 1);
+    }
+    let Ok(start) = s_trim.parse::<u64>() else { return RangeResult::Unsatisfiable; };
+    if start >= total {
+        return RangeResult::Unsatisfiable;
+    }
+    let end = if e_trim.is_empty() {
         total - 1
     } else {
-        e.trim().parse::<u64>().ok()?.min(total - 1)
+        let Ok(parsed_e) = e_trim.parse::<u64>() else { return RangeResult::Unsatisfiable; };
+        parsed_e.min(total - 1)
     };
-    if end < start { return None; }
-    Some((start, end))
+    if end < start {
+        return RangeResult::Unsatisfiable;
+    }
+    RangeResult::Valid(start, end)
 }
 
 fn record_telemetry(tele: &Arc<Mutex<HashMap<String, ServeTelemetry>>>, id: &str, total: u64, n: u64, end_offset: u64) {
@@ -447,10 +475,18 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
         _ => entry.total_bytes,
     };
 
-    let range = parse_range(&hdrs, total);
-    let (start, end, status) = match range {
-        Some((s, e)) => (s, e, StatusCode::PARTIAL_CONTENT),
-        None => (0, total.saturating_sub(1), StatusCode::OK),
+    let range_res = parse_range_strict(&hdrs, total);
+    let (start, end, status, range) = match range_res {
+        RangeResult::Unsatisfiable => {
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(CONTENT_RANGE, format!("bytes */{total}"))
+                .header(ACCEPT_RANGES, "bytes")
+                .body(axum::body::Body::empty())
+                .unwrap();
+        }
+        RangeResult::Valid(s, e) => (s, e, StatusCode::PARTIAL_CONTENT, Some((s, e))),
+        RangeResult::NoRange => (0, total.saturating_sub(1), StatusCode::OK, None),
     };
     let content_len = if total == 0 { 0 } else { end - start + 1 };
     let buf_cap = (content_len as usize).clamp(4096, CHUNK_SIZE);
@@ -467,20 +503,23 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
                 return (StatusCode::RANGE_NOT_SATISFIABLE, "Seek failed").into_response();
             }
             let stream = futures_util::stream::unfold(
-                (file, content_len, start, vec![0u8; buf_cap]),
-                move |(mut f, mut rem, mut cursor, mut buf)| {
+                (file, content_len, start, buf_cap),
+                move |(mut f, mut rem, mut cursor, cap)| {
                     let tele = tele.clone();
                     let id_c = id_c.clone();
                     async move {
                         if rem == 0 { return None; }
-                        let want = (rem as usize).min(buf.len());
+                        let want = (rem as usize).min(cap);
+                        let mut buf = bytes::BytesMut::with_capacity(want);
+                        buf.resize(want, 0);
                         match f.read(&mut buf[..want]).await {
                             Ok(0) | Err(_) => None,
                             Ok(n) => {
+                                buf.truncate(n);
                                 rem -= n as u64;
                                 cursor += n as u64;
                                 record_telemetry(&tele, &id_c, total, n as u64, cursor);
-                                Some((Ok::<bytes::Bytes, std::io::Error>(bytes::Bytes::copy_from_slice(&buf[..n])), (f, rem, cursor, buf)))
+                                Some((Ok::<bytes::Bytes, std::io::Error>(buf.freeze()), (f, rem, cursor, cap)))
                             }
                         }
                     }
@@ -553,7 +592,16 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
             axum::body::Body::from_stream(stream)
         }
         PkgSource::ProxyUrl { url, cookie, .. } => {
-            let client = reqwest::Client::builder().build().unwrap_or_default();
+            static PROXY_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+            let client = PROXY_HTTP.get_or_init(|| {
+                reqwest::Client::builder()
+                    .pool_max_idle_per_host(8)
+                    .tcp_keepalive(std::time::Duration::from_secs(30))
+                    .tcp_nodelay(true)
+                    .connect_timeout(std::time::Duration::from_secs(10))
+                    .build()
+                    .unwrap_or_default()
+            });
             let mut req = client.get(&url);
             if !cookie.trim().is_empty() {
                 req = req.header("Cookie", cookie.trim());
@@ -564,6 +612,9 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
             let Ok(resp) = req.send().await else {
                 return (StatusCode::BAD_GATEWAY, "Upstream proxy error").into_response();
             };
+            if !resp.status().is_success() {
+                return (StatusCode::BAD_GATEWAY, format!("Upstream HTTP {}", resp.status())).into_response();
+            }
             let cursor = Arc::new(Mutex::new(start));
             let stream = resp.bytes_stream().map(move |chunk_res| {
                 if let Ok(ref b) = chunk_res {

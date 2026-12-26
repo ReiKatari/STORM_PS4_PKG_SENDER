@@ -96,11 +96,31 @@ fn extract_cusa(text: &str) -> String {
 }
 
 fn extract_fw(text: &str) -> String {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)\b((?:[5-9]|1[0-4])\.\d{2})\+?").unwrap())
+    static CTX_RE: OnceLock<Regex> = OnceLock::new();
+    static KNOWN_RE: OnceLock<Regex> = OnceLock::new();
+    // 1. Explicit firmware context (FW / Прошивка / ПО / Backport / 5.05+)
+    if let Some(c) = CTX_RE
+        .get_or_init(|| {
+            Regex::new(r"(?i)(?:fw|firmware|backport|бэкпорт|прошивк\w*|по)\s*[:=\[\(\s-]{0,4}((?:[5-9]|1[0-4])\.\d{2})\b")
+                .unwrap()
+        })
         .captures(text)
-        .map(|c| c[1].to_string())
-        .unwrap_or_default()
+    {
+        return c[1].to_string();
+    }
+    // 2. Known PS4 exploit/target firmware milestones when standalone (not preceded by 'v' or 'ver')
+    let known = KNOWN_RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|[^a-z0-9.])(5\.05|6\.72|7\.02|7\.55|8\.52|8\.84|8\.95|9\.00|9\.03|9\.60|10\.01|10\.50|11\.00|11\.50|12\.00|12\.02|12\.50|12\.52|13\.00|13\.02|13\.04|13\.18|13\.50|13\.52|14\.00|14\.04|14\.05)(?:[^0-9.]|$)")
+            .unwrap()
+    });
+    if let Some(c) = known.captures(text) {
+        let m = c.get(1).unwrap();
+        let before = text[..m.start()].trim_end();
+        if !before.ends_with(['v', 'V']) {
+            return m.as_str().to_string();
+        }
+    }
+    String::new()
 }
 
 const KNOWN_RUS_TITLE_IDS: &[&str] = &[
@@ -112,43 +132,55 @@ const KNOWN_RUS_TITLE_IDS: &[&str] = &[
 ];
 
 pub fn detect_topic_language(title: &str, title_id: &str) -> (bool, String) {
+    static RUS_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    static ENG_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    static JPN_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    static FR_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    static DE_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    static ES_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+
     let up = title.to_ascii_uppercase();
-    let rus_markers = [
-        "FULL RUS", "FULLRUS", "MULTI+RUS", "MULTI/RUS", "RUS/ENG", "ENG/RUS",
-        "RUSTEXT", "RUSSUB", "RUSSOUND", "RUS", "MORPHEUSGAMES",
-    ];
-    let has_rus_ascii = rus_markers.iter().any(|m| up.contains(m));
-    let has_rus_cyr = title.contains("Рус")
-        || title.contains("рус")
-        || title.contains("Озвучк")
-        || title.contains("озвучк")
-        || title.contains("Субтитр")
-        || title.contains("субтитр")
-        || title.contains("Перевод")
-        || title.contains("перевод");
+    let low = title.to_lowercase();
+    let no_rus = low.contains("без перевода") || low.contains("без рус") || low.contains("только англ");
+
+    let rus_re = RUS_TOKEN_RE.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|[^a-z0-9])(FULL\s*RUS|FULLRUS|MULTI\+RUS|MULTI/RUS|RUS/ENG|ENG/RUS|RUSTEXT|RUSSUB|RUSSOUND|RUSFULL|RUS|RU|MORPHEUSGAMES)(?:[^a-z0-9]|$)|(?:_|\[|\()(?:ENG_)?RUS(?:TEXT|SUB|SOUND|FULL)?(?:_|\]|\))").unwrap()
+    });
+    let has_rus_ascii = !no_rus && rus_re.is_match(title);
+    let has_rus_cyr = !no_rus
+        && (low.contains("русск")
+            || low.contains("[рус")
+            || low.contains("(рус")
+            || low.contains("рус.")
+            || low.contains("рус озвуч")
+            || low.contains("рус саб")
+            || low.contains("рус суб")
+            || (low.contains("озвучк") && (low.contains("рус") || !low.contains("англ")))
+            || (low.contains("субтитр") && (low.contains("рус") || !low.contains("англ")))
+            || low.contains("перевод:"));
     if has_rus_ascii || has_rus_cyr {
         return (true, "RUS".to_string());
     }
-    if up.contains("[ENG]") || up.contains("(ENG)") || up.contains("[EN]") {
+    if ENG_TOKEN_RE.get_or_init(|| Regex::new(r"(?i)[\[\(\s/_-](ENG|EN)[\]\)\s/_-]").unwrap()).is_match(&up) {
         return (false, "ENG".to_string());
     }
-    if up.contains("[JPN]") || up.contains("[JAP]") || up.contains("[JP]") {
+    if JPN_TOKEN_RE.get_or_init(|| Regex::new(r"(?i)[\[\(\s/_-](JPN|JAP|JP)[\]\)\s/_-]").unwrap()).is_match(&up) {
         return (false, "JPN".to_string());
     }
-    if up.contains("[FR]") || up.contains("[FR_") {
+    if FR_TOKEN_RE.get_or_init(|| Regex::new(r"(?i)[\[\(\s/_-](FR|FRA)(?:_\d+)?[\]\)\s/_-]").unwrap()).is_match(&up) {
         return (false, "FR".to_string());
     }
-    if up.contains("[DEU]") || up.contains("[GER]") {
+    if DE_TOKEN_RE.get_or_init(|| Regex::new(r"(?i)[\[\(\s/_-](DEU|GER)[\]\)\s/_-]").unwrap()).is_match(&up) {
         return (false, "DE".to_string());
     }
-    if up.contains("[SPA]") || up.contains("[ESP]") {
+    if ES_TOKEN_RE.get_or_init(|| Regex::new(r"(?i)[\[\(\s/_-](SPA|ESP)[\]\)\s/_-]").unwrap()).is_match(&up) {
         return (false, "ES".to_string());
     }
-    if up.contains("[MULTI") {
+    if up.contains("[MULTI") || up.contains("(MULTI") {
         return (false, "MULTI".to_string());
     }
     let tid_up = title_id.trim().to_ascii_uppercase();
-    if !tid_up.is_empty() && KNOWN_RUS_TITLE_IDS.contains(&tid_up.as_str()) {
+    if !no_rus && !tid_up.is_empty() && KNOWN_RUS_TITLE_IDS.contains(&tid_up.as_str()) {
         return (true, "RUS".to_string());
     }
     (false, String::new())
@@ -299,19 +331,19 @@ pub fn search_ps4_instant(query: &str, rus_only: bool, limit: usize) -> Vec<RuTr
     hits
 }
 
-/// Fetches full forum topic titles via RuTracker public API (chunks of 50).
+/// Fetches full forum topic titles via RuTracker public API (gzip chunks of 20 stay safely under 16 KB ISP throttle).
 pub async fn fetch_topic_titles_api(topic_ids: &[String]) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    for chunk in topic_ids.chunks(50) {
+    for chunk in topic_ids.chunks(20) {
         let joined = chunk.join(",");
         let path = format!("/v1/get_tor_topic_data?by=topic_id&val={joined}");
         if let Ok(resp) = cf_bypass::cf_https_request(
             "GET",
             "api.rutracker.cc",
             &path,
-            &[("Accept", "application/json,*/*")],
+            &[("Accept", "application/json,*/*"), ("Accept-Encoding", "gzip")],
             &[],
-            cf_bypass::TlsSplitMode::TlsRecordSniSplit,
+            cf_bypass::TlsSplitMode::Tcp2Byte,
             10,
             true,
         )
@@ -498,11 +530,20 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
     if changed > 0 && !delta.is_empty() {
         let _ = std::fs::create_dir_all(cache_dir);
         let dst = cache_dir.join("rutracker_ps4_delta.json");
-        let tmp = cache_dir.join("rutracker_ps4_delta.json.tmp");
-        if let Ok(js) = serde_json::to_string(&delta) {
-            if std::fs::write(&tmp, js).is_ok() {
-                let _ = std::fs::rename(&tmp, &dst);
-            }
+        // Merge existing persisted delta with incoming delta and write atomically (MoveFileExW on Windows)
+        let mut merged_map: HashMap<String, RuTrackerPs4Topic> = std::fs::read_to_string(&dst)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<RuTrackerPs4Topic>>(&s).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| (t.topic_id.clone(), t))
+            .collect();
+        for item in delta {
+            merged_map.insert(item.topic_id.clone(), item);
+        }
+        let merged_vec: Vec<RuTrackerPs4Topic> = merged_map.into_values().collect();
+        if let Ok(js) = serde_json::to_vec(&merged_vec) {
+            let _ = crate::storage::atomic_write(&dst, &js);
         }
     }
     Ok((changed, cached_offline_index_len()))
@@ -677,22 +718,27 @@ fn parse_rutracker_forum_html(html: &str, base: &str) -> Vec<RuTrackerPs4Topic> 
     static SZ_RE: OnceLock<Regex> = OnceLock::new();
     static TAG_RE: OnceLock<Regex> = OnceLock::new();
 
+    static ROW_RE: OnceLock<Regex> = OnceLock::new();
+    let row_re = ROW_RE.get_or_init(|| Regex::new(r"(?is)<tr\b[^>]*>.*?</tr>").unwrap());
     let topic_re = TOPIC_RE.get_or_init(|| Regex::new(r#"(?is)href="(?:viewtopic\.php\?t=|https?://[^"]*/viewtopic\.php\?t=)(\d+)"[^>]*>(.*?)</a>"#).unwrap());
-    let seed_re = SEED_RE.get_or_init(|| Regex::new(r#"class="seedmed"[^>]*><b>(\d+)</b>"#).unwrap());
-    let sz_re = SZ_RE.get_or_init(|| Regex::new(r#"data-ts_text="(\d+)""#).unwrap());
+    let seed_re = SEED_RE.get_or_init(|| Regex::new(r#"(?is)class="[^"]*seedmed[^"]*"[^>]*>(?:<[^>]+>)*(\d+)"#).unwrap());
+    let sz_re = SZ_RE.get_or_init(|| Regex::new(r#"(?is)(?:data-ts_text="(\d+)"|class="[^"]*tor-size[^"]*"[^>]*data-ts_text="(\d+)")"#).unwrap());
     let tag_re = TAG_RE.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
 
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for cap in topic_re.captures_iter(html) {
-        let tid = cap[1].to_string();
-        if !seen.insert(tid.clone()) { continue; }
+    let push_topic = |out: &mut Vec<RuTrackerPs4Topic>, seen: &mut HashSet<String>, tid: String, raw_title: &str, row_ctx: &str| {
+        if !seen.insert(tid.clone()) { return; }
         let title = sanitize_dashes(
-            &tag_re.replace_all(&cap[2], "").replace("&quot;", "\"").replace("&amp;", "&").trim(),
+            &tag_re.replace_all(raw_title, "").replace("&quot;", "\"").replace("&amp;", "&").trim(),
         );
-        if title.len() < 4 { continue; }
-        let seeds = seed_re.captures(&cap[0]).and_then(|c| c[1].parse().ok()).unwrap_or(0u32);
-        let size_bytes = sz_re.captures(&cap[0]).and_then(|c| c[1].parse().ok()).unwrap_or(0u64);
+        if title.len() < 4 { return; }
+        let seeds = seed_re.captures(row_ctx).and_then(|c| c[1].parse().ok()).unwrap_or(0u32);
+        let size_bytes = sz_re
+            .captures(row_ctx)
+            .and_then(|c| c.get(1).or_else(|| c.get(2)))
+            .and_then(|m| m.as_str().parse().ok())
+            .unwrap_or(0u64);
         let info_hash = lookup_info_hash(&tid);
         let tid_code = extract_cusa(&title);
         let (has_rus, language) = detect_topic_language(&title, &tid_code);
@@ -713,7 +759,20 @@ fn parse_rutracker_forum_html(html: &str, base: &str) -> Vec<RuTrackerPs4Topic> 
             forum: "973".into(),
             source: "live".into(),
         });
-        if out.len() >= 120 { break; }
+    };
+
+    for rcap in row_re.find_iter(html) {
+        let row_html = rcap.as_str();
+        if let Some(tcap) = topic_re.captures(row_html) {
+            push_topic(&mut out, &mut seen, tcap[1].to_string(), &tcap[2], row_html);
+            if out.len() >= 120 { break; }
+        }
+    }
+    if out.is_empty() {
+        for cap in topic_re.captures_iter(html) {
+            push_topic(&mut out, &mut seen, cap[1].to_string(), &cap[2], &cap[0]);
+            if out.len() >= 120 { break; }
+        }
     }
     out
 }

@@ -232,6 +232,10 @@ pub async fn backup_saves(
         for s in &sel_c {
             let local_save = bdir_c.join("user").join("home").join(&s.user_id).join("savedata").join(&s.title_id);
             let _ = ftp.download_dir_recursive(&s.remote_path, &local_save)?;
+            // Also backup savedata_meta if present (prevents corrupted save metadata on restore)
+            let remote_meta = format!("/user/home/{}/savedata_meta/{}", s.user_id, s.title_id);
+            let local_meta = bdir_c.join("user").join("home").join(&s.user_id).join("savedata_meta").join(&s.title_id);
+            let _ = ftp.download_dir_recursive(&remote_meta, &local_meta);
             // Backup matching keystone alongside save to avoid CE-33116-4 on restore/transfer
             if let Some(ks) = read_keystone_from_appmeta(&mut ftp, &s.title_id) {
                 let ks_dir = bdir_c.join("keystones").join(&s.title_id);
@@ -306,7 +310,8 @@ pub async fn transfer_saves_console_to_console(
             .unwrap_or_default();
 
         let mut warnings = Vec::new();
-        if !src_acc.is_empty() && !dst_acc.is_empty() && src_acc != dst_acc {
+        let account_mismatch = !src_acc.is_empty() && !dst_acc.is_empty() && src_acc != dst_acc;
+        if account_mismatch {
             warnings.push(format!(
                 "Account ID mismatch ({src_acc} vs {dst_acc}) - staged to /data/apollo/ for Apollo Save Tool resign."
             ));
@@ -336,12 +341,16 @@ pub async fn transfer_saves_console_to_console(
                     }
                 }
             }
-            if apollo_staging_on_target || !warnings.is_empty() || ks_mismatch {
+            if apollo_staging_on_target || account_mismatch || ks_mismatch {
                 let remote_apollo = format!("/data/apollo/{}_{}", t_uid, s.title_id);
                 ftp.upload_dir_recursive(&local_save, &remote_apollo)?;
             } else {
                 let remote_save = format!("/user/home/{t_uid}/savedata/{}", s.title_id);
                 ftp.upload_dir_recursive(&local_save, &remote_save)?;
+                let local_meta = backup_dir.join("user").join("home").join(&s.user_id).join("savedata_meta").join(&s.title_id);
+                if local_meta.is_dir() {
+                    let _ = ftp.upload_dir_recursive(&local_meta, &format!("/user/home/{t_uid}/savedata_meta/{}", s.title_id));
+                }
             }
             count += 1;
         }
@@ -394,6 +403,24 @@ pub async fn restore_local_backup(
         let mut ftp = FtpClient::connect(&ip_c, dst_ftp_port, 10)?;
         let mut restored = 0usize;
         let mut warnings = Vec::new();
+        // Verify source Account ID from manifest against target PS4 console to avoid CE-33116-4
+        let manifest_acc = fs::read_to_string(work_dir.join("storm_save_manifest.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str::<SaveBackupManifest>(&s).ok())
+            .map(|m| m.source_account_id)
+            .unwrap_or_default();
+        let dst_acc = ftp
+            .read_bytes(&format!("/system_data/priv/home/{uid}/np/account.dat"), 16)
+            .ok()
+            .filter(|b| b.len() >= 8)
+            .map(|b| format!("{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}", b[7], b[6], b[5], b[4], b[3], b[2], b[1], b[0]))
+            .unwrap_or_default();
+        let account_mismatch = !manifest_acc.is_empty() && !dst_acc.is_empty() && manifest_acc != dst_acc;
+        if account_mismatch {
+            warnings.push(format!(
+                "Account ID mismatch ({manifest_acc} vs {dst_acc}) - staged to /data/apollo/ for Apollo Save Tool resign."
+            ));
+        }
         let user_root = work_dir.join("user").join("home");
         if user_root.is_dir() {
             for u in fs::read_dir(&user_root)?.flatten() {
@@ -403,7 +430,7 @@ pub async fn restore_local_backup(
                         if g.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                             let tid = g.file_name().to_string_lossy().to_string();
                             let src_ks_p = work_dir.join("keystones").join(&tid).join("keystone");
-                            let mut stage_apollo = false;
+                            let mut stage_apollo = account_mismatch;
                             if src_ks_p.is_file() {
                                 if let Ok(src_ks) = fs::read(&src_ks_p) {
                                     let sh = format!("{:x}", Sha256::digest(&src_ks))[..16].to_string();
@@ -427,6 +454,12 @@ pub async fn restore_local_backup(
                                 format!("/user/home/{uid}/savedata/{tid}")
                             };
                             ftp.upload_dir_recursive(&g.path(), &remote)?;
+                            if !stage_apollo {
+                                let meta_dir = u.path().join("savedata_meta").join(&tid);
+                                if meta_dir.is_dir() {
+                                    let _ = ftp.upload_dir_recursive(&meta_dir, &format!("/user/home/{uid}/savedata_meta/{tid}"));
+                                }
+                            }
                             restored += 1;
                         }
                     }

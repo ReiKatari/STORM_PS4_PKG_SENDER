@@ -51,6 +51,26 @@ fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
 }
 
+fn cli_ipc_handoff_path() -> std::path::PathBuf {
+    std::env::temp_dir().join("storm_ps4_pkg_sender_cli_handoff.json")
+}
+
+fn write_cli_handoff_args(args: &[String]) {
+    if args.is_empty() {
+        return;
+    }
+    if let Ok(bytes) = serde_json::to_vec(args) {
+        let _ = storage::atomic_write(&cli_ipc_handoff_path(), &bytes);
+    }
+}
+
+fn take_cli_handoff_args() -> Vec<String> {
+    let p = cli_ipc_handoff_path();
+    let Ok(txt) = std::fs::read_to_string(&p) else { return Vec::new(); };
+    let _ = std::fs::remove_file(&p);
+    serde_json::from_str::<Vec<String>>(&txt).unwrap_or_default()
+}
+
 unsafe fn bring_window_to_front(hwnd: HWND) {
     ShowWindow(hwnd, SW_SHOW);
     if IsIconic(hwnd) != 0 {
@@ -60,12 +80,21 @@ unsafe fn bring_window_to_front(hwnd: HWND) {
 }
 
 unsafe fn fallback_activate_existing_window() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetClassNameW;
     unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
+        let mut cls_buf = [0u16; 128];
+        let clen = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+        if clen > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..clen as usize]);
+            if cls.contains("StormPs4SenderTray") || cls.contains("StormPs4SenderDarkMenu") {
+                return 1;
+            }
+        }
         let mut buf = [0u16; 256];
         let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
         if len > 0 {
             let title = String::from_utf16_lossy(&buf[..len as usize]);
-            if title.starts_with(APP_NAME) {
+            if title == APP_NAME {
                 bring_window_to_front(hwnd);
                 return 0;
             }
@@ -259,6 +288,8 @@ fn main() {
         let mutex = CreateMutexW(ptr::null(), 1, mname.as_ptr());
         let err = GetLastError();
         if err == ERROR_ALREADY_EXISTS || (mutex.is_null() && err == ERROR_ACCESS_DENIED) {
+            let forward_args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
+            write_cli_handoff_args(&forward_args);
             AllowSetForegroundWindow(ASFW_ANY);
             let ev = OpenEventW(EVENT_MODIFY_STATE, 0, wname.as_ptr());
             if !ev.is_null() {
@@ -439,6 +470,10 @@ fn main() {
             }
             Event::UserEvent(ev) => match ev {
                 UserEvent::TrayOpen => {
+                    let handed_off = take_cli_handoff_args();
+                    if !handed_off.is_empty() {
+                        ctrl.add_paths_to_queue(handed_off);
+                    }
                     window.set_visible(true);
                     window.set_minimized(false);
                     unsafe { bring_window_to_front(hwnd as HWND); }

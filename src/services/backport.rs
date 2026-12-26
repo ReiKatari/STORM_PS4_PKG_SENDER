@@ -13,6 +13,25 @@ use regex::Regex;
 use crate::services::pkg::{generate_gp4, hide_win, merge_extracted_pkg_dirs, SfoDocument};
 use crate::storage::find_tool_exe;
 
+struct TempDirGuard {
+    path: PathBuf,
+    cleanup: bool,
+}
+
+impl TempDirGuard {
+    fn new(path: PathBuf, cleanup: bool) -> Self {
+        Self { path, cleanup }
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        if self.cleanup && self.path.exists() {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
 #[inline]
 fn to_bcd(n: u32) -> u32 {
     let clamped = n.min(99);
@@ -141,14 +160,18 @@ fn patch_pt_note_slice(buf: &mut [u8], p_offset: usize, p_filesz: usize, target_
         if (name_clean.contains("PlayStation 4") || name_clean.eq_ignore_ascii_case("SCE"))
             && n_type == 1
         {
-            let mut off = desc_start;
-            while off.saturating_add(4) <= desc_end {
+            // Sony Orbis SDK note stores version fields only in the first 1-2 u32 words (offset 0 and optional 4)
+            let max_words = if n_descsz <= 16 { 2 } else { 1 };
+            for w in 0..max_words {
+                let off = desc_start + w * 4;
+                if off.saturating_add(4) > desc_end {
+                    break;
+                }
                 let word = u32::from_le_bytes(buf[off..off + 4].try_into().unwrap_or([0; 4]));
                 if word > target_u32 && is_valid_orbis_bcd_sdk(word) {
                     buf[off..off + 4].copy_from_slice(&target_u32.to_le_bytes());
                     patches += 1;
                 }
-                off += 4;
             }
         }
         let next = (desc_end + 3) & !3;
@@ -308,8 +331,9 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
         }
     }
 
-    // 2. Fallback: unwrap Retail/Fake SELF using tools/unfself.exe, patch ELF cleanly, and replace file
-    if needs_unfself || patches == 0 {
+    // 2. Fallback: unwrap ONLY encrypted/compressed or retail SELF using tools/unfself.exe
+    // Never overwrite an already-valid uncompressed FSELF whose SDK was already <= target_fw (patches == 0).
+    if needs_unfself {
         if let Some(unfself_exe) = find_tool_exe("unfself.exe") {
             let tmp_elf = file_path.with_extension("storm_unfself.elf");
             let mut cmd = Command::new(&unfself_exe);
@@ -342,55 +366,76 @@ pub fn remarry_update_to_base(
     out_dir: &Path,
     passcode_override: &str,
 ) -> Result<PathBuf> {
+    remarry_update_to_base_with_passcodes(base_pkg, update_pkg, out_dir, passcode_override, "")
+}
+
+pub fn remarry_update_to_base_with_passcodes(
+    base_pkg: &Path,
+    update_pkg: &Path,
+    out_dir: &Path,
+    base_passcode_override: &str,
+    update_passcode_override: &str,
+) -> Result<PathBuf> {
     let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
         .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
-    let passcode = if passcode_override.trim().len() == 32 {
-        passcode_override.trim().to_string()
+    let base_passcode = if base_passcode_override.trim().len() == 32 {
+        base_passcode_override.trim().to_string()
     } else {
         extract_passcode_from_base_pkg(base_pkg).unwrap_or_else(|_| "00000000000000000000000000000000".to_string())
     };
-    let base_keystone = crate::services::pkg::extract_pkg_keystone(base_pkg).ok();
+    let extract_passcode = if update_passcode_override.trim().len() == 32 {
+        update_passcode_override.trim().to_string()
+    } else {
+        base_passcode.clone()
+    };
+    let base_keystone = crate::services::pkg::extract_pkg_keystone(base_pkg)
+        .map_err(|e| anyhow!("Cannot remarry without Base PKG keystone (saves would break / CE-36434-0): {e}"))?;
+    if base_keystone.is_empty() {
+        return Err(anyhow!("Base PKG keystone is empty - aborting remarry"));
+    }
 
     let work_dir = std::env::temp_dir().join(format!("storm_remarry_{}", rand::random::<u64>()));
     fs::create_dir_all(&work_dir)?;
+    let _guard = TempDirGuard::new(work_dir.clone(), true);
     fs::create_dir_all(out_dir)?;
 
     let mut ex = Command::new(&cmd_exe);
     hide_win(&mut ex);
-    ex.args(["img_extract", "--passcode", &passcode]).arg(update_pkg).arg(&work_dir);
+    ex.args(["img_extract", "--passcode", &extract_passcode]).arg(update_pkg).arg(&work_dir);
     let out = ex.output()?;
-    if !out.status.success() {
+    let mut extracted_ok = out.status.success();
+    if !extracted_ok && extract_passcode != "00000000000000000000000000000000" {
         let mut ex2 = Command::new(&cmd_exe);
         hide_win(&mut ex2);
         ex2.args(["img_extract", "--passcode", "00000000000000000000000000000000"]).arg(update_pkg).arg(&work_dir);
-        let _ = ex2.output()?;
+        let out2 = ex2.output()?;
+        extracted_ok = out2.status.success();
+    }
+    if !extracted_ok {
+        return Err(anyhow!(
+            "orbis-pub-cmd.exe failed to extract Update PKG (verify update passcode): {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
     }
 
     merge_extracted_pkg_dirs(&work_dir)?;
     let sce_sys = work_dir.join("sce_sys");
     let sfo_path = sce_sys.join("param.sfo");
     if !sfo_path.is_file() {
-        let _ = fs::remove_dir_all(&work_dir);
-        return Err(anyhow!("Update extraction failed (verify passcode matches Update FPKG)"));
+        return Err(anyhow!("Update extraction failed (param.sfo missing - verify Update FPKG passcode)"));
     }
-    if let Some(ks) = base_keystone {
-        let _ = fs::create_dir_all(&sce_sys);
-        fs::write(sce_sys.join("keystone"), ks)?;
-    }
+    fs::create_dir_all(&sce_sys)?;
+    fs::write(sce_sys.join("keystone"), base_keystone)?;
 
-    let doc = SfoDocument::parse(&fs::read(&sfo_path)?)?;
+    let mut doc = SfoDocument::parse(&fs::read(&sfo_path)?)?;
+    doc.normalize_for_orbis_build();
     let cid = doc.get_str("CONTENT_ID");
     let cat = doc.get_str("CATEGORY").to_ascii_lowercase();
+    fs::write(&sfo_path, doc.serialize(None)?)?;
+
     let gp4_path = work_dir.join("project.gp4");
     generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
-    // Apply Base passcode into generated GP4
-    if let Ok(gp4_txt) = fs::read_to_string(&gp4_path) {
-        let patched = gp4_txt.replace(
-            "passcode=\"00000000000000000000000000000000\"",
-            &format!("passcode=\"{passcode}\""),
-        );
-        let _ = fs::write(&gp4_path, patched);
-    }
+    apply_passcode_to_gp4(&gp4_path, &base_passcode);
 
     let out_name = format!("{}-REMARRIED.pkg", if cid.is_empty() { "UPDATE" } else { &cid });
     let out_pkg = out_dir.join(out_name);
@@ -398,7 +443,6 @@ pub fn remarry_update_to_base(
     hide_win(&mut build);
     build.args(["img_create", "--no_progress_bar"]).arg(&gp4_path).arg(&out_pkg);
     let bout = build.output()?;
-    let _ = fs::remove_dir_all(&work_dir);
     if !bout.status.success() || !out_pkg.exists() {
         return Err(anyhow!("Remarry build failed: {}", String::from_utf8_lossy(&bout.stderr)));
     }
@@ -449,6 +493,7 @@ where
         .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
     let work_dir = std::env::temp_dir().join(format!("storm_bp_{}_{}", target_fw.replace('.', "_"), rand::random::<u64>()));
     fs::create_dir_all(&work_dir)?;
+    let _guard = TempDirGuard::new(work_dir.clone(), cleanup_temp);
     fs::create_dir_all(out_dir)?;
 
     on_progress(10, "extracting");
@@ -565,6 +610,7 @@ where
         .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
     let work_dir = std::env::temp_dir().join(format!("storm_bp_batch_{}", rand::random::<u64>()));
     fs::create_dir_all(&work_dir)?;
+    let _guard = TempDirGuard::new(work_dir.clone(), cleanup_temp);
     fs::create_dir_all(out_dir)?;
 
     on_progress(8, "extracting");

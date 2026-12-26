@@ -56,6 +56,7 @@ impl HostBridge for AndroidHostBridge {
                     self.emit("picked", json!(s));
                 }
             }
+            UserEvent::TrayExit => self.emit("action", json!({ "action": "exitApp" })),
             _ => {}
         }
     }
@@ -75,7 +76,11 @@ impl HostBridge for AndroidHostBridge {
     fn open_kofi_goldhen(&self, _tag: String, url: String) {
         self.open_external(url);
     }
-    fn window_cmd(&self, _cmd: String) {}
+    fn window_cmd(&self, cmd: String) {
+        if cmd == "close" || cmd == "exit" {
+            self.emit("action", json!({ "action": "exitApp" }));
+        }
+    }
     fn install_update_file(&self, path: String) {
         self.emit("action", json!({ "action": "installApk", "path": path }));
     }
@@ -155,6 +160,11 @@ pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_onFolderPicked(
         "downloads" => g.settings.download_dir = p,
         "extract" => g.settings.extract_dir = p,
         "saves" => g.settings.save_backup_dir = p,
+        "backportOut" | "dumpOut" | "dbRestore" => {
+            drop(g);
+            h.ctrl.host.emit_event(UserEvent::ExternalArg(format!("picked:{t}:{p}")));
+            return;
+        }
         _ => g.settings.download_dir = p,
     }
     let _ = crate::storage::save_settings(&g.paths, &g.settings);

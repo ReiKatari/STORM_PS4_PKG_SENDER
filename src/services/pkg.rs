@@ -392,12 +392,30 @@ fn parse_pubtoolinfo(pti: &str) -> (String, String, bool) {
     (sdk_ver, c_date, is_fpkg)
 }
 
+fn has_lang_token(up: &str, tok: &str) -> bool {
+    let bytes = up.as_bytes();
+    let tbytes = tok.as_bytes();
+    if tbytes.len() > bytes.len() { return false; }
+    let mut i = 0usize;
+    while i + tbytes.len() <= bytes.len() {
+        if &bytes[i..i + tbytes.len()] == tbytes {
+            let left_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+            let right_ok = i + tbytes.len() == bytes.len() || !bytes[i + tbytes.len()].is_ascii_alphanumeric();
+            if left_ok && right_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn fallback_langs_from_name_and_region(file_name: &str, region: &str) -> Vec<String> {
     let mut out = Vec::new();
     let up = file_name.to_ascii_uppercase();
     let tokens: &[(&str, &str)] = &[
-        ("RUS", "RU"), ("_RU_", "RU"), ("[RU]", "RU"), ("(RU)", "RU"), ("-RU-", "RU"),
-        ("ENG", "EN"), ("_EN_", "EN"), ("[EN]", "EN"),
+        ("RUS", "RU"), ("RU", "RU"), ("FULLRUS", "RU"), ("RUSTEXT", "RU"), ("RUSSUB", "RU"),
+        ("ENG", "EN"), ("EN", "EN"),
         ("MULTI", "MULTI"),
         ("DEU", "DE"), ("GER", "DE"),
         ("FRA", "FR"), ("FRE", "FR"),
@@ -406,7 +424,7 @@ fn fallback_langs_from_name_and_region(file_name: &str, region: &str) -> Vec<Str
         ("UKR", "UK"), ("CHI", "ZH-CN"), ("POR", "PT-BR"),
     ];
     for (needle, code) in tokens {
-        if up.contains(needle) {
+        if has_lang_token(&up, needle) {
             push_unique_lang(&mut out, code);
         }
     }
@@ -450,6 +468,22 @@ pub fn parse_pkg_metadata(path: &Path) -> Result<PkgMetadata> {
     let size_bytes = f.metadata()?.len();
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
     parse_pkg_metadata_from_reader(&mut f, size_bytes, &path.to_string_lossy(), &file_name)
+}
+
+fn validate_pkg_table_bounds(entry_count: usize, table_offset: u64, size_bytes: u64) -> Result<usize> {
+    if entry_count == 0 || entry_count > 4096 {
+        return Err(anyhow!("Invalid PKG entry count: {entry_count}"));
+    }
+    let table_len = (entry_count as u64)
+        .checked_mul(32)
+        .ok_or_else(|| anyhow!("PKG entry table size overflow"))?;
+    let table_end = table_offset
+        .checked_add(table_len)
+        .ok_or_else(|| anyhow!("PKG entry table offset overflow"))?;
+    if table_end > size_bytes {
+        return Err(anyhow!("PKG entry table out of bounds ({table_end} > {size_bytes})"));
+    }
+    Ok(table_len as usize)
 }
 
 pub fn parse_pkg_metadata_from_reader<R: Read + Seek>(
@@ -502,7 +536,11 @@ pub fn parse_pkg_metadata_from_reader<R: Read + Seek>(
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
     let body_offset = u64::from_be_bytes(hdr[0x20..0x28].try_into().unwrap_or([0; 8]));
     let body_size = u64::from_be_bytes(hdr[0x28..0x30].try_into().unwrap_or([0; 8]));
-    let pkg_declared_size = if body_offset > 0 && body_size > 0 { body_offset + body_size } else { 0 };
+    let pkg_declared_size = if body_offset > 0 && body_size > 0 {
+        body_offset.checked_add(body_size).unwrap_or(u64::MAX)
+    } else {
+        0
+    };
 
     let cid_raw = &hdr[0x40..0x64];
     let cid_end = cid_raw.iter().position(|&b| b == 0).unwrap_or(cid_raw.len());
@@ -522,9 +560,9 @@ pub fn parse_pkg_metadata_from_reader<R: Read + Seek>(
     let mut keystone_present = false;
     let mut keystone_sha256 = String::new();
 
-    if entry_count > 0 && entry_count < 4096 && table_offset < size_bytes {
+    if let Ok(table_len) = validate_pkg_table_bounds(entry_count, table_offset, size_bytes) {
         f.seek(SeekFrom::Start(table_offset))?;
-        let mut table = vec![0u8; entry_count * 32];
+        let mut table = vec![0u8; table_len];
         if f.read_exact(&mut table).is_ok() {
             for i in 0..entry_count {
                 let row = &table[i * 32..(i + 1) * 32];
@@ -532,15 +570,16 @@ pub fn parse_pkg_metadata_from_reader<R: Read + Seek>(
                 let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
                 let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
                 let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
-                if id == 0x1000 && sz > 0 && sz < 512 * 1024 && off + sz as u64 <= size_bytes {
+                let within = off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false);
+                if id == 0x1000 && sz > 0 && sz < 512 * 1024 && within {
                     let mut buf = vec![0u8; sz];
                     f.seek(SeekFrom::Start(off))?;
                     if f.read_exact(&mut buf).is_ok() {
                         sfo_bytes = Some(buf);
                     }
-                } else if id == 0x1200 && sz > 0 && off + sz as u64 <= size_bytes {
+                } else if id == 0x1200 && sz > 0 && within {
                     has_icon = true;
-                } else if id == 0x0010 && sz > 0 && sz <= 4096 && off + sz as u64 <= size_bytes {
+                } else if id == 0x0010 && sz > 0 && sz <= 4096 && within {
                     keystone_present = true;
                     if (flags1 & 0x8000_0000) == 0 {
                         let mut kbuf = vec![0u8; sz];
@@ -549,7 +588,7 @@ pub fn parse_pkg_metadata_from_reader<R: Read + Seek>(
                             keystone_sha256 = format!("{:x}", h)[..16].to_string();
                         }
                     }
-                } else if id == 0x1260 && (flags1 & 0x8000_0000) == 0 && sz >= 0x38 && sz < 4 * 1024 * 1024 && off + sz as u64 <= size_bytes {
+                } else if id == 0x1260 && (flags1 & 0x8000_0000) == 0 && sz >= 0x38 && sz < 4 * 1024 * 1024 && within {
                     let read_len = sz.min(1024);
                     let mut buf = vec![0u8; read_len];
                     f.seek(SeekFrom::Start(off))?;
@@ -708,11 +747,9 @@ pub fn extract_pkg_keystone(path: &Path) -> Result<Vec<u8>> {
     }
     let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
-    if entry_count == 0 || entry_count > 4096 || table_offset >= size_bytes {
-        return Err(anyhow!("Invalid PKG entry table"));
-    }
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
     f.seek(SeekFrom::Start(table_offset))?;
-    let mut table = vec![0u8; entry_count * 32];
+    let mut table = vec![0u8; table_len];
     f.read_exact(&mut table)?;
     for i in 0..entry_count {
         let row = &table[i * 32..(i + 1) * 32];
@@ -720,7 +757,8 @@ pub fn extract_pkg_keystone(path: &Path) -> Result<Vec<u8>> {
         let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
         let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
         let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
-        if id == 0x0010 && sz > 0 && sz <= 4096 && off + sz as u64 <= size_bytes {
+        let within = off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false);
+        if id == 0x0010 && sz > 0 && sz <= 4096 && within {
             if (flags1 & 0x8000_0000) != 0 {
                 return Err(anyhow!("Keystone entry (0x0010) is encrypted in this PKG"));
             }
@@ -746,8 +784,9 @@ pub fn inject_pkg_keystone_inplace(pkg_path: &Path, keystone: &[u8]) -> Result<(
     }
     let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
     f.seek(SeekFrom::Start(table_offset))?;
-    let mut table = vec![0u8; entry_count * 32];
+    let mut table = vec![0u8; table_len];
     f.read_exact(&mut table)?;
 
     let mut ks_slot: Option<(usize, u64, usize)> = None;
@@ -758,12 +797,16 @@ pub fn inject_pkg_keystone_inplace(pkg_path: &Path, keystone: &[u8]) -> Result<(
         let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
         let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
         let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        let within = off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false);
         if id == 0x0010 {
             if (flags1 & 0x8000_0000) != 0 {
                 return Err(anyhow!("Target keystone is encrypted"));
             }
+            if sz == 0 || sz > 4096 || !within {
+                return Err(anyhow!("Target keystone entry out of bounds"));
+            }
             ks_slot = Some((i, off, sz));
-        } else if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= size_bytes {
+        } else if id == 0x0001 && sz >= table_len && within {
             digests_off = Some((off, sz));
         }
     }
@@ -779,8 +822,12 @@ pub fn inject_pkg_keystone_inplace(pkg_path: &Path, keystone: &[u8]) -> Result<(
     f.write_all(&buf)?;
     if let Some((d_off, _)) = digests_off {
         let hash = Sha256::digest(&buf);
-        f.seek(SeekFrom::Start(d_off + (idx as u64) * 32))?;
-        f.write_all(&hash)?;
+        if let Some(pos) = d_off.checked_add((idx as u64).saturating_mul(32)) {
+            if pos.checked_add(32).map(|e| e <= size_bytes).unwrap_or(false) {
+                f.seek(SeekFrom::Start(pos))?;
+                f.write_all(&hash)?;
+            }
+        }
     }
     f.flush()?;
     Ok(())
@@ -806,12 +853,16 @@ pub fn validate_pkg_deep(path: &Path) -> Result<PkgValidationReport> {
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
     let body_offset = u64::from_be_bytes(hdr[0x20..0x28].try_into().unwrap_or([0; 8]));
     let body_size = u64::from_be_bytes(hdr[0x28..0x30].try_into().unwrap_or([0; 8]));
-    let declared_size = if body_offset > 0 && body_size > 0 { body_offset + body_size } else { 0 };
+    let declared_size = if body_offset > 0 && body_size > 0 {
+        body_offset.checked_add(body_size).unwrap_or(u64::MAX)
+    } else {
+        0
+    };
     if declared_size > file_size {
         issues.push(format!("Truncated PKG: file is {file_size} bytes, header declares {declared_size} bytes"));
     }
 
-    let table_ok = entry_count > 0 && entry_count <= 4096 && table_offset + (entry_count as u64) * 32 <= file_size;
+    let table_ok = validate_pkg_table_bounds(entry_count, table_offset, file_size).is_ok();
     if !table_ok {
         issues.push("Entry table out of bounds or corrupted".into());
         return Ok(PkgValidationReport {
@@ -1116,9 +1167,10 @@ pub fn rename_pkg_inplace(pkg_path: &Path, new_title: &str) -> Result<usize> {
     }
     let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
 
     f.seek(SeekFrom::Start(table_offset))?;
-    let mut table = vec![0u8; entry_count * 32];
+    let mut table = vec![0u8; table_len];
     f.read_exact(&mut table)?;
 
     let mut sfo_idx: Option<usize> = None;
@@ -1132,14 +1184,18 @@ pub fn rename_pkg_inplace(pkg_path: &Path, new_title: &str) -> Result<usize> {
         let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
         let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
         let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let within = off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false);
         if id == 0x1000 {
             if (flags1 & 0x8000_0000) != 0 {
                 return Err(anyhow!("param.sfo is encrypted in this PKG - use Full Rebuild mode instead"));
             }
+            if sz == 0 || sz > 512 * 1024 || !within {
+                return Err(anyhow!("param.sfo entry out of bounds"));
+            }
             sfo_idx = Some(i);
             sfo_off = off;
             sfo_sz = sz;
-        } else if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= size_bytes {
+        } else if id == 0x0001 && sz >= table_len && within {
             digests_off = Some((off, sz));
         }
     }
@@ -1189,9 +1245,10 @@ pub fn patch_pkg_sfo_inplace(pkg_path: &Path, updates: &[(String, String)]) -> R
     }
     let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
     let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
 
     f.seek(SeekFrom::Start(table_offset))?;
-    let mut table = vec![0u8; entry_count * 32];
+    let mut table = vec![0u8; table_len];
     f.read_exact(&mut table)?;
 
     let mut sfo_idx: Option<usize> = None;
@@ -1205,14 +1262,18 @@ pub fn patch_pkg_sfo_inplace(pkg_path: &Path, updates: &[(String, String)]) -> R
         let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
         let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
         let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let within = off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false);
         if id == 0x1000 {
             if (flags1 & 0x8000_0000) != 0 {
                 return Err(anyhow!("param.sfo is encrypted in this PKG - use Full Rebuild mode"));
             }
+            if sz == 0 || sz > 512 * 1024 || !within {
+                return Err(anyhow!("param.sfo entry out of bounds"));
+            }
             sfo_idx = Some(i);
             sfo_off = off;
             sfo_sz = sz;
-        } else if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= size_bytes {
+        } else if id == 0x0001 && sz >= table_len && within {
             digests_off = Some((off, sz));
         }
     }

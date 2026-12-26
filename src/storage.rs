@@ -74,16 +74,47 @@ impl StoragePaths {
 }
 
 pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension(format!("tmp.{}", rand::random::<u32>()));
-    fs::write(&tmp, data)?;
-    if path.exists() {
-        let _ = fs::remove_file(path);
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        let _ = f.sync_all();
     }
-    fs::rename(&tmp, path)?;
-    Ok(())
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+        let src: Vec<u16> = OsStr::new(&tmp).encode_wide().chain(std::iter::once(0)).collect();
+        let dst: Vec<u16> = OsStr::new(path).encode_wide().chain(std::iter::once(0)).collect();
+        let ok = unsafe {
+            MoveFileExW(
+                src.as_ptr(),
+                dst.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok != 0 {
+            return Ok(());
+        }
+        // Fallback if MoveFileExW fails on cross-volume or odd filesystem
+        if path.exists() {
+            let _ = fs::remove_file(path);
+        }
+        fs::rename(&tmp, path)?;
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
 }
 
 pub fn normalize_os_lang(raw: &str) -> String {
@@ -305,7 +336,7 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
 pub fn save_settings(paths: &StoragePaths, settings: &AppSettings) -> Result<()> {
     let data = serde_json::to_vec_pretty(settings)?;
     atomic_write(&paths.settings_file, &data)?;
-    let _ = fs::write(&paths.settings_bak, &data);
+    let _ = atomic_write(&paths.settings_bak, &data);
     Ok(())
 }
 
@@ -320,6 +351,11 @@ pub fn append_log(paths: &StoragePaths, level: &str, msg: &str) {
 
 pub fn find_tool_exe(name: &str) -> Option<PathBuf> {
     let mut bases = Vec::new();
+    if let Ok(override_dir) = std::env::var("STORM_TOOLS_DIR") {
+        if !override_dir.trim().is_empty() {
+            bases.push(PathBuf::from(override_dir.trim()));
+        }
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(d) = exe.parent() {
             bases.push(d.join("tools"));

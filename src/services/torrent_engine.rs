@@ -525,13 +525,23 @@ pub fn storm_torrent_find_installable_files(save_path: &str, content_path: &str)
 pub fn storm_torrent_launch_or_focus() -> Result<String> {
     #[cfg(target_os = "windows")]
     {
-        let candidates = [
-            r"C:\Program Files\STORM TORRENT\STORM TORRENT.exe".to_string(),
-            std::env::var_os("LOCALAPPDATA")
-                .map(|p| PathBuf::from(p).join("Programs").join("STORM TORRENT").join("STORM TORRENT.exe").to_string_lossy().to_string())
-                .unwrap_or_default(),
-            r"F:\STORM TORRENT\target\release\storm_torrent.exe".to_string(),
-        ];
+        let mut candidates = Vec::new();
+        if let Ok(env_exe) = std::env::var("STORM_TORRENT_EXE") {
+            if !env_exe.trim().is_empty() {
+                candidates.push(env_exe);
+            }
+        }
+        candidates.push(r"C:\Program Files\STORM TORRENT\STORM TORRENT.exe".to_string());
+        if let Some(p) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(p)
+                    .join("Programs")
+                    .join("STORM TORRENT")
+                    .join("STORM TORRENT.exe")
+                    .to_string_lossy()
+                    .to_string(),
+            );
+        }
         for c in candidates {
             if !c.is_empty() && Path::new(&c).is_file() {
                 let mut cmd = std::process::Command::new(&c);
@@ -550,9 +560,16 @@ pub async fn qbit_list_torrents(base_url: &str, user: &str, pass: &str) -> Resul
         .timeout(Duration::from_secs(6))
         .build()?;
     let base = base_url.trim_end_matches('/');
-    let _ = client.post(format!("{base}/api/v2/auth/login"))
-        .form(&[("username", user), ("password", pass)])
-        .send().await?;
+    if !user.trim().is_empty() || !pass.is_empty() {
+        let auth = client.post(format!("{base}/api/v2/auth/login"))
+            .form(&[("username", user), ("password", pass)])
+            .send().await?;
+        let st = auth.status();
+        let body = auth.text().await.unwrap_or_default();
+        if !st.is_success() || body.to_ascii_lowercase().contains("fails") {
+            return Err(anyhow!("qBittorrent authentication failed ({st}): {body}"));
+        }
+    }
     let resp = client.get(format!("{base}/api/v2/torrents/info")).send().await?;
     if !resp.status().is_success() {
         return Err(anyhow!("qBittorrent HTTP {}", resp.status()));
@@ -561,18 +578,65 @@ pub async fn qbit_list_torrents(base_url: &str, user: &str, pass: &str) -> Resul
 }
 
 pub async fn qbit_add_torrent(base_url: &str, user: &str, pass: &str, source: &str, save_path: &str, auto_install: bool) -> Result<()> {
-    let client = reqwest::Client::builder().cookie_store(true).timeout(Duration::from_secs(8)).build()?;
+    qbit_add_torrent_with_bytes(base_url, user, pass, source, None, save_path, auto_install).await
+}
+
+pub async fn qbit_add_torrent_with_bytes(
+    base_url: &str,
+    user: &str,
+    pass: &str,
+    source: &str,
+    torrent_bytes: Option<&[u8]>,
+    save_path: &str,
+    auto_install: bool,
+) -> Result<()> {
+    if base_url.trim().is_empty() {
+        return Err(anyhow!("qBittorrent Web UI URL is not configured"));
+    }
+    let client = reqwest::Client::builder().cookie_store(true).timeout(Duration::from_secs(10)).build()?;
     let base = base_url.trim_end_matches('/');
-    let _ = client.post(format!("{base}/api/v2/auth/login"))
-        .form(&[("username", user), ("password", pass)])
-        .send().await?;
-    let tags = if auto_install { "storm-pkg,storm-auto-install" } else { "storm-pkg" };
-    let mut form = vec![("urls", source), ("tags", tags)];
-    if !save_path.is_empty() { form.push(("savepath", save_path)); }
-    let resp = client.post(format!("{base}/api/v2/torrents/add")).form(&form).send().await?;
+    if !user.trim().is_empty() || !pass.is_empty() {
+        let auth = client.post(format!("{base}/api/v2/auth/login"))
+            .form(&[("username", user), ("password", pass)])
+            .send().await?;
+        let st = auth.status();
+        let body = auth.text().await.unwrap_or_default();
+        if !st.is_success() || body.to_ascii_lowercase().contains("fails") {
+            return Err(anyhow!("qBittorrent authentication failed ({st}): {body}"));
+        }
+    }
+    let tags = if auto_install { "storm-ps4,storm-pkg,storm-auto-install" } else { "storm-ps4,storm-pkg" };
+    let resp = if let Some(raw) = torrent_bytes {
+        let boundary = format!("----StormQbitBoundary{:08x}", rand::random::<u32>());
+        let mut body: Vec<u8> = Vec::with_capacity(raw.len() + 512);
+        let push_field = |buf: &mut Vec<u8>, name: &str, val: &str| {
+            buf.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n").as_bytes());
+        };
+        push_field(&mut body, "category", "PS4");
+        push_field(&mut body, "tags", tags);
+        if !save_path.is_empty() {
+            push_field(&mut body, "savepath", save_path);
+        }
+        body.extend_from_slice(
+            format!("--{boundary}\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"storm_ps4.torrent\"\r\nContent-Type: application/x-bittorrent\r\n\r\n").as_bytes(),
+        );
+        body.extend_from_slice(raw);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        client
+            .post(format!("{base}/api/v2/torrents/add"))
+            .header(reqwest::header::CONTENT_TYPE, format!("multipart/form-data; boundary={boundary}"))
+            .body(body)
+            .send()
+            .await?
+    } else {
+        let mut form = vec![("urls", source), ("category", "PS4"), ("tags", tags)];
+        if !save_path.is_empty() { form.push(("savepath", save_path)); }
+        client.post(format!("{base}/api/v2/torrents/add")).form(&form).send().await?
+    };
+    let status = resp.status();
     let txt = resp.text().await.unwrap_or_default();
-    if txt.to_ascii_lowercase().contains("fails") {
-        return Err(anyhow!("qBittorrent rejected torrent: {txt}"));
+    if !status.is_success() || txt.to_ascii_lowercase().contains("fails") {
+        return Err(anyhow!("qBittorrent rejected torrent ({status}): {txt}"));
     }
     Ok(())
 }
@@ -632,8 +696,10 @@ pub async fn download_builtin_torrent(
     source_url_or_magnet: &str,
     torrent_bytes: Option<Vec<u8>>,
     dest_dir: &Path,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     on_progress: impl Fn(u64, u64, u64, String) + Send + Sync + 'static,
 ) -> Result<Vec<PathBuf>> {
+    use std::sync::atomic::Ordering;
     use std::sync::Arc;
     tokio::fs::create_dir_all(dest_dir).await?;
     let opts = librqbit::SessionOptions {
@@ -655,7 +721,15 @@ pub async fn download_builtin_torrent(
 
     let handle_c = Arc::clone(&handle);
     loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = session.stop().await;
+            return Err(anyhow!("Cancelled"));
+        }
         tokio::time::sleep(Duration::from_millis(600)).await;
+        if cancel.load(Ordering::Relaxed) {
+            let _ = session.stop().await;
+            return Err(anyhow!("Cancelled"));
+        }
         let st = handle_c.stats();
         let done = st.progress_bytes;
         let total = st.total_bytes;
@@ -670,6 +744,7 @@ pub async fn download_builtin_torrent(
             break;
         }
     }
+    let _ = session.stop().await;
 
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(dest_dir).into_iter().filter_map(|e| e.ok()) {
@@ -685,6 +760,7 @@ pub async fn download_builtin_torrent(
     _source_url_or_magnet: &str,
     _torrent_bytes: Option<Vec<u8>>,
     _dest_dir: &Path,
+    _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     _on_progress: impl Fn(u64, u64, u64, String) + Send + Sync + 'static,
 ) -> Result<Vec<PathBuf>> {
     Err(anyhow!("Built-in BitTorrent downloads run on Windows desktop. Configure STORM TORRENT, qBittorrent Web UI, or direct HTTP cloud downloads on Android."))

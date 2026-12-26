@@ -301,12 +301,37 @@ impl<S> TlsSplitStream<S> {
     }
 }
 
-impl<S: AsyncRead + Unpin> AsyncRead for TlsSplitStream<S> {
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for TlsSplitStream<S> {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
+        if let Some(mut slp) = self.delay_until.take() {
+            match Pin::new(&mut slp).poll(cx) {
+                Poll::Ready(()) => {}
+                Poll::Pending => {
+                    self.delay_until = Some(slp);
+                    return Poll::Pending;
+                }
+            }
+        }
+        if !self.pending.is_empty() {
+            while self.pending_pos < self.pending.len() {
+                let data = self.pending[self.pending_pos..].to_vec();
+                match Pin::new(&mut self.inner).poll_write(cx, &data) {
+                    Poll::Ready(Ok(0)) => {
+                        return Poll::Ready(Err(io::Error::new(io::ErrorKind::WriteZero, "write zero")));
+                    }
+                    Poll::Ready(Ok(n)) => self.pending_pos += n,
+                    Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+            self.pending.clear();
+            self.pending_pos = 0;
+            let _ = Pin::new(&mut self.inner).poll_flush(cx);
+        }
         Pin::new(&mut self.inner).poll_read(cx, buf)
     }
 }
@@ -343,7 +368,8 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TlsSplitStream<S> {
             }
             self.pending.clear();
             self.pending_pos = 0;
-            return Poll::Ready(Ok(buf.len()));
+            // Pending ClientHello tail is now drained; write the caller's actual `buf` instead of dropping it.
+            return Pin::new(&mut self.inner).poll_write(cx, buf);
         }
 
         if !self.first_write_done && buf.len() > 2 && buf[0] == 0x16 {
@@ -509,11 +535,17 @@ pub async fn cf_https_request_on_ip(
     }
     req.push_str("Connection: close\r\n\r\n");
 
-    tls.write_all(req.as_bytes()).await?;
+    tokio::time::timeout(Duration::from_secs(5), tls.write_all(req.as_bytes()))
+        .await
+        .map_err(|_| anyhow!("CF write header timeout {host}@{edge_ip}"))??;
     if !body_bytes.is_empty() {
-        tls.write_all(body_bytes).await?;
+        tokio::time::timeout(Duration::from_secs(5), tls.write_all(body_bytes))
+            .await
+            .map_err(|_| anyhow!("CF write body timeout {host}@{edge_ip}"))??;
     }
-    tls.flush().await?;
+    tokio::time::timeout(Duration::from_secs(4), tls.flush())
+        .await
+        .map_err(|_| anyhow!("CF flush timeout {host}@{edge_ip}"))??;
 
     let mut raw = Vec::with_capacity(16384);
     let mut buf = [0u8; 16384];
@@ -521,10 +553,12 @@ pub async fn cf_https_request_on_ip(
     let mut sep_pos: Option<usize> = None;
     let mut expected_cl: Option<usize> = None;
     let mut is_chunked_hdr = false;
+    let mut read_aborted = false;
 
     while raw.len() < 16 * 1024 * 1024 {
         let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
         if rem.is_zero() {
+            read_aborted = true;
             break;
         }
         match tokio::time::timeout(rem, tls.read(&mut buf)).await {
@@ -560,13 +594,27 @@ pub async fn cf_https_request_on_ip(
                     }
                 }
             }
-            Ok(Err(_)) | Err(_) => break,
+            Ok(Err(_)) | Err(_) => {
+                read_aborted = true;
+                break;
+            }
         }
     }
 
     let Some(sp) = find_bytes(&raw, b"\r\n\r\n") else {
         return Err(anyhow!("Incomplete HTTP response from {host}@{edge_ip}"));
     };
+    let raw_body_slice = &raw[sp + 4..];
+    if let Some(cl) = expected_cl {
+        if raw_body_slice.len() < cl {
+            return Err(anyhow!(
+                "Truncated HTTP response from {host}@{edge_ip}: got {} of {cl} bytes",
+                raw_body_slice.len()
+            ));
+        }
+    } else if read_aborted && is_chunked_hdr && !is_chunked_body_complete(raw_body_slice) {
+        return Err(anyhow!("Truncated chunked HTTP response from {host}@{edge_ip}"));
+    }
     let hdr_txt = String::from_utf8_lossy(&raw[..sp]);
     let mut lines = hdr_txt.lines();
     let status_line = lines.next().unwrap_or("");
@@ -603,7 +651,7 @@ pub async fn cf_https_request_on_ip(
             .unwrap_or(false);
         body = maybe_gunzip(body, is_gz);
     }
-    if status > 0 {
+    if (200..400).contains(&status) {
         set_preferred_edge(edge_ip);
     }
     Ok(CfHttpResponse {
@@ -659,23 +707,28 @@ pub async fn cf_https_get_range_stitched(
     let first_range = format!("bytes=0-{}", csz - 1);
     let mut first_resp: Option<CfHttpResponse> = None;
     for ip in edges.iter().take(4) {
-        if let Ok(r) = cf_https_request_on_ip(
-            ip,
-            "GET",
-            host,
-            path_and_query,
-            &[("Range", &first_range), ("Accept", "*/*")],
-            &[],
-            TlsSplitMode::TlsRecordSniSplit,
-            8,
-            false,
-        )
-        .await
-        {
-            if r.status == 206 || r.status == 200 {
-                first_resp = Some(r);
-                break;
+        for mode in [TlsSplitMode::Tcp2Byte, TlsSplitMode::TlsRecordSniSplit] {
+            if let Ok(r) = cf_https_request_on_ip(
+                ip,
+                "GET",
+                host,
+                path_and_query,
+                &[("Range", &first_range), ("Accept", "*/*")],
+                &[],
+                mode,
+                6,
+                false,
+            )
+            .await
+            {
+                if r.status == 206 || r.status == 200 {
+                    first_resp = Some(r);
+                    break;
+                }
             }
+        }
+        if first_resp.is_some() {
+            break;
         }
     }
     let first = first_resp.ok_or_else(|| anyhow!("Initial range chunk failed for {host}{path_and_query}"))?;
@@ -891,6 +944,7 @@ pub async fn smart_fetch_bytes(
         }
     }
 
+    let total_modes = order.len();
     for (idx, mode) in order.into_iter().enumerate() {
         if !use_bypass || !proxy.trim().is_empty() {
             if mode != RouteMode::Direct { continue; }
@@ -910,8 +964,8 @@ pub async fn smart_fetch_bytes(
                 if idx == 0 && cached.is_some() {
                     evict_cached_route(&host_key);
                 }
-                // Keep trying other routes if challenge/403; return if last route
-                if mode == RouteMode::CfTlsRecordSniSplit {
+                // Keep trying remaining routes on challenge/403; return only on the final route
+                if idx + 1 == total_modes {
                     return Ok((st, bytes));
                 }
             }

@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.3.3 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.3.4 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.3.3",
+    version: "2.3.4",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -82,6 +82,7 @@
     ["night", "NIGHT", { bg: "#040508", bg2: "#0a0d14", surface: "#101520", surface2: "rgba(26, 33, 50, 0.80)", text: "#eef2fa", muted: "#9aa7c2", border: "rgba(100, 116, 139, 0.32)" }],
     ["dark", "DARK", { bg: "#111318", bg2: "#191c22", surface: "#1d2028", surface2: "rgba(38, 42, 52, 0.80)", text: "#f4f4f6", muted: "#a1a7b3", border: "rgba(148, 163, 184, 0.28)" }],
     ["day", "DAY", { bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", surface2: "rgba(238, 243, 252, 0.92)", text: "#111827", muted: "#4b5565", border: "rgba(100, 116, 139, 0.28)" }],
+    ["matrix", "MATRIX", { bg: "#040d08", bg2: "#071910", surface: "#0a1f14", surface2: "rgba(15, 43, 28, 0.82)", text: "#ecfdf5", muted: "#6ee7b7", border: "rgba(0, 255, 102, 0.34)" }],
     ["fantasy", "FANTASY", { bg: "#0e1324", bg2: "#1a1530", surface: "#1c1836", surface2: "rgba(45, 36, 78, 0.80)", text: "#fef9c3", muted: "#cbb8de", border: "rgba(212, 175, 55, 0.32)" }],
     ["cyberpunk", "CYBERPUNK", { bg: "#0b0a10", bg2: "#151026", surface: "#180f2c", surface2: "rgba(36, 20, 62, 0.82)", text: "#f8fafc", muted: "#7dd3fc", border: "rgba(0, 240, 255, 0.34)" }],
     ["warhammer", "WARHAMMER 40K", { bg: "#0c0a08", bg2: "#191410", surface: "#211a16", surface2: "rgba(48, 39, 32, 0.82)", text: "#fef3c7", muted: "#bda98c", border: "rgba(202, 138, 4, 0.32)" }],
@@ -89,7 +90,7 @@
     ["storm", "STORM", { bg: "#070b1a", bg2: "#101936", surface: "#111e40", surface2: "rgba(26, 42, 82, 0.78)", text: "#f1f5ff", muted: "#9eb4e4", border: "rgba(56, 189, 248, 0.36)" }],
   ];
   const ACCENTS = [
-    "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
+    "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#00FF66", "#84CC16",
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
   const FONTS = [
@@ -164,7 +165,17 @@
   const fmtDt = raw => window.StormI18n.fmtDateTime(lang(), raw);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = id => document.getElementById(id);
-  const accentFgFor = hex => String(hex || "").toUpperCase() === "#E2E8F0" ? "#0f172a" : "#ffffff";
+  const accentFgFor = hex => {
+    const clean = String(hex || "").trim().replace(/^#/, "");
+    if (clean.length !== 6) return "#ffffff";
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    if (isNaN(r) || isNaN(g) || isNaN(b)) return "#ffffff";
+    const lin = c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    return lum > 0.40 ? "#0f172a" : "#ffffff";
+  };
   const tempCls = c => c > 80 ? "temp-hot" : c >= 75 ? "temp-warn" : "temp-ok";
   const themeDef = id => THEMES.find(x => x[0] === id) || THEMES[0];
 
@@ -190,9 +201,9 @@
   const proxyCover = (site, url) => {
     if (!url) return "/assets/icon_128.png";
     if (url.startsWith("/") || url.startsWith("data:")) return url;
-    return `${imgOrigin()}/api/img-proxy?site=${encodeURIComponent(site || "")}&url=${encodeURIComponent(url)}`;
+    return `${imgOrigin()}/api/img-proxy?site=${encodeURIComponent(site || "")}&url=${encodeURIComponent(url)}&token=${encodeURIComponent(TOKEN)}`;
   };
-  const rtCoverUrl = h => `${imgOrigin()}/api/title-cover?tid=${encodeURIComponent(h.titleId || "")}&title=${encodeURIComponent(h.title || "")}`;
+  const rtCoverUrl = h => `${imgOrigin()}/api/title-cover?tid=${encodeURIComponent(h.titleId || "")}&title=${encodeURIComponent(h.title || "")}&token=${encodeURIComponent(TOKEN)}`;
   function getGridPageSize(gridEl, minW = 175, estH = 290) {
     if (!gridEl) return DEFAULT_PAGE_SIZE;
     const w = gridEl.clientWidth;
@@ -201,7 +212,7 @@
     const gap = 10;
     const cols = Math.max(1, Math.floor((w - 8 + gap) / (minW + gap)));
     const rows = Math.max(2, Math.floor((h + gap) / (estH + gap)));
-    return Math.min(80, Math.max(12, cols * rows));
+    return Math.min(80, cols * rows);
   }
   function getTablePageSize(wrapEl, rowH = 38) {
     if (!wrapEl) return DEFAULT_PAGE_SIZE;
@@ -2190,7 +2201,7 @@
 
   // ---------- Canonical Settings & About (STORM LIMITS 1-to-1) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.3.3";
+    const ver = state.version || "2.3.4";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     const dataDir = state.dataDir || state.settings.downloadDir || "";
@@ -2335,10 +2346,14 @@
     concEl.value = s.concurrentInstalls || 1; updateRangePct(concEl);
     $("lblConcurrentVal").textContent = String(s.concurrentInstalls || 1);
 
-    $("manualPortInput").value = s.manualPort > 0 ? String(s.manualPort) : "";
-    $("setManualPort").value = String(s.manualPort || 0);
-    $("setFtpPort").value = String(s.manualFtpPort || 2121);
-    $("setPayloadPort").value = String(s.manualPayloadPort || 9090);
+    const setValSafe = (id, val) => {
+      const el = $(id);
+      if (el && document.activeElement !== el) el.value = val;
+    };
+    setValSafe("manualPortInput", s.manualPort > 0 ? String(s.manualPort) : "");
+    setValSafe("setManualPort", String(s.manualPort || 0));
+    setValSafe("setFtpPort", String(s.manualFtpPort || 2121));
+    setValSafe("setPayloadPort", String(s.manualPayloadPort || 9090));
     $("chkCloseToTray").checked = s.closeToTray !== false;
     if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").checked = s.autoCheckUpdates !== false;
     if ($("sysDataDirLine")) {
@@ -2352,21 +2367,21 @@
     $("chkAutoBackport").checked = s.autoBackportSmall !== false;
     $("chkSetAutoBp").checked = s.autoBackportSmall !== false;
     $("chkAutoBackup").checked = !!s.autoBackupEnabled;
-    $("autoBackupInterval").value = String(s.autoBackupIntervalMin || 60);
-    $("setDlDir").value = s.downloadDir || "";
-    $("setExDir").value = s.extractDir || "";
-    $("setSavesDir").value = s.saveBackupDir || "";
-    $("setRtMirror").value = s.rutrackerMirror || "https://rutracker.org";
+    setValSafe("autoBackupInterval", String(s.autoBackupIntervalMin || 60));
+    setValSafe("setDlDir", s.downloadDir || "");
+    setValSafe("setExDir", s.extractDir || "");
+    setValSafe("setSavesDir", s.saveBackupDir || "");
+    setValSafe("setRtMirror", s.rutrackerMirror || "https://rutracker.org");
     if ($("chkRtUseDoh")) $("chkRtUseDoh").checked = s.rutrackerUseDoh !== false;
-    if ($("setRtProxy")) $("setRtProxy").value = s.rutrackerProxy || "";
-    if ($("setStormTorrentUrl")) $("setStormTorrentUrl").value = s.stormTorrentUrl || "http://127.0.0.1:18090";
-    if ($("setStormTorrentPin")) $("setStormTorrentPin").value = s.stormTorrentPin || "";
-    if ($("setStormTorrentUser")) $("setStormTorrentUser").value = s.stormTorrentUser || "";
+    setValSafe("setRtProxy", s.rutrackerProxy || "");
+    setValSafe("setStormTorrentUrl", s.stormTorrentUrl || "http://127.0.0.1:18090");
+    setValSafe("setStormTorrentPin", s.stormTorrentPin || "");
+    setValSafe("setStormTorrentUser", s.stormTorrentUser || "");
     if ($("chkStormTorrentAutoImport")) $("chkStormTorrentAutoImport").checked = s.stormTorrentAutoImport !== false;
-    $("setQbitUrl").value = s.qbitUrl || "";
-    $("setQbitUser").value = s.qbitUsername || "";
-    $("setTorznabUrl").value = s.torznabUrl || "";
-    $("setTorznabKey").value = s.torznabApiKey || "";
+    setValSafe("setQbitUrl", s.qbitUrl || "");
+    setValSafe("setQbitUser", s.qbitUsername || "");
+    setValSafe("setTorznabUrl", s.torznabUrl || "");
+    setValSafe("setTorznabKey", s.torznabApiKey || "");
     $("logsPre").textContent = (state.logs || []).join("\n");
     if (activeSettingsTab === "about") renderAboutTab();
   }
@@ -2379,19 +2394,68 @@
     });
   }
 
-  function applyState(newState) {
+  function showQuickConnectWizard() {
+    const complete = () => { state.settings.tourCompleted = true; ipc("save_settings", { tourCompleted: true }); };
+    const body = `
+      <div style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+        <div>${esc(t("console_hint"))}</div>
+        <div class="muted" style="font-size:12px">STORM PS4 PKG INSTALLER: <b>TCP 12813</b> / <b>UDP 12814</b> &middot; PackageFlow: <b>12801</b> &middot; RPI: <b>12800</b></div>
+      </div>`;
+    openModal("STORM PS4 PKG SENDER", body, [
+      { label: t("tour_skip"), onClick: () => { complete(); closeModal(); } },
+      { label: t("guide_launch_tour"), onClick: () => { closeModal(); startTour(); } },
+      { label: t("discover_ps4"), cls: "primary", onClick: () => { complete(); closeModal(); switchPage("console"); switchConsoleTab("apps"); discoverPs4(); } },
+    ]);
+  }
+
+  let lastSettingsSig = "";
+  let pendingStateRaf = null;
+  let queuedNewState = null;
+
+  function applyStateImmediate(newState) {
+    const prevChecked = new Set(Array.from(document.querySelectorAll(".q-chk:checked")).map(c => c.dataset.id));
     state = newState;
     if (typeof state.settings.groupByGame === "boolean") groupByGame = state.settings.groupByGame;
-    applyThemeSettings();
+    const settingsSig = JSON.stringify([
+      state.settings,
+      state.resolvedLanguage,
+      state.osLanguage,
+      state.pshomeLoggedIn,
+      state.rutrackerHasAuth,
+      state.rutrackerIndexCount,
+    ]);
+    const settingsChanged = settingsSig !== lastSettingsSig;
+    if (settingsChanged) {
+      lastSettingsSig = settingsSig;
+      applyThemeSettings();
+      renderSettingsControls();
+    } else if ($("logsPre")) {
+      $("logsPre").textContent = (state.logs || []).join("\n");
+    }
     renderQueue();
+    if (prevChecked.size > 0) {
+      document.querySelectorAll(".q-chk").forEach(c => {
+        if (prevChecked.has(c.dataset.id)) c.checked = true;
+      });
+    }
     renderPipeline();
-    renderSettingsControls();
     renderVolumesBox();
     drawSpeedChart();
     if (!autoTourPrompted && state.settings && state.settings.tourCompleted === false) {
       autoTourPrompted = true;
-      setTimeout(startTour, 450);
+      setTimeout(showQuickConnectWizard, 450);
     }
+  }
+
+  function applyState(newState) {
+    queuedNewState = newState;
+    if (pendingStateRaf !== null) return;
+    pendingStateRaf = requestAnimationFrame(() => {
+      pendingStateRaf = null;
+      const st = queuedNewState;
+      queuedNewState = null;
+      if (st) applyStateImmediate(st);
+    });
   }
 
   // ---------- Event Wiring ----------
@@ -2997,7 +3061,14 @@
     } catch (_) {}
   }
 
+  let esConnectedOnce = false;
   const es = new EventSource(`/api/events${TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""}`);
+  es.onopen = () => {
+    if (esConnectedOnce) {
+      ipc("get_state").then(r => { if (r.ok) applyState(r.data); }).catch(() => {});
+    }
+    esConnectedOnce = true;
+  };
   es.onmessage = ev => {
     try {
       const msg = JSON.parse(ev.data);

@@ -197,12 +197,13 @@ pub fn merge_portal_catalog(
     let (added, updated, total) = {
         let Ok(mut w) = portal_disk_cache().write() else { return (0, 0); };
         let entry = w.entry(key).or_default();
-        let mut by_url: HashMap<String, usize> = entry
+        let by_url: HashMap<String, usize> = entry
             .games
             .iter()
             .enumerate()
             .map(|(i, g)| (g.url.clone(), i))
             .collect();
+        let mut seen_new: HashSet<String> = HashSet::new();
         let mut new_items = Vec::new();
         let mut added = 0usize;
         let mut updated = 0usize;
@@ -221,8 +222,7 @@ pub fn merge_portal_catalog(
                     dst.firmware = g.firmware;
                     updated += 1;
                 }
-            } else {
-                by_url.insert(g.url.clone(), usize::MAX);
+            } else if seen_new.insert(g.url.clone()) {
                 new_items.push(g);
                 added += 1;
             }
@@ -679,6 +679,12 @@ fn detect_cloud_provider(url: &str) -> Option<(&'static str, bool)> {
     None
 }
 
+#[inline]
+fn has_numeric_split_ext(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 4 && b[b.len() - 4] == b'.' && b[b.len() - 3..].iter().all(|c| c.is_ascii_digit())
+}
+
 fn classify_link_kind(url: &str, label: &str, is_browser_page: bool) -> &'static str {
     let u_low = url.to_ascii_lowercase();
     let l_low = label.to_lowercase();
@@ -692,10 +698,7 @@ fn classify_link_kind(url: &str, label: &str, is_browser_page: bool) -> &'static
     if u_path.ends_with(".torrent") || l_low.contains(".torrent") || l_low.contains("торрент") || l_low.contains("torrent") {
         return "torrent";
     }
-    let has_part_ext = u_path.contains(".part") && u_path.ends_with(".rar")
-        || (u_path.len() >= 4
-            && u_path[u_path.len() - 4..].starts_with('.')
-            && u_path[u_path.len() - 3..].bytes().all(|b| b.is_ascii_digit()));
+    let has_part_ext = (u_path.contains(".part") && u_path.ends_with(".rar")) || has_numeric_split_ext(u_path);
     if has_part_ext || l_low.contains(".part") || l_low.contains("part ") || l_low.contains("часть ") {
         return "multipart";
     }
@@ -859,9 +862,7 @@ pub fn extract_structured_portal_links(html: &str, base_url: &str, site: &str) -
             || u_path.ends_with(".7z")
             || u_path.ends_with(".tar.gz")
             || u_path.ends_with(".tar.zst")
-            || (u_path.len() >= 4
-                && u_path[u_path.len() - 4..].starts_with('.')
-                && u_path[u_path.len() - 3..].bytes().all(|b| b.is_ascii_digit()));
+            || has_numeric_split_ext(u_path);
 
         if let Some((provider, browser_check)) = cloud_hit {
             if browser_check {
@@ -1672,9 +1673,7 @@ fn has_known_ps4_ext(path: &Path) -> bool {
     ) {
         return true;
     }
-    fname.len() >= 4
-        && fname[fname.len() - 4..].starts_with('.')
-        && fname[fname.len() - 3..].bytes().all(|b| b.is_ascii_digit())
+    has_numeric_split_ext(&fname)
 }
 
 pub async fn download_segmented_http(
@@ -1784,47 +1783,120 @@ pub async fn download_segmented_http(
     let done_counter = Arc::new(AtomicU64::new(0));
     let on_prog = Arc::new(on_progress);
     let sem = Arc::new(Semaphore::new(conns));
+    let seg_cancel = Arc::new(AtomicBool::new(false));
+    let range_unsupported = Arc::new(AtomicBool::new(false));
     let mut handles = Vec::new();
 
     for i in 0..conns {
         let start = i as u64 * chunk_sz;
         if start >= total { break; }
         let end = ((i as u64 + 1) * chunk_sz - 1).min(total - 1);
+        let expected_len = end - start + 1;
         let client_c = client.clone();
         let url_c = url.to_string();
         let dest_c = actual_dest.clone();
         let done_c = done_counter.clone();
         let prog_c = on_prog.clone();
         let cancel_c = cancel.clone();
+        let seg_cancel_c = seg_cancel.clone();
+        let range_unsup_c = range_unsupported.clone();
         let sem_c = sem.clone();
 
         handles.push(tokio::spawn(async move {
             let _permit = sem_c.acquire().await.map_err(|_| anyhow!("sem closed"))?;
+            if cancel_c.load(Ordering::Relaxed) || seg_cancel_c.load(Ordering::Relaxed) {
+                return Err(anyhow!("Cancelled"));
+            }
             let resp = client_c
                 .get(&url_c)
                 .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
                 .send()
                 .await?;
-            if !resp.status().is_success() && resp.status().as_u16() != 206 {
+            if resp.status().as_u16() == 200 {
+                // Server ignored Range header - abort segmented download and fallback to single stream cleanly!
+                range_unsup_c.store(true, Ordering::SeqCst);
+                seg_cancel_c.store(true, Ordering::SeqCst);
+                return Err(anyhow!("Server ignored Range header (HTTP 200)"));
+            }
+            if resp.status().as_u16() != 206 {
+                seg_cancel_c.store(true, Ordering::SeqCst);
                 return Err(anyhow!("Segment {i} HTTP {}", resp.status()));
             }
             let mut f = fs::OpenOptions::new().write(true).open(&dest_c)?;
             f.seek(SeekFrom::Start(start))?;
             let mut stream = resp.bytes_stream();
+            let mut seg_written = 0u64;
             while let Some(chunk) = stream.next().await {
-                if cancel_c.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+                if cancel_c.load(Ordering::Relaxed) || seg_cancel_c.load(Ordering::Relaxed) {
+                    return Err(anyhow!("Cancelled"));
+                }
                 let b = chunk?;
-                f.write_all(&b)?;
-                let d = done_c.fetch_add(b.len() as u64, Ordering::Relaxed) + b.len() as u64;
+                let take = (b.len() as u64).min(expected_len.saturating_sub(seg_written)) as usize;
+                if take == 0 {
+                    break;
+                }
+                f.write_all(&b[..take])?;
+                seg_written += take as u64;
+                let d = done_c.fetch_add(take as u64, Ordering::Relaxed) + take as u64;
                 prog_c(d, total);
             }
             f.flush()?;
+            if seg_written != expected_len {
+                seg_cancel_c.store(true, Ordering::SeqCst);
+                return Err(anyhow!("Segment {i} truncated ({seg_written} != {expected_len})"));
+            }
             Ok::<(), anyhow::Error>(())
         }));
     }
 
+    let mut first_err: Option<anyhow::Error> = None;
     for h in handles {
-        h.await??;
+        match h.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                seg_cancel.store(true, Ordering::SeqCst);
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+            Err(e) => {
+                seg_cancel.store(true, Ordering::SeqCst);
+                if first_err.is_none() {
+                    first_err = Some(e.into());
+                }
+            }
+        }
+    }
+
+    if range_unsupported.load(Ordering::SeqCst) && !cancel.load(Ordering::Relaxed) {
+        let _ = fs::remove_file(&actual_dest);
+        let resp = client.get(url).send().await?;
+        if !resp.status().is_success() {
+            return Err(anyhow!("HTTP fallback download failed: {}", resp.status()));
+        }
+        let len = resp.content_length().unwrap_or(total);
+        let mut out = File::create(&actual_dest)?;
+        let mut stream = resp.bytes_stream();
+        let mut done = 0u64;
+        while let Some(chunk) = stream.next().await {
+            if cancel.load(Ordering::Relaxed) {
+                drop(out);
+                let _ = fs::remove_file(&actual_dest);
+                return Err(anyhow!("Cancelled"));
+            }
+            let b = chunk?;
+            out.write_all(&b)?;
+            done += b.len() as u64;
+            on_prog(done, len);
+        }
+        out.flush()?;
+        drop(out);
+        return Ok(finalize_magic_name(actual_dest));
+    }
+
+    if let Some(e) = first_err {
+        let _ = fs::remove_file(&actual_dest);
+        return Err(e);
     }
     Ok(finalize_magic_name(actual_dest))
 }

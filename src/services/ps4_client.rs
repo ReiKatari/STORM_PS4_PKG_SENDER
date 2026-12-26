@@ -436,6 +436,14 @@ pub async fn send_install_job(
     };
 
     if chosen == "payload" {
+        if !console.firmware.trim().is_empty()
+            && crate::services::backport::compare_fw(&console.firmware, "11.50") != std::cmp::Ordering::Less
+        {
+            return Err(anyhow!(
+                "Direct payload (port {port}) only supports PS4 FW <= 11.00 (detected FW {}). Use STORM PS4 PKG INSTALLER on port 12813 instead.",
+                console.firmware
+            ));
+        }
         send_via_payload(&console.ip, port, pkg_url, title, content_id, category, size_bytes, icon_bytes).await?;
         return Ok((format!("payload:{port}"), None, false));
     }
@@ -490,7 +498,7 @@ pub async fn send_install_job(
     Ok((format!("{chosen}:{port}"), tid, dbl_warn))
 }
 
-/// Poll PS4 `/api/get_task_progress` for real BGFT install progress & state.
+/// Poll PS4 `/api/get_task_progress` for real BGFT install progress & state (STORM, PkgFlow, and RPI 12800).
 pub async fn get_task_progress(ip: &str, port: u16, task_id: i64) -> Result<(f32, String)> {
     let client = http_client(4);
     let resp = client
@@ -500,12 +508,29 @@ pub async fn get_task_progress(ip: &str, port: u16, task_id: i64) -> Result<(f32
         .await?;
     let val = resp.json::<Value>().await?;
     if val.get("status").and_then(|v| v.as_str()) == Some("fail") {
+        if let Some(ec) = val.get("error_code").and_then(|v| v.as_i64()) {
+            return Ok((0.0, format!("err:0x{:08X}", ec as u32)));
+        }
         return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or("Task not found")));
     }
-    let pct = val.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-    let state = val.get("state").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let mut pct = val.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+    if pct <= 0.0 {
+        let transferred = val.get("transferred").and_then(|v| v.as_u64()).unwrap_or(0);
+        let length = val.get("length").and_then(|v| v.as_u64()).unwrap_or(0);
+        if length > 0 && transferred > 0 {
+            pct = ((transferred as f64 / length as f64) * 100.0).min(100.0) as f32;
+        }
+    }
+    let mut state = val.get("state").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if let Some(ec) = val.get("error_code").and_then(|v| v.as_i64()).filter(|&c| c != 0) {
+        state = format!("err:0x{:08X}", ec as u32);
+    } else if state.is_empty() && val.get("rest_sec").and_then(|v| v.as_u64()) == Some(0) && pct >= 99.9 {
+        state = "completed".to_string();
+    }
     Ok((pct, state))
 }
+
+const PINNED_PAYLOAD_SHA256: &str = "1ca35f9670c2b4ff55a769df52ecccbf534c5e349da85bc5af6da7b8520dcfb0";
 
 /// Binary DirectPackageInstaller payload injection (port 9090 or custom payload port).
 pub async fn send_via_payload(
@@ -518,9 +543,16 @@ pub async fn send_via_payload(
     size_bytes: u64,
     icon_bytes: Option<&[u8]>,
 ) -> Result<()> {
+    use sha2::{Digest, Sha256};
     let payload_path = find_tool_exe("ps4-pkg-installer.bin")
         .ok_or_else(|| anyhow!("tools/ps4-pkg-installer.bin not found"))?;
     let mut payload = tokio::fs::read(&payload_path).await?;
+    let got_sha = format!("{:x}", Sha256::digest(&payload));
+    if got_sha != PINNED_PAYLOAD_SHA256 {
+        return Err(anyhow!(
+            "ps4-pkg-installer.bin SHA-256 mismatch (got {got_sha}, expected {PINNED_PAYLOAD_SHA256}) - refusing injection"
+        ));
+    }
     let marker_off = payload
         .windows(PAYLOAD_MARKER.len())
         .position(|w| w == PAYLOAD_MARKER)
@@ -538,11 +570,17 @@ pub async fn send_via_payload(
     payload[marker_off + 4..marker_off + 6].copy_from_slice(&cb_port.to_be_bytes());
 
     let mut inj = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(format!("{ps4_ip}:{port}"))).await??;
-    inj.write_all(&payload).await?;
-    inj.flush().await?;
+    tokio::time::timeout(Duration::from_secs(5), inj.write_all(&payload)).await??;
+    tokio::time::timeout(Duration::from_secs(3), inj.flush()).await??;
+    let _ = inj.shutdown().await;
     drop(inj);
 
-    let (mut client, _) = tokio::time::timeout(Duration::from_secs(15), listener.accept()).await??;
+    let mut client = loop {
+        let (sock, peer) = tokio::time::timeout(Duration::from_secs(15), listener.accept()).await??;
+        if peer.ip().to_string() == ps4_ip || peer.ip().is_loopback() {
+            break sock;
+        }
+    };
     let _ = client.set_nodelay(true);
 
     let c_type = match category.to_ascii_lowercase().as_str() {

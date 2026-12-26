@@ -49,6 +49,7 @@ impl FtpClient {
             let _ = client.cmd("PASS anonymous@storm")?;
         }
         let _ = client.cmd("TYPE I");
+        let _ = client.cmd("OPTS UTF8 ON");
         Ok(client)
     }
 
@@ -158,7 +159,11 @@ impl FtpClient {
         let mut out = Vec::new();
         (&ds).take(max_bytes as u64).read_to_end(&mut out)?;
         drop(ds);
-        let _ = self.read_reply();
+        if let Ok((fc, fm)) = self.read_reply() {
+            if fc >= 400 {
+                return Err(anyhow!("RETR {remote_path} finish failed ({fc}): {fm}"));
+            }
+        }
         Ok(out)
     }
 
@@ -181,8 +186,13 @@ impl FtpClient {
             total += n as u64;
         }
         f.flush()?;
+        drop(f);
         drop(ds);
-        let _ = self.read_reply();
+        let (fc, fm) = self.read_reply()?;
+        if fc >= 400 {
+            let _ = fs::remove_file(local_path);
+            return Err(anyhow!("RETR {remote_path} incomplete ({fc}): {fm}"));
+        }
         Ok(total)
     }
 
@@ -219,7 +229,10 @@ impl FtpClient {
         }
         ds.flush()?;
         drop(ds);
-        let _ = self.read_reply();
+        let (fc, fm) = self.read_reply()?;
+        if fc >= 400 {
+            return Err(anyhow!("STOR {remote_path} incomplete ({fc}): {fm}"));
+        }
         Ok(total)
     }
 
@@ -272,10 +285,9 @@ impl FtpClient {
                 files += sf;
                 bytes += sb;
             } else {
-                if let Ok(n) = self.download_file(&e.path, &lp) {
-                    files += 1;
-                    bytes += n;
-                }
+                let n = self.download_file(&e.path, &lp)?;
+                files += 1;
+                bytes += n;
             }
         }
         Ok((files, bytes))
@@ -293,10 +305,9 @@ impl FtpClient {
             if entry.file_type().is_dir() {
                 self.ensure_dir(&target);
             } else {
-                if let Ok(n) = self.upload_file(p, &target) {
-                    files += 1;
-                    bytes += n;
-                }
+                let n = self.upload_file(p, &target)?;
+                files += 1;
+                bytes += n;
             }
         }
         Ok((files, bytes))

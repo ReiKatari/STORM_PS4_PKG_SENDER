@@ -26,15 +26,19 @@ class StormBackgroundService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var lastNotifText: String = ""
 
     private val poller = object : Runnable {
         override fun run() {
             val count = runCatching { RustCore.getActiveTaskCount() }.getOrDefault(0)
             val label = runCatching { RustCore.getActiveTaskLabel() }.getOrDefault("")
             val text = if (count > 0) "Active ($count): $label" else "Ready in background"
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.notify(NOTIF_ID, buildNotification(text))
-            handler.postDelayed(this, 1500)
+            if (text != lastNotifText) {
+                lastNotifText = text
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIF_ID, buildNotification(text))
+            }
+            handler.postDelayed(this, if (count > 0) 1500 else 4000)
         }
     }
 
@@ -47,8 +51,13 @@ class StormBackgroundService : Service() {
             acquire(6 * 60 * 60 * 1000L)
         }
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        @Suppress("DEPRECATION")
-        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "STORM:Ps4SenderWifi").apply {
+        val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        } else {
+            @Suppress("DEPRECATION")
+            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        }
+        wifiLock = wm.createWifiLock(wifiMode, "STORM:Ps4SenderWifi").apply {
             setReferenceCounted(false)
             acquire()
         }
@@ -56,7 +65,8 @@ class StormBackgroundService : Service() {
             setReferenceCounted(false)
             acquire()
         }
-        startForeground(NOTIF_ID, buildNotification("Running in background"))
+        lastNotifText = "Running in background"
+        startForeground(NOTIF_ID, buildNotification(lastNotifText))
         handler.post(poller)
     }
 
@@ -64,8 +74,16 @@ class StormBackgroundService : Service() {
         if (intent?.action == ACT_STOP) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+            return START_NOT_STICKY
         }
         return START_STICKY
+    }
+
+    // Android 15/16 (targetSdk 36) dataSync FGS timeout compliance: stop cleanly instead of crashing
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        handler.removeCallbacks(poller)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     private fun createChannel() {

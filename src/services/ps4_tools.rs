@@ -529,6 +529,55 @@ pub fn prepare_usb_drive(
     if !drive_root.is_dir() {
         return Err(anyhow!("USB drive not found: {}", drive_root.display()));
     }
+    const FAT32_MAX_FILE: u64 = 4_294_967_295; // 4 GiB - 1 byte
+    let drive_info = list_usb_drives().into_iter().find(|d| {
+        let a = d.path.trim_end_matches(['\\', '/']).to_ascii_lowercase();
+        let b = drive_root.to_string_lossy().trim_end_matches(['\\', '/']).to_ascii_lowercase();
+        a == b
+    });
+    let is_fat32 = drive_info
+        .as_ref()
+        .map(|d| d.fs_type.eq_ignore_ascii_case("FAT32"))
+        .unwrap_or(false);
+    let total_needed: u64 = pkg_paths
+        .iter()
+        .filter_map(|p| fs::metadata(p).ok().map(|m| m.len()))
+        .sum::<u64>()
+        + goldhen_bin.and_then(|p| fs::metadata(p).ok().map(|m| m.len())).unwrap_or(0);
+    if let Some(ref di) = drive_info {
+        if di.free_bytes > 0 && total_needed > di.free_bytes {
+            return Err(anyhow!(
+                "Not enough free space on USB drive {}: need {:.2} GB, free {:.2} GB",
+                di.path,
+                total_needed as f64 / 1e9,
+                di.free_bytes as f64 / 1e9
+            ));
+        }
+    }
+    if is_fat32 {
+        for p in pkg_paths {
+            if let Ok(m) = fs::metadata(p) {
+                if m.len() >= FAT32_MAX_FILE {
+                    return Err(anyhow!(
+                        "USB drive is formatted as FAT32 (4 GiB file limit). Format drive as exFAT for PKG: {}",
+                        p.file_name().unwrap_or_default().to_string_lossy()
+                    ));
+                }
+            }
+        }
+    }
+
+    let tmp_bp_dir = std::env::temp_dir().join(format!("STORM_USB_BP_{}", rand::random::<u64>()));
+    struct CleanupDir(PathBuf);
+    impl Drop for CleanupDir {
+        fn drop(&mut self) {
+            if self.0.exists() {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+    }
+    let _tmp_guard = CleanupDir(tmp_bp_dir.clone());
+
     let mut copied = Vec::new();
     if let Some(gh) = goldhen_bin {
         if gh.is_file() {
@@ -541,12 +590,20 @@ pub fn prepare_usb_drive(
         if !p.is_file() { continue; }
         let src_to_copy = if let Some(tfw) = auto_backport_fw {
             if !tfw.trim().is_empty() {
-                let tmp = std::env::temp_dir().join("STORM_USB_BP");
-                crate::services::backport::backport_pkg(p, tfw, &tmp, "", None, true)
+                crate::services::backport::backport_pkg(p, tfw, &tmp_bp_dir, "", None, true)
                     .map(|(bp, _)| bp)
                     .unwrap_or_else(|_| p.clone())
             } else { p.clone() }
         } else { p.clone() };
+        if is_fat32 {
+            if let Ok(m) = fs::metadata(&src_to_copy) {
+                if m.len() >= FAT32_MAX_FILE {
+                    return Err(anyhow!(
+                        "Backported PKG exceeds FAT32 4 GiB limit - format USB drive as exFAT"
+                    ));
+                }
+            }
+        }
         let fname = src_to_copy.file_name().unwrap_or_default();
         let dst = drive_root.join(fname);
         fs::copy(&src_to_copy, &dst)?;

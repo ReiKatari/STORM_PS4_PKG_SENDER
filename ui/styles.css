@@ -44,6 +44,7 @@ body.theme-midnight { color-scheme: dark; --bg: #0d0b18; --bg-2: #141026; --surf
 body.theme-night { color-scheme: dark; --bg: #040508; --bg-2: #0a0d14; --surface: rgba(16,20,30,.92); --surface-2: rgba(26,33,50,.80); --surface-solid: #101520; --hover: #1e283e; --text: #eef2fa; --muted: #9aa7c2; }
 body.theme-dark { color-scheme: dark; --bg: #111318; --bg-2: #191c22; --surface: rgba(26,29,36,.92); --surface-2: rgba(38,42,52,.80); --surface-solid: #1d2028; --hover: #2b303c; --text: #f4f4f6; --muted: #a1a7b3; }
 body.theme-day { color-scheme: light; --bg: #f4f6fb; --bg-2: #e9eef7; --surface: rgba(255,255,255,.94); --surface-2: rgba(238,243,252,.92); --surface-solid: #ffffff; --hover: #e3e9f5; --text: #111827; --muted: #4b5565; --input-bg: #ffffff; --checkbox-bg: #ffffff; --border: rgba(100,116,139,.32); --border-strong: rgba(100,116,139,.52); --grid-v: rgba(100,116,139,.32); --grid-h: rgba(100,116,139,.18); --checkbox-border: rgba(15,23,42,.36); --slider-track: rgba(15,23,42,.15); --scroll-thumb: rgba(15,23,42,.24); --ok: #059669; --err: #e11d48; --amber: #d97706; --cyan: #0284c7; --ico-violet: #7c3aed; --ico-indigo: #4f46e5; --ico-sky: #0284c7; --ico-cyan: #0891b2; --ico-teal: #0d9488; --ico-emerald: #059669; --ico-lime: #65a30d; --ico-amber: #d97706; --ico-orange: #ea580c; --ico-rose: #e11d48; --ico-pink: #db2777; }
+body.theme-matrix { color-scheme: dark; --bg: #040d08; --bg-2: #071910; --surface: rgba(9,26,17,.92); --surface-2: rgba(15,43,28,.82); --surface-solid: #0a1f14; --hover: #123823; --text: #ecfdf5; --muted: #6ee7b7; }
 body.theme-fantasy { color-scheme: dark; --bg: #0e1324; --bg-2: #1a1530; --surface: rgba(29,24,52,.92); --surface-2: rgba(45,36,78,.80); --surface-solid: #1c1836; --hover: #35295c; --text: #fef9c3; --muted: #cbb8de; }
 body.theme-cyberpunk { color-scheme: dark; --bg: #0b0a10; --bg-2: #151026; --surface: rgba(22,14,38,.92); --surface-2: rgba(36,20,62,.82); --surface-solid: #180f2c; --hover: #2a1847; --text: #f8fafc; --muted: #7dd3fc; }
 body.theme-warhammer { color-scheme: dark; --bg: #0c0a08; --bg-2: #191410; --surface: rgba(32,26,22,.94); --surface-2: rgba(48,39,32,.82); --surface-solid: #211a16; --hover: #382c24; --text: #fef3c7; --muted: #bda98c; }
@@ -115,12 +116,12 @@ input[type="range"]::-webkit-slider-thumb {
 input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
 
 /* Custom Titlebar & Resize Grips (never overlap close button [X]) */
-.resize-grip { position: fixed; z-index: 9999; }
-.resize-grip.n { top: 0; left: 8px; right: 10px; height: 3px; cursor: ns-resize; }
+.resize-grip { position: fixed; z-index: 35; }
+.resize-grip.n { top: 0; left: 8px; right: 112px; height: 3px; cursor: ns-resize; }
 .resize-grip.s { bottom: 0; left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
-.resize-grip.e { top: 8px; right: 0; bottom: 8px; width: 4px; cursor: ew-resize; }
+.resize-grip.e { top: 42px; right: 0; bottom: 8px; width: 4px; cursor: ew-resize; }
 .resize-grip.w { top: 8px; left: 0; bottom: 8px; width: 5px; cursor: ew-resize; }
-.resize-grip.ne { top: 0; right: 0; width: 4px; height: 4px; cursor: nesw-resize; }
+.resize-grip.ne { top: 0; right: 0; width: 3px; height: 3px; cursor: nesw-resize; z-index: 30; }
 .resize-grip.nw { top: 0; left: 0; width: 8px; height: 8px; cursor: nwse-resize; }
 .resize-grip.se { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
 .resize-grip.sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
@@ -606,12 +607,13 @@ body.theme-day .ss-portal { background: rgba(15, 23, 42, 0.40); }
   transition: all .13s;
 }
 .portal-tab:hover, .sub-tab:hover { border-color: var(--accent); }
-.portal-tab.active, .sub-tab.active { background: linear-gradient(135deg, var(--accent), var(--cyan)); color: #fff; border-color: transparent; }
+.portal-tab.active, .sub-tab.active { background: linear-gradient(135deg, var(--accent), var(--cyan)); color: var(--accent-fg, #fff); border-color: transparent; }
 
 /* Portal Cards Grid */
 .games-grid {
   flex: 1; min-height: 0; overflow-y: auto; padding-inline-end: 8px;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; align-content: start;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  grid-auto-rows: max-content; gap: 10px; align-content: start;
 }
 #rtTableWrap { flex: 1; min-height: 0; }
 .view-switch {

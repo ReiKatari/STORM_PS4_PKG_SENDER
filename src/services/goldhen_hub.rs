@@ -332,6 +332,20 @@ pub async fn fetch_patches_and_cheats(
     Ok(results)
 }
 
+pub fn validate_goldhen_remote_path(remote_path: &str) -> Result<String> {
+    let trimmed = remote_path.trim();
+    if !trimmed.starts_with("/data/GoldHEN/")
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+        || trimmed.chars().any(|c| c.is_control())
+        || trimmed.split('/').any(|seg| seg == "..")
+        || trimmed.ends_with('/')
+    {
+        return Err(anyhow!("Blocked invalid GoldHEN remote path: {trimmed}"));
+    }
+    Ok(trimmed.to_string())
+}
+
 pub async fn install_repo_item_ftp(
     ip: &str,
     ftp_port: u16,
@@ -341,6 +355,7 @@ pub async fn install_repo_item_ftp(
     if !is_official_goldhen_hub_url(download_url) {
         return Err(anyhow!("Blocked unofficial GoldHEN URL"));
     }
+    let safe_remote = validate_goldhen_remote_path(remote_path)?;
     let client = gh_client()?;
     let resp = client.get(download_url).send().await?;
     if !resp.status().is_success() {
@@ -349,13 +364,12 @@ pub async fn install_repo_item_ftp(
     let bytes = resp.bytes().await?.to_vec();
     let len = bytes.len();
     let ip_s = ip.to_string();
-    let rpath = remote_path.to_string();
     tokio::task::spawn_blocking(move || -> Result<()> {
         let mut ftp = FtpClient::connect(&ip_s, ftp_port, 8)?;
-        if let Some(parent) = rpath.rsplit_once('/').map(|(p, _)| p) {
+        if let Some(parent) = safe_remote.rsplit_once('/').map(|(p, _)| p) {
             ftp.ensure_dir(parent);
         }
-        ftp.upload_bytes(&rpath, &bytes)?;
+        ftp.upload_bytes(&safe_remote, &bytes)?;
         ftp.quit();
         Ok(())
     })
@@ -367,9 +381,13 @@ pub async fn read_config_ini(ip: &str, ftp_port: u16) -> Result<GoldHenConfig> {
     let ip_s = ip.to_string();
     let raw = tokio::task::spawn_blocking(move || -> Result<String> {
         let mut ftp = FtpClient::connect(&ip_s, ftp_port, 6)?;
-        let data = ftp.read_bytes("/data/GoldHEN/config.ini", 256 * 1024).unwrap_or_default();
+        let res = ftp.read_bytes("/data/GoldHEN/config.ini", 256 * 1024);
         ftp.quit();
-        Ok(String::from_utf8_lossy(&data).into_owned())
+        match res {
+            Ok(data) => Ok(String::from_utf8_lossy(&data).into_owned()),
+            Err(e) if e.to_string().contains("(550)") => Ok(String::new()),
+            Err(e) => Err(anyhow!("Failed to read /data/GoldHEN/config.ini: {e}")),
+        }
     })
     .await??;
     Ok(GoldHenConfig::parse(&raw))
@@ -378,9 +396,14 @@ pub async fn read_config_ini(ip: &str, ftp_port: u16) -> Result<GoldHenConfig> {
 pub async fn save_config_ini(
     ip: &str,
     ftp_port: u16,
-    updates: BTreeMap<String, String>,
+    mut updates: BTreeMap<String, String>,
 ) -> Result<GoldHenConfig> {
-    let mut cfg = read_config_ini(ip, ftp_port).await.unwrap_or_else(|_| GoldHenConfig::parse(""));
+    if let Some(ft_raw) = updates.get("fan_threshold").cloned() {
+        if let Ok(ft) = ft_raw.trim().parse::<u8>() {
+            updates.insert("fan_threshold".to_string(), ft.clamp(60, 79).to_string());
+        }
+    }
+    let mut cfg = read_config_ini(ip, ftp_port).await?;
     let serialized = cfg.apply_and_serialize(&updates);
     let ip_s = ip.to_string();
     let data = serialized.into_bytes();

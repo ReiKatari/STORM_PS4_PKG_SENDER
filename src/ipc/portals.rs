@@ -318,7 +318,7 @@ impl AppController {
                         g.settings.storm_torrent_url.clone(),
                         g.settings.storm_torrent_user.clone(),
                         storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                        g.settings.storm_torrent_pin.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pin),
                     )
                 };
                 let probe = torrent_engine::storm_torrent_probe(&u, &usr, &pwd, &pin).await;
@@ -334,7 +334,7 @@ impl AppController {
                         g.settings.storm_torrent_url.clone(),
                         g.settings.storm_torrent_user.clone(),
                         storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                        g.settings.storm_torrent_pin.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pin),
                     )
                 };
                 match torrent_engine::storm_torrent_state(&u, &usr, &pwd, &pin, ps4_only).await {
@@ -357,7 +357,7 @@ impl AppController {
                         g.settings.storm_torrent_url.clone(),
                         g.settings.storm_torrent_user.clone(),
                         storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                        g.settings.storm_torrent_pin.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pin),
                         g.settings.download_dir.clone(),
                         g.settings.rutracker_mirror.clone(),
                         storage::unprotect_secret(&g.settings.rutracker_cookie),
@@ -415,10 +415,28 @@ impl AppController {
                         g.settings.storm_torrent_url.clone(),
                         g.settings.storm_torrent_user.clone(),
                         storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                        g.settings.storm_torrent_pin.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pin),
                     )
                 };
-                match torrent_engine::storm_torrent_action(&u, &usr, &pwd, &pin, &action, &hashes, delete_files).await {
+                // Enforce strict PS4 / PS4 Pro isolation on every hash before pausing/resuming/deleting
+                let ps4_state = match torrent_engine::storm_torrent_state(&u, &usr, &pwd, &pin, true).await {
+                    Ok(st) => st,
+                    Err(e) => return Some(IpcResponse::err(format!("Cannot verify PS4 torrent isolation: {e}"))),
+                };
+                let allowed_hashes: std::collections::HashSet<String> = ps4_state
+                    .torrents
+                    .iter()
+                    .filter(|t| t.is_ps4)
+                    .map(|t| t.hash.to_ascii_lowercase())
+                    .collect();
+                let verified_hashes: Vec<String> = hashes
+                    .into_iter()
+                    .filter(|h| allowed_hashes.contains(&h.to_ascii_lowercase()))
+                    .collect();
+                if verified_hashes.is_empty() {
+                    return Some(IpcResponse::err("Blocked action: only PS4 / PS4 Pro torrents can be controlled from STORM PS4 PKG SENDER"));
+                }
+                match torrent_engine::storm_torrent_action(&u, &usr, &pwd, &pin, &action, &verified_hashes, delete_files).await {
                     Ok(()) => IpcResponse::ok(json!({ "ok": true })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -440,7 +458,7 @@ impl AppController {
                         g.settings.storm_torrent_url.clone(),
                         g.settings.storm_torrent_user.clone(),
                         storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                        g.settings.storm_torrent_pin.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pin),
                         PathBuf::from(&g.settings.extract_dir),
                         g.settings.extract_profile.clone(),
                     )
@@ -505,7 +523,7 @@ impl AppController {
             "torznab_search" => {
                 let (u, key) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    (g.settings.torznab_url.clone(), g.settings.torznab_api_key.clone())
+                    (g.settings.torznab_url.clone(), storage::unprotect_secret(&g.settings.torznab_api_key))
                 };
                 match torrent_engine::torznab_search(&u, &key, &s("query")).await {
                     Ok(hits) => IpcResponse::ok(json!(hits)),
@@ -538,7 +556,7 @@ impl AppController {
         auto_install: bool,
         cancel: Arc<AtomicBool>,
     ) {
-        let (dl_dir, ex_dir, conns, extract_profile, auto_extract, cookie, t_mode, st_url, st_usr, st_pwd, st_pin, mirror, rt_ck, rt_cf, rt_ua, cache_dir) = {
+        let (dl_dir, ex_dir, conns, extract_profile, auto_extract, cookie, t_mode, st_url, st_usr, st_pwd, st_pin, qb_url, qb_usr, qb_pwd, mirror, rt_ck, rt_cf, rt_ua, cache_dir) = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let ck = match source.as_str() {
                 "pshome" => storage::unprotect_secret(&g.settings.pshome_cookie),
@@ -561,7 +579,10 @@ impl AppController {
                 g.settings.storm_torrent_url.clone(),
                 g.settings.storm_torrent_user.clone(),
                 storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                g.settings.storm_torrent_pin.clone(),
+                storage::unprotect_secret(&g.settings.storm_torrent_pin),
+                g.settings.qbit_url.clone(),
+                g.settings.qbit_username.clone(),
+                storage::unprotect_secret(&g.settings.qbit_password),
                 g.settings.rutracker_mirror.clone(),
                 storage::unprotect_secret(&g.settings.rutracker_cookie),
                 storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
@@ -584,6 +605,7 @@ impl AppController {
 
         let mut all_downloaded: Vec<PathBuf> = Vec::new();
         let mut sent_to_storm_torrent = 0usize;
+        let mut sent_to_qbit = 0usize;
         let total_items = batch_items.len().max(1);
         let client = portals::portal_client(&cookie).unwrap_or_default();
 
@@ -597,6 +619,15 @@ impl AppController {
 
             // Magnet handling
             if kind == "magnet" || url.starts_with("magnet:") {
+                if t_mode == "qbittorrent" {
+                    match torrent_engine::qbit_add_torrent_with_bytes(&qb_url, &qb_usr, &qb_pwd, url, None, &dl_dir.to_string_lossy(), auto_install).await {
+                        Ok(()) => { sent_to_qbit += 1; continue; }
+                        Err(e) => {
+                            self.set_job_stage(&job_id, "error", 0.0, &e.to_string());
+                            return;
+                        }
+                    }
+                }
                 if t_mode == "storm_torrent" || t_mode == "auto" {
                     let probe = torrent_engine::storm_torrent_probe(&st_url, &st_usr, &st_pwd, &st_pin).await;
                     if probe.online || t_mode == "storm_torrent" {
@@ -612,11 +643,12 @@ impl AppController {
                 }
                 let ctrl = self.clone();
                 let jid = job_id.clone();
-                match torrent_engine::download_builtin_torrent(url, None, &dl_dir.join(format!("t_{idx:02}")), move |d, t, sp, _| {
+                match torrent_engine::download_builtin_torrent(url, None, &dl_dir.join(format!("t_{idx:02}")), cancel.clone(), move |d, t, sp, _| {
                     let local_p = if t > 0 { (d as f32 / t as f32) * span_pct } else { 0.0 };
                     ctrl.update_job_progress(&jid, d, t, sp, base_pct + local_p);
                 }).await {
                     Ok(mut fs_out) => all_downloaded.append(&mut fs_out),
+                    Err(_) if cancel.load(Ordering::Relaxed) => { self.set_job_stage(&job_id, "cancelled", 0.0, ""); return; }
                     Err(e) => { self.set_job_stage(&job_id, "error", 0.0, &e.to_string()); return; }
                 }
                 continue;
@@ -654,6 +686,15 @@ impl AppController {
                     }
                 }
                 if let Some(raw_t) = fetched {
+                    if t_mode == "qbittorrent" {
+                        match torrent_engine::qbit_add_torrent_with_bytes(&qb_url, &qb_usr, &qb_pwd, url, Some(&raw_t), &dl_dir.to_string_lossy(), auto_install).await {
+                            Ok(()) => { sent_to_qbit += 1; continue; }
+                            Err(e) => {
+                                self.set_job_stage(&job_id, "error", 0.0, &e.to_string());
+                                return;
+                            }
+                        }
+                    }
                     if t_mode == "storm_torrent" || t_mode == "auto" {
                         let probe = torrent_engine::storm_torrent_probe(&st_url, &st_usr, &st_pwd, &st_pin).await;
                         if probe.online || t_mode == "storm_torrent" {
@@ -669,11 +710,12 @@ impl AppController {
                     }
                     let ctrl = self.clone();
                     let jid = job_id.clone();
-                    match torrent_engine::download_builtin_torrent(url, Some(raw_t), &dl_dir.join(format!("t_{idx:02}")), move |d, t, sp, _| {
+                    match torrent_engine::download_builtin_torrent(url, Some(raw_t), &dl_dir.join(format!("t_{idx:02}")), cancel.clone(), move |d, t, sp, _| {
                         let local_p = if t > 0 { (d as f32 / t as f32) * span_pct } else { 0.0 };
                         ctrl.update_job_progress(&jid, d, t, sp, base_pct + local_p);
                     }).await {
                         Ok(mut fs_out) => all_downloaded.append(&mut fs_out),
+                        Err(_) if cancel.load(Ordering::Relaxed) => { self.set_job_stage(&job_id, "cancelled", 0.0, ""); return; }
                         Err(e) => { self.set_job_stage(&job_id, "error", 0.0, &e.to_string()); return; }
                     }
                     continue;
@@ -722,6 +764,11 @@ impl AppController {
         if all_downloaded.is_empty() && sent_to_storm_torrent > 0 {
             self.set_job_stage(&job_id, "storm_torrent", 0.0, "");
             self.toast("ok", &format!("Sent {sent_to_storm_torrent} PS4 torrent(s) to STORM TORRENT"));
+            return;
+        }
+        if all_downloaded.is_empty() && sent_to_qbit > 0 {
+            self.set_job_stage(&job_id, "done", 100.0, "qBittorrent");
+            self.toast("ok", &format!("Sent {sent_to_qbit} PS4 torrent(s) to qBittorrent"));
             return;
         }
         if sent_to_storm_torrent > 0 {

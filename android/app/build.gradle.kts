@@ -7,12 +7,16 @@ plugins {
 }
 
 val stormSigningProps = Properties().apply {
+    val secretsDir = System.getenv("STORM_SECRETS_DIR")
+        ?: (project.findProperty("stormSecretsDir") as? String)
     val propsPath = System.getenv("STORM_SIGNING_PROPS")
         ?: (project.findProperty("stormSigningProps") as? String)
-        ?: "F:/STORM ALL PROJECTS/.storm-secrets/storm_signing.properties"
-    val secretsFile = file(propsPath)
-    if (secretsFile.exists()) {
-        FileInputStream(secretsFile).use { load(it) }
+        ?: secretsDir?.let { "$it/storm_signing.properties" }
+    if (!propsPath.isNullOrBlank()) {
+        val secretsFile = file(propsPath)
+        if (secretsFile.exists()) {
+            FileInputStream(secretsFile).use { load(it) }
+        }
     }
 }
 
@@ -28,8 +32,8 @@ android {
         applicationId = "com.storm.ps4pkgsender"
         targetSdk = 36
         minSdk = 26
-        versionCode = 20303
-        versionName = "2.3.3"
+        versionCode = 20304
+        versionName = "2.3.4"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -37,12 +41,15 @@ android {
 
     signingConfigs {
         create("stormUnifiedRelease") {
-            val certPath = stormSigningProps.getProperty("STORM_CERT_FILE") ?: System.getenv("STORM_CERT_FILE")
-            if (!certPath.isNullOrBlank() && file(certPath).exists()) {
-                storeFile = file(certPath)
-                storePassword = stormSigningProps.getProperty("STORM_CERT_PASSWORD") ?: System.getenv("STORM_CERT_PASSWORD")
-                keyAlias = stormSigningProps.getProperty("STORM_KEY_ALIAS") ?: System.getenv("STORM_KEY_ALIAS")
-                keyPassword = stormSigningProps.getProperty("STORM_KEY_PASSWORD") ?: System.getenv("STORM_KEY_PASSWORD")
+            // Dedicated STORM_KEYSTORE_FILE avoids collision with StormInstaller's public .cer STORM_PUBLIC_CER_FILE
+            val keystorePath = System.getenv("STORM_KEYSTORE_FILE")
+                ?: stormSigningProps.getProperty("STORM_KEYSTORE_FILE")
+                ?: stormSigningProps.getProperty("STORM_CERT_FILE")
+            if (!keystorePath.isNullOrBlank() && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("STORM_CERT_PASSWORD") ?: stormSigningProps.getProperty("STORM_CERT_PASSWORD")
+                keyAlias = System.getenv("STORM_KEY_ALIAS") ?: stormSigningProps.getProperty("STORM_KEY_ALIAS")
+                keyPassword = System.getenv("STORM_KEY_PASSWORD") ?: stormSigningProps.getProperty("STORM_KEY_PASSWORD")
                 enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true

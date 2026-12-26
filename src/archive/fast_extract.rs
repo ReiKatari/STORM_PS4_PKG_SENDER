@@ -22,6 +22,9 @@ use crate::archive::scheduler::{build_extract_pool, ResourceProfile};
 use crate::archive::security::{decode_filename_bytes, normalize_archive_name, safe_join_extract, strip_archive_extensions};
 
 const BUF_SZ: usize = 4 * 1024 * 1024; // 4 MB NVMe-tuned I/O buffer
+const MAX_ARCHIVE_ENTRIES: usize = 50_000;
+const MAX_ARCHIVE_UNCOMPRESSED_BYTES: u64 = 160 * 1024 * 1024 * 1024; // 160 GiB ceiling against zip bombs
+const MAX_BOMB_RATIO: u64 = 200; // Entries > 256 MB with >200x expansion ratio are rejected as archive bombs
 
 thread_local! {
     static TL_INFLATER: RefCell<libdeflater::Decompressor> = RefCell::new(libdeflater::Decompressor::new());
@@ -128,10 +131,16 @@ fn extract_archive_fast_inner(
             }
         }
         for (i, na) in nested.into_iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(anyhow!("Cancelled"));
+            }
             let stem = na.file_stem().and_then(|s| s.to_str()).unwrap_or("nested");
             let sub_dest = dest_dir.join(format!("_nested_{i:02}_{stem}"));
-            if let Ok(sub) = extract_archive_fast_inner(&na, &sub_dest, password, profile, delete_source, cancel.clone(), on_progress.clone(), depth + 1, visited) {
-                created_files.extend(sub);
+            match extract_archive_fast_inner(&na, &sub_dest, password, profile, delete_source, cancel.clone(), on_progress.clone(), depth + 1, visited) {
+                Ok(sub) => created_files.extend(sub),
+                Err(_) => {
+                    let _ = fs::remove_dir_all(&sub_dest);
+                }
             }
         }
     }
@@ -172,6 +181,9 @@ fn extract_zip_hyper(
 
     let mut za = ZipArchive::new(BufReader::with_capacity(BUF_SZ, File::open(archive_path)?))?;
     let count = za.len();
+    if count > MAX_ARCHIVE_ENTRIES {
+        return Err(anyhow!("Archive rejected: entry count {count} exceeds safety limit {MAX_ARCHIVE_ENTRIES}"));
+    }
     let mut jobs = Vec::with_capacity(count);
     let mut total_bytes = 0u64;
 
@@ -188,7 +200,17 @@ fn extract_zip_hyper(
         };
         let is_dir = entry.is_dir() || norm.ends_with('/');
         if !is_dir {
-            total_bytes += entry.size();
+            let uncomp = entry.size();
+            let comp = entry.compressed_size();
+            if uncomp > 256 * 1024 * 1024 && comp > 0 && (uncomp / comp) > MAX_BOMB_RATIO {
+                return Err(anyhow!("Archive bomb detected in entry '{norm}' (ratio > {MAX_BOMB_RATIO}x)"));
+            }
+            total_bytes = total_bytes
+                .checked_add(uncomp)
+                .ok_or_else(|| anyhow!("Archive total uncompressed size overflow"))?;
+            if total_bytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES {
+                return Err(anyhow!("Archive rejected: total uncompressed size exceeds 160 GiB limit"));
+            }
         }
         jobs.push(ZipJob {
             index: i,
@@ -297,17 +319,30 @@ fn extract_zip_hyper(
                             });
                         }
                     } else {
-                        // Streaming zlib-rs SIMD inflate for huge multi-GB PS4 PKG inside ZIP
+                        // Streaming zlib-rs SIMD inflate for huge multi-GB PS4 PKG inside ZIP + streaming CRC32 verification
                         let mut dec = flate2::read::DeflateDecoder::new(src_slice);
+                        let mut hasher = crc32fast::Hasher::new();
                         let out = File::create(&target)?;
                         let _ = out.set_len(j.uncomp_size);
                         let mut bw = BufWriter::with_capacity(BUF_SZ, out);
                         let mut buf = vec![0u8; BUF_SZ];
+                        let mut written_total = 0u64;
                         loop {
-                            if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+                            if cancel.load(Ordering::Relaxed) {
+                                drop(bw);
+                                let _ = fs::remove_file(&target);
+                                return Err(anyhow!("Cancelled"));
+                            }
                             let n = dec.read(&mut buf)?;
                             if n == 0 { break; }
+                            hasher.update(&buf[..n]);
                             bw.write_all(&buf[..n])?;
+                            written_total += n as u64;
+                            if written_total > j.uncomp_size.saturating_add(BUF_SZ as u64) {
+                                drop(bw);
+                                let _ = fs::remove_file(&target);
+                                return Err(anyhow!("Decompressed stream exceeded declared size for {}", j.name));
+                            }
                             let bd = bytes_done.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
                             if let Some(cb) = &on_progress {
                                 cb(ExtractProgress {
@@ -320,6 +355,16 @@ fn extract_zip_hyper(
                             }
                         }
                         bw.flush()?;
+                        drop(bw);
+                        if written_total != j.uncomp_size {
+                            let _ = fs::remove_file(&target);
+                            return Err(anyhow!("Size mismatch for {} ({written_total} != {})", j.name, j.uncomp_size));
+                        }
+                        let crc = hasher.finalize();
+                        if j.crc32 != 0 && crc != j.crc32 {
+                            let _ = fs::remove_file(&target);
+                            return Err(anyhow!("CRC32 mismatch for {} (got 0x{crc:08X}, expected 0x{:08X})", j.name, j.crc32));
+                        }
                     }
 
                     let fd = files_done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -337,6 +382,7 @@ fn extract_zip_hyper(
                 })();
 
                 if let Err(e) = res {
+                    let _ = fs::remove_file(&target);
                     let mut g = err_slot.lock().unwrap_or_else(|x| x.into_inner());
                     if g.is_none() { *g = Some(e); }
                     cancel.store(true, Ordering::Relaxed);

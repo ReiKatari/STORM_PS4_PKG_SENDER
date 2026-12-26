@@ -142,12 +142,14 @@ impl AppController {
             "saves_transfer" => {
                 let src_ip = self.active_ip(&s("sourceIp"));
                 let dst_ip = s("targetIp");
+                let src_port = self.resolve_ftp_port(&src_ip, payload.get("sourcePort").and_then(|v| v.as_u64()));
+                let dst_port = self.resolve_ftp_port(&dst_ip, payload.get("targetPort").and_then(|v| v.as_u64()));
                 let target_uid = s("targetUserId");
                 let apollo = b("apolloStaging", false);
                 let inject_ks = b("injectKeystone", false);
                 let include_trophies = b("includeTrophies", false);
                 let selected: Vec<saves::Ps4SaveEntry> = payload.get("saves").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-                match saves::transfer_saves_console_to_console(&src_ip, 2121, &dst_ip, 2121, &target_uid, selected, apollo, inject_ks, include_trophies).await {
+                match saves::transfer_saves_console_to_console(&src_ip, src_port, &dst_ip, dst_port, &target_uid, selected, apollo, inject_ks, include_trophies).await {
                     Ok((count, warning)) => IpcResponse::ok(json!({ "transferred": count, "warning": warning })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -156,10 +158,11 @@ impl AppController {
 
             "saves_restore" => {
                 let dst_ip = self.active_ip(&s("targetIp"));
+                let dst_port = self.resolve_ftp_port(&dst_ip, payload.get("port").and_then(|v| v.as_u64()));
                 let backup_path = s("backupPath");
                 let target_uid = s("targetUserId");
                 let inject_ks = b("injectKeystone", false);
-                match saves::restore_local_backup(&dst_ip, 2121, Path::new(&backup_path), &target_uid, inject_ks).await {
+                match saves::restore_local_backup(&dst_ip, dst_port, Path::new(&backup_path), &target_uid, inject_ks).await {
                     Ok((n, warning)) => IpcResponse::ok(json!({ "restored": n, "warning": warning })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -170,7 +173,7 @@ impl AppController {
             "ftp_list" => {
                 let ip = self.active_ip(&s("ip"));
                 let path = s("path");
-                let port = payload.get("port").and_then(|v| v.as_u64()).unwrap_or(2121) as u16;
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
                 let res = tokio::task::spawn_blocking(move || -> Result<_> {
                     let mut ftp = ftp_client::FtpClient::connect(&ip, port, 6)?;
                     let list = ftp.list_dir(&path)?;
@@ -187,10 +190,11 @@ impl AppController {
 
             "ftp_search" => {
                 let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
                 let start = s("path");
                 let pat = s("pattern");
                 let res = tokio::task::spawn_blocking(move || -> Result<_> {
-                    let mut ftp = ftp_client::FtpClient::connect(&ip, 2121, 6)?;
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 6)?;
                     let hits = ftp.search_recursive(&start, &pat, 3, 100);
                     ftp.quit();
                     Ok(hits)
@@ -205,12 +209,13 @@ impl AppController {
 
             "ftp_mkdir" | "ftp_delete" | "ftp_rename" => {
                 let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
                 let path = s("path");
                 let new_path = s("newPath");
                 let is_dir = b("isDir", false);
                 let c = cmd.to_string();
                 let res = tokio::task::spawn_blocking(move || -> Result<()> {
-                    let mut ftp = ftp_client::FtpClient::connect(&ip, 2121, 6)?;
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 6)?;
                     match c.as_str() {
                         "ftp_mkdir" => ftp.ensure_dir(&path),
                         "ftp_delete" => { if is_dir { ftp.remove_dir_recursive(&path)?; } else { ftp.delete_file(&path)?; } }
@@ -230,12 +235,13 @@ impl AppController {
 
             "ftp_download" | "ftp_upload" => {
                 let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
                 let local = s("localPath");
                 let remote = s("remotePath");
                 let is_dir = b("isDir", false);
                 let is_dl = cmd == "ftp_download";
                 let res = tokio::task::spawn_blocking(move || -> Result<u64> {
-                    let mut ftp = ftp_client::FtpClient::connect(&ip, 2121, 10)?;
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 10)?;
                     let bytes = if is_dl {
                         if is_dir { ftp.download_dir_recursive(&remote, Path::new(&local))?.1 }
                         else { ftp.download_file(&remote, Path::new(&local))? }
@@ -258,5 +264,22 @@ impl AppController {
             _ => return None,
         };
         Some(resp)
+    }
+
+    fn resolve_ftp_port(&self, ip: &str, explicit_port: Option<u64>) -> u16 {
+        if let Some(p) = explicit_port.filter(|&p| p > 0 && p <= 65535) {
+            return p as u16;
+        }
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = g.settings.consoles.iter().find(|c| c.ip == ip && c.ftp_port > 0) {
+            return c.ftp_port;
+        }
+        if let Some(c) = g.settings.active_console().filter(|c| c.ftp_port > 0) {
+            return c.ftp_port;
+        }
+        if g.settings.manual_ftp_port > 0 {
+            return g.settings.manual_ftp_port;
+        }
+        2121
     }
 }

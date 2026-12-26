@@ -187,7 +187,7 @@ pub struct AppSettings {
     pub extract_dir: String,
     #[serde(default)]
     pub save_backup_dir: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub auto_delete_after_install: bool,
     #[serde(default = "default_true")]
     pub auto_extract_archives: bool,

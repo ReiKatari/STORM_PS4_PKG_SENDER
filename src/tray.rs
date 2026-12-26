@@ -14,11 +14,12 @@ use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
     InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, SelectObject, SetBkMode, SetTextColor,
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT,
-    DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-    OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT, DT_RIGHT,
+    DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
 };
@@ -28,11 +29,12 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
     GetMessageW, GetWindowLongPtrW, LoadCursorW, LoadImageW, PostMessageW, PostQuitMessage,
-    RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    TranslateMessage, GWLP_USERDATA, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON, LR_DEFAULTSIZE,
-    LR_LOADFROMFILE, MSG, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_DESTROY,
-    WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, TranslateMessage, GWLP_USERDATA, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
+    LR_DEFAULTSIZE, LR_LOADFROMFILE, MSG, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WM_ACTIVATE,
+    WM_APP, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::models::{APP_NAME, UserEvent};
@@ -41,11 +43,22 @@ const WM_TRAY_ICON: u32 = WM_APP + 70;
 const WM_EXIT_TRAY: u32 = WM_APP + 71;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-const MENU_W: i32 = 286;
-const ITEM_H: i32 = 34;
-const SEP_H: i32 = 9;
-const PAD_V: i32 = 6;
-const MENU_H: i32 = PAD_V * 2 + ITEM_H * 4 + SEP_H;
+const MENU_W_96: i32 = 286;
+const ITEM_H_96: i32 = 34;
+const SEP_H_96: i32 = 9;
+const PAD_V_96: i32 = 6;
+const MENU_H_96: i32 = PAD_V_96 * 2 + ITEM_H_96 * 4 + SEP_H_96;
+
+#[inline]
+fn scale_dpi(px: i32, dpi: i32) -> i32 {
+    let d = dpi.clamp(96, 384);
+    (px * d + 48) / 96
+}
+
+unsafe fn window_dpi(hwnd: HWND) -> i32 {
+    let d = GetDpiForWindow(hwnd) as i32;
+    if d >= 96 { d } else { 96 }
+}
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
 const DWMWA_BORDER_COLOR: u32 = 34;
@@ -70,6 +83,7 @@ fn theme_palette(theme: &str, accent_hex: &str) -> (u32, u32, u32, u32, u32) {
         "night" => (hex_to_colorref("#0A0D14", 0), hex_to_colorref("#1E283E", 0), border, hex_to_colorref("#232838", 0), 0x00FA_F2EE),
         "dark" => (hex_to_colorref("#191C22", 0), hex_to_colorref("#2B303C", 0), border, hex_to_colorref("#343A46", 0), 0x00F6_F4F4),
         "day" => (hex_to_colorref("#FFFFFF", 0), hex_to_colorref("#E3E9F5", 0), border, hex_to_colorref("#CBD5E1", 0), hex_to_colorref("#111827", 0)),
+        "matrix" => (hex_to_colorref("#06140D", 0), hex_to_colorref("#0D2E1C", 0), border, hex_to_colorref("#144229", 0), hex_to_colorref("#D1FAE5", 0)),
         "fantasy" => (hex_to_colorref("#1A1530", 0), hex_to_colorref("#35295C", 0), border, hex_to_colorref("#43356E", 0), hex_to_colorref("#FEF9C3", 0)),
         "cyberpunk" => (hex_to_colorref("#151026", 0), hex_to_colorref("#2A1847", 0), border, hex_to_colorref("#3A225D", 0), 0x00FC_FAF8),
         "warhammer" => (hex_to_colorref("#191410", 0), hex_to_colorref("#382C24", 0), border, hex_to_colorref("#4D3E32", 0), hex_to_colorref("#FEF3C7", 0)),
@@ -115,11 +129,13 @@ struct TrayCtx {
     menu_hwnd: HWND,
     hover: i32,
     tracking_mouse: bool,
+    taskbar_created_msg: u32,
 }
 
 pub struct TrayHandle {
     hwnd: isize,
     style: Arc<Mutex<TrayStyle>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 impl TrayHandle {
@@ -132,12 +148,13 @@ impl TrayHandle {
         }));
         let style_bg = style.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::Builder::new()
+        let join_h = std::thread::Builder::new()
             .name("storm-ps4-tray".into())
             .spawn(move || unsafe {
                 let hinst = GetModuleHandleW(ptr::null());
                 let cls = wide("StormPs4SenderTrayClass");
                 let menu_cls = wide("StormPs4SenderDarkMenuClass");
+                let empty_title = wide("");
 
                 RegisterClassW(&WNDCLASSW {
                     style: 0, lpfnWndProc: Some(tray_wnd_proc), cbClsExtra: 0, cbWndExtra: 0,
@@ -150,20 +167,27 @@ impl TrayHandle {
                     hbrBackground: ptr::null_mut(), lpszMenuName: ptr::null(), lpszClassName: menu_cls.as_ptr(),
                 });
 
-                let hwnd = CreateWindowExW(0, cls.as_ptr(), wide(APP_NAME).as_ptr(), 0, 0, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), hinst, ptr::null());
+                // Keep helper window titles empty so Law 68 EnumWindows fallback never matches tray/menu windows
+                let hwnd = CreateWindowExW(0, cls.as_ptr(), empty_title.as_ptr(), 0, 0, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), hinst, ptr::null());
                 let menu_hwnd = CreateWindowExW(
-                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW, menu_cls.as_ptr(), wide(APP_NAME).as_ptr(),
-                    WS_POPUP | WS_CLIPSIBLINGS, 0, 0, MENU_W, MENU_H, hwnd, ptr::null_mut(), hinst, ptr::null(),
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW, menu_cls.as_ptr(), empty_title.as_ptr(),
+                    WS_POPUP | WS_CLIPSIBLINGS, 0, 0, MENU_W_96, MENU_H_96, hwnd, ptr::null_mut(), hinst, ptr::null(),
                 );
                 let corner = DWMWCP_DONOTROUND;
                 let _ = DwmSetWindowAttribute(menu_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
 
-                let icon_path = std::env::current_exe().ok()
-                    .and_then(|p| p.parent().map(|d| d.join("assets").join("AppIcon.ico")))
-                    .unwrap_or_default();
-                let hicon = if icon_path.is_file() {
-                    LoadImageW(ptr::null_mut(), wide(&icon_path.to_string_lossy()).as_ptr(), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE) as HICON
-                } else { ptr::null_mut() };
+                // Prefer embedded PE resource icon (#1 from winres), fallback to external AppIcon.ico
+                let mut hicon = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE) as HICON;
+                if hicon.is_null() {
+                    let icon_path = std::env::current_exe().ok()
+                        .and_then(|p| p.parent().map(|d| d.join("assets").join("AppIcon.ico")))
+                        .unwrap_or_default();
+                    if icon_path.is_file() {
+                        hicon = LoadImageW(ptr::null_mut(), wide(&icon_path.to_string_lossy()).as_ptr(), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE) as HICON;
+                    }
+                }
+
+                let taskbar_created_msg = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
 
                 let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
                 nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
@@ -177,7 +201,15 @@ impl TrayHandle {
                 nid.szTip[..n].copy_from_slice(&tip[..n]);
                 Shell_NotifyIconW(NIM_ADD, &nid);
 
-                let ctx = Box::into_raw(Box::new(TrayCtx { proxy, style: style_bg, nid, menu_hwnd, hover: -1, tracking_mouse: false }));
+                let ctx = Box::into_raw(Box::new(TrayCtx {
+                    proxy,
+                    style: style_bg,
+                    nid,
+                    menu_hwnd,
+                    hover: -1,
+                    tracking_mouse: false,
+                    taskbar_created_msg,
+                }));
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, ctx as isize);
                 SetWindowLongPtrW(menu_hwnd, GWLP_USERDATA, ctx as isize);
                 let _ = tx.send(hwnd as isize);
@@ -190,9 +222,10 @@ impl TrayHandle {
                 let b = Box::from_raw(ctx);
                 Shell_NotifyIconW(NIM_DELETE, &b.nid);
                 let _ = DestroyWindow(b.menu_hwnd);
+                let _ = DestroyWindow(hwnd);
             })
             .ok();
-        Self { hwnd: rx.recv().unwrap_or(0), style }
+        Self { hwnd: rx.recv().unwrap_or(0), style, thread: Mutex::new(join_h) }
     }
 
     pub fn set_language(&self, l: &str) {
@@ -213,14 +246,22 @@ impl TrayHandle {
         if self.hwnd != 0 {
             unsafe { PostMessageW(self.hwnd as HWND, WM_EXIT_TRAY, 0, 0); }
         }
+        if let Ok(mut g) = self.thread.lock() {
+            if let Some(jh) = g.take() {
+                let _ = jh.join();
+            }
+        }
     }
 }
 
-fn hit_row(y: i32) -> i32 {
-    if y >= PAD_V && y < PAD_V + ITEM_H { 0 }
-    else if y >= PAD_V + ITEM_H && y < PAD_V + ITEM_H * 2 { 1 }
-    else if y >= PAD_V + ITEM_H * 2 && y < PAD_V + ITEM_H * 3 { 2 }
-    else if y >= PAD_V + ITEM_H * 3 + SEP_H && y < PAD_V + ITEM_H * 4 + SEP_H { 3 }
+fn hit_row(y: i32, dpi: i32) -> i32 {
+    let pad_v = scale_dpi(PAD_V_96, dpi);
+    let item_h = scale_dpi(ITEM_H_96, dpi);
+    let sep_h = scale_dpi(SEP_H_96, dpi);
+    if y >= pad_v && y < pad_v + item_h { 0 }
+    else if y >= pad_v + item_h && y < pad_v + item_h * 2 { 1 }
+    else if y >= pad_v + item_h * 2 && y < pad_v + item_h * 3 { 2 }
+    else if y >= pad_v + item_h * 3 + sep_h && y < pad_v + item_h * 4 + sep_h { 3 }
     else { -1 }
 }
 
@@ -237,14 +278,17 @@ unsafe extern "system" fn tray_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             } else if ev == WM_RBUTTONUP {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
+                let dpi = window_dpi(ctx.menu_hwnd);
+                let menu_w = scale_dpi(MENU_W_96, dpi);
+                let menu_h = scale_dpi(MENU_H_96, dpi);
                 let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
                 let mut mi: MONITORINFO = std::mem::zeroed();
                 mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-                let (mut x, mut y) = (pt.x - MENU_W / 2, pt.y - MENU_H - 6);
+                let (mut x, mut y) = (pt.x - menu_w / 2, pt.y - menu_h - scale_dpi(6, dpi));
                 if GetMonitorInfoW(mon, &mut mi) != 0 {
                     let wr = mi.rcWork;
-                    x = x.clamp(wr.left + 4, (wr.right - MENU_W - 4).max(wr.left + 4));
-                    y = y.clamp(wr.top + 4, (wr.bottom - MENU_H - 4).max(wr.top + 4));
+                    x = x.clamp(wr.left + 4, (wr.right - menu_w - 4).max(wr.left + 4));
+                    y = y.clamp(wr.top + 4, (wr.bottom - menu_h - 4).max(wr.top + 4));
                 }
                 if let Ok(g) = ctx.style.lock() {
                     let (_, _, border_c, _, _) = theme_palette(&g.theme, &g.accent);
@@ -252,14 +296,24 @@ unsafe extern "system" fn tray_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
                 }
                 ctx.hover = -1;
                 ctx.tracking_mouse = false;
-                SetWindowPos(ctx.menu_hwnd, HWND_TOPMOST, x, y, MENU_W, MENU_H, SWP_SHOWWINDOW);
+                SetWindowPos(ctx.menu_hwnd, HWND_TOPMOST, x, y, menu_w, menu_h, SWP_SHOWWINDOW);
                 SetForegroundWindow(ctx.menu_hwnd);
                 InvalidateRect(ctx.menu_hwnd, ptr::null(), 0);
             }
             0
         }
         WM_DESTROY => { PostQuitMessage(0); 0 }
-        _ => DefWindowProcW(hwnd, msg, wp, lp),
+        other => {
+            let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayCtx;
+            if !ptr.is_null() {
+                let ctx = &*ptr;
+                if ctx.taskbar_created_msg != 0 && other == ctx.taskbar_created_msg {
+                    Shell_NotifyIconW(NIM_ADD, &ctx.nid);
+                    return 0;
+                }
+            }
+            DefWindowProcW(hwnd, other, wp, lp)
+        }
     }
 }
 
@@ -305,7 +359,7 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
                     ctx.tracking_mouse = true;
                 }
                 let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
-                let idx = hit_row(y);
+                let idx = hit_row(y, window_dpi(hwnd));
                 if idx != ctx.hover {
                     ctx.hover = idx;
                     InvalidateRect(hwnd, ptr::null(), 0);
@@ -318,7 +372,7 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             if !ptr.is_null() {
                 let ctx = &*ptr;
                 let y = ((lp >> 16) & 0xFFFF) as i16 as i32;
-                let idx = hit_row(y);
+                let idx = hit_row(y, window_dpi(hwnd));
                 match idx {
                     0 => { let _ = ctx.proxy.send_event(UserEvent::TrayOpen); }
                     1 => { let _ = ctx.proxy.send_event(UserEvent::TrayCheckUpdates); }
@@ -361,40 +415,61 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             LineTo(hdc, 0, h - 1);
             LineTo(hdc, 0, 0);
 
+            let dpi = window_dpi(hwnd);
+            let pad_v = scale_dpi(PAD_V_96, dpi);
+            let item_h = scale_dpi(ITEM_H_96, dpi);
+            let sep_h = scale_dpi(SEP_H_96, dpi);
+            let pad_x = scale_dpi(14, dpi);
+            let sep_inset = scale_dpi(12, dpi);
             let sep_pen = CreatePen(PS_SOLID, 1, sep_c);
             SelectObject(hdc, sep_pen as _);
-            let sep_y = PAD_V + ITEM_H * 3 + SEP_H / 2;
-            MoveToEx(hdc, 12, sep_y, ptr::null_mut());
-            LineTo(hdc, w - 12, sep_y);
+            let sep_y = pad_v + item_h * 3 + sep_h / 2;
+            MoveToEx(hdc, sep_inset, sep_y, ptr::null_mut());
+            LineTo(hdc, w - sep_inset, sep_y);
 
             SetBkMode(hdc, TRANSPARENT as i32);
-            let font_name = wide("Century Gothic");
-            let font_bold = CreateFontW(-13, 0, 0, 0, FW_BOLD as i32, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_QUALITY as u32, (DEFAULT_PITCH | FF_SWISS) as u32, font_name.as_ptr());
-            let font_norm = CreateFontW(-13, 0, 0, 0, FW_NORMAL as i32, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_QUALITY as u32, (DEFAULT_PITCH | FF_SWISS) as u32, font_name.as_ptr());
+            let is_rtl = matches!(lang_s.as_str(), "ar" | "ur");
+            let font_face = if matches!(lang_s.as_str(), "ar" | "ur" | "hi" | "bn" | "ja" | "zh") {
+                "Segoe UI"
+            } else {
+                "Century Gothic"
+            };
+            let font_name = wide(font_face);
+            let font_h = -scale_dpi(13, dpi);
+            let font_bold = CreateFontW(font_h, 0, 0, 0, FW_BOLD as i32, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_QUALITY as u32, (DEFAULT_PITCH | FF_SWISS) as u32, font_name.as_ptr());
+            let font_norm = CreateFontW(font_h, 0, 0, 0, FW_NORMAL as i32, 0, 0, 0, DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32, CLEARTYPE_QUALITY as u32, (DEFAULT_PITCH | FF_SWISS) as u32, font_name.as_ptr());
+            let old_font = SelectObject(hdc, font_norm as _);
 
             if !ptr.is_null() {
                 let ctx = &*ptr;
                 let (l0, l1, l2, l3) = menu_labels(&lang_s);
                 let items = [
-                    (0, l0, PAD_V),
-                    (1, l1, PAD_V + ITEM_H),
-                    (2, l2, PAD_V + ITEM_H * 2),
-                    (3, l3, PAD_V + ITEM_H * 3 + SEP_H),
+                    (0, l0, pad_v),
+                    (1, l1, pad_v + item_h),
+                    (2, l2, pad_v + item_h * 2),
+                    (3, l3, pad_v + item_h * 3 + sep_h),
                 ];
+                let dt_flags = if is_rtl {
+                    DT_RIGHT | DT_RTLREADING | DT_SINGLELINE | DT_VCENTER
+                } else {
+                    DT_LEFT | DT_SINGLELINE | DT_VCENTER
+                };
                 for (idx, txt, top) in items {
-                    let mut irc = RECT { left: 2, top, right: w - 2, bottom: top + ITEM_H };
+                    let mut irc = RECT { left: 2, top, right: w - 2, bottom: top + item_h };
                     if ctx.hover == idx {
                         FillRect(hdc, &irc, hov);
                     }
                     SelectObject(hdc, (if idx == 0 { font_bold } else { font_norm }) as _);
                     SetTextColor(hdc, text_c);
-                    irc.left = 14;
+                    irc.left = pad_x;
+                    irc.right = w - pad_x;
                     let wtxt = wide(txt);
-                    DrawTextW(hdc, wtxt.as_ptr(), -1, &mut irc, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+                    DrawTextW(hdc, wtxt.as_ptr(), -1, &mut irc, dt_flags);
                 }
             }
 
             BitBlt(hdc_screen, 0, 0, w, h, hdc, 0, 0, SRCCOPY);
+            SelectObject(hdc, old_font);
             SelectObject(hdc, old_pen);
             SelectObject(hdc, old_bmp);
             DeleteObject(font_bold as _);

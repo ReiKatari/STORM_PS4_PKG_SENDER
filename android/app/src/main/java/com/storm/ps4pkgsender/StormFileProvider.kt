@@ -33,6 +33,9 @@ class StormFileProvider : ContentProvider() {
             val allowedRoots = listOfNotNull(
                 context.externalCacheDir,
                 context.cacheDir,
+                File(context.filesDir, "updates"),
+                context.getExternalFilesDir("updates"),
+                File(Environment.getExternalStorageDirectory(), "STORM PS4 PKG SENDER/updates"),
                 File(Environment.getExternalStorageDirectory(), "STORM PS4 PKG SENDER/downloads")
             )
             for (root in allowedRoots) {

@@ -312,6 +312,7 @@ fn test_pkg_languages_pubtool_and_advisories_and_goldhen_allowlist() {
 }
 
 #[tokio::test]
+#[ignore = "Live network test; run explicitly with cargo test -- --ignored"]
 async fn test_live_goldhen_and_sony_patch_xml() {
     use storm_ps4_sender_core::services::goldhen::list_official_releases;
     use storm_ps4_sender_core::services::patches::fetch_official_patch;
@@ -334,6 +335,7 @@ async fn test_live_goldhen_and_sony_patch_xml() {
 }
 
 #[test]
+#[ignore = "Heavy 80 MB benchmark; run explicitly with cargo test -- --ignored"]
 fn test_extract_benchmark_vs_7z() {
     let seven_zip = PathBuf::from(r"F:\STORM SWITCH BOX\tools\7z.exe");
     let dir = std::env::temp_dir().join(format!("storm_bench_{}", rand::random::<u32>()));
@@ -894,6 +896,7 @@ fn test_230_rutracker_offline_index_and_goldhen_kofi() {
 }
 
 #[tokio::test]
+#[ignore = "Live network/local daemon probe; run explicitly with cargo test -- --ignored"]
 async fn test_230_goldhen_kofi_catalog_and_storm_torrent_probe() {
     use std::path::Path;
     use storm_ps4_sender_core::services::{goldhen, torrent_engine};
@@ -907,6 +910,7 @@ async fn test_230_goldhen_kofi_catalog_and_storm_torrent_probe() {
 }
 
 #[tokio::test]
+#[ignore = "Live portal network scrape; run explicitly with cargo test -- --ignored"]
 async fn test_230_live_portals_no_guides() {
     use storm_ps4_sender_core::services::portals;
 
@@ -1250,6 +1254,13 @@ fn test_232_rutracker_language_detection_accuracy() {
     // Unknown game without tag must return ("", false), NEVER falsely ENG
     assert_eq!(detect_topic_language("Unknown Homebrew Game", ""), (false, String::new()));
 
+    // False-positive traps: words containing "rus" inside English titles must NOT trigger RUS!
+    assert_eq!(detect_topic_language("Candy Crush Saga [ENG]", ""), (false, "ENG".into()));
+    assert_eq!(detect_topic_language("Resident Evil T-Virus Edition", ""), (false, String::new()));
+    assert_eq!(detect_topic_language("Hi-Fi Rush PS4 [ENG]", ""), (false, "ENG".into()));
+    assert_eq!(detect_topic_language("Chorus Space Shooter", ""), (false, String::new()));
+    assert_eq!(detect_topic_language("Game [ENG] без перевода", ""), (false, "ENG".into()));
+
     // Embedded index must now classify It Takes Two / MK11 / Hogwarts as RUS
     let all = search_ps4_instant("", false, 200);
     let itt = all.iter().find(|x| x.title_id == "CUSA16746").unwrap();
@@ -1339,4 +1350,381 @@ fn test_233_chunked_eof_and_cover_cache_lookup() {
     assert!(lookup_cached_cover_url("CUSA99999", "Unknown Game XYZ").is_none());
 
     let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn test_234_ssrf_and_cookie_host_binding() {
+    use std::net::IpAddr;
+    use storm_ps4_sender_core::web::{is_ssrf_blocked, is_ssrf_blocked_ip, site_matches_host};
+
+    // Blocked private / loopback / link-local / CGNAT / ULA / IPv4-mapped IPv6
+    assert!(is_ssrf_blocked("http://127.0.0.1:8899/api/state"));
+    assert!(is_ssrf_blocked("http://localhost/secret"));
+    assert!(is_ssrf_blocked("http://169.254.169.254/latest/meta-data/"));
+    assert!(is_ssrf_blocked("http://10.0.0.1/admin"));
+    assert!(is_ssrf_blocked("http://192.168.1.1/"));
+    assert!(is_ssrf_blocked("http://172.16.0.5/"));
+    assert!(is_ssrf_blocked("http://100.64.0.1/"));
+    assert!(is_ssrf_blocked("http://[::1]/"));
+    assert!(is_ssrf_blocked("http://[::ffff:127.0.0.1]/"));
+    assert!(is_ssrf_blocked("http://[fc00::1]/"));
+    assert!(is_ssrf_blocked("http://[fe80::1]/"));
+    assert!(is_ssrf_blocked("file:///C:/Windows/win.ini"));
+    assert!(is_ssrf_blocked("http://printer.local/cover.jpg"));
+
+    assert!(is_ssrf_blocked_ip("100.127.255.254".parse::<IpAddr>().unwrap()));
+    assert!(!is_ssrf_blocked_ip("8.8.8.8".parse::<IpAddr>().unwrap()));
+    assert!(!is_ssrf_blocked("https://dlpsgame.com/wp-content/cover.jpg"));
+    assert!(!is_ssrf_blocked("https://orbispatches.com/CUSA07412.png"));
+
+    // Site cookie host binding (prevents leaking cookies to unrelated hosts)
+    assert!(site_matches_host("pshome", "https://pshome.org/uploads/cover.jpg"));
+    assert!(site_matches_host("pshome", "https://cdn.pshome.org/cover.jpg"));
+    assert!(!site_matches_host("pshome", "https://evil-pshome.org/steal.jpg"));
+    assert!(!site_matches_host("pshome", "https://example.com/cover.jpg"));
+    assert!(site_matches_host("dlpsgame", "https://dlpsgame.com/img.png"));
+    assert!(!site_matches_host("dlpsgame", "https://torfiles.ru/img.png"));
+}
+
+#[test]
+fn test_234_updater_asset_sanitization_and_trusted_urls() {
+    use storm_ps4_sender_core::services::updater::{is_trusted_update_url, sanitize_asset_name};
+
+    assert_eq!(sanitize_asset_name("STORM_PS4_PKG_SENDER_2.3.4_Setup.exe"), "STORM_PS4_PKG_SENDER_2.3.4_Setup.exe");
+    assert_eq!(sanitize_asset_name("../../Windows/System32/evil.exe"), "evil.exe");
+    assert_eq!(sanitize_asset_name("..\\..\\evil.exe"), "evil.exe");
+    assert_eq!(sanitize_asset_name("dir/sub/app 2.3.4.apk"), "app 2.3.4.apk");
+    assert_eq!(sanitize_asset_name("a:b*c?.exe"), "bc.exe");
+    assert_eq!(sanitize_asset_name("file:name*?.exe"), "filename.exe");
+    assert_eq!(sanitize_asset_name(".."), "storm_update.bin");
+    assert_eq!(sanitize_asset_name(""), "storm_update.bin");
+
+    assert!(is_trusted_update_url("https://github.com/ReiKatari/STORM_PS4_PKG_SENDER/releases/download/2.3.4/setup.exe"));
+    assert!(is_trusted_update_url("https://objects.githubusercontent.com/github-production-release-asset/123"));
+    assert!(is_trusted_update_url("https://release-assets.githubusercontent.com/abc"));
+    assert!(is_trusted_update_url("https://stormgamesworld.ru/downloads/setup.exe"));
+    assert!(!is_trusted_update_url("http://github.com/ReiKatari/setup.exe"));
+    assert!(!is_trusted_update_url("https://evil.example.com/setup.exe"));
+    assert!(!is_trusted_update_url("https://github.com.evil.com/setup.exe"));
+}
+
+#[test]
+fn test_234_http_range_strict_rfc9110() {
+    use axum::http::{HeaderMap, HeaderValue};
+    use storm_ps4_sender_core::services::http_pkg_server::{parse_range_strict, RangeResult};
+
+    let empty = HeaderMap::new();
+    assert_eq!(parse_range_strict(&empty, 1000), RangeResult::NoRange);
+
+    let mut h = HeaderMap::new();
+    h.insert("range", HeaderValue::from_static("bytes=0-99"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Valid(0, 99));
+
+    h.insert("range", HeaderValue::from_static("bytes=500-"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Valid(500, 999));
+
+    // Suffix range: last 100 bytes
+    h.insert("range", HeaderValue::from_static("bytes=-100"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Valid(900, 999));
+
+    // Suffix larger than total clamps to 0..total-1
+    h.insert("range", HeaderValue::from_static("bytes=-5000"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Valid(0, 999));
+
+    // Unsatisfiable cases -> must yield 416 Range Not Satisfiable
+    h.insert("range", HeaderValue::from_static("bytes=1000-1500"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Unsatisfiable);
+
+    h.insert("range", HeaderValue::from_static("bytes=500-400"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Unsatisfiable);
+
+    h.insert("range", HeaderValue::from_static("bytes=-0"));
+    assert_eq!(parse_range_strict(&h, 1000), RangeResult::Unsatisfiable);
+
+    h.insert("range", HeaderValue::from_static("bytes=0-10"));
+    assert_eq!(parse_range_strict(&h, 0), RangeResult::Unsatisfiable);
+}
+
+#[test]
+fn test_234_pkg_table_overflow_protection() {
+    use storm_ps4_sender_core::services::pkg::{extract_pkg_keystone, validate_pkg_deep};
+
+    let dir = std::env::temp_dir().join(format!("storm_234_badpkg_{}", rand::random::<u32>()));
+    fs::create_dir_all(&dir).unwrap();
+    let bad_pkg = dir.join("malicious_table.pkg");
+
+    let mut buf = vec![0u8; 0x200];
+    buf[0..4].copy_from_slice(&[0x7F, b'C', b'N', b'T']);
+    // Forged massive entry_count = 0xFFFF_FFFF, table_offset = 0x100
+    buf[0x10..0x14].copy_from_slice(&0xFFFF_FFFFu32.to_be_bytes());
+    buf[0x18..0x1C].copy_from_slice(&0x100u32.to_be_bytes());
+    fs::write(&bad_pkg, &buf).unwrap();
+
+    // Must never panic or OOM; must degrade safely / return Err
+    assert!(extract_pkg_keystone(&bad_pkg).is_err());
+    let rep = validate_pkg_deep(&bad_pkg).unwrap();
+    assert!(!rep.table_ok || !rep.sfo_ok);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_234_portals_duplicate_incoming_and_cyrillic_safety() {
+    use storm_ps4_sender_core::models::PortalGame;
+    use storm_ps4_sender_core::services::portals::merge_portal_catalog;
+
+    let tmp_dir = std::env::temp_dir().join(format!("storm_234_pdup_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp_dir).unwrap();
+
+    // Duplicate URLs inside the SAME incoming batch previously caused entry.games[usize::MAX] panic
+    let g_dup1 = PortalGame {
+        site: "test_234_dup".into(),
+        id: "1".into(),
+        title: "Ведьмак 3 Дикая Охота".into(),
+        url: "https://example.com/dup-game".into(),
+        cover_url: String::new(),
+        size_text: "42 GB".into(),
+        firmware: "5.05".into(),
+        title_id: "CUSA05571".into(),
+        region: "EUR".into(),
+        has_rus: true,
+        category: "PS4".into(),
+    };
+    let g_dup2 = g_dup1.clone();
+    let (added, total) = merge_portal_catalog("test_234_dup", "", vec![g_dup1, g_dup2], true, &tmp_dir);
+    assert_eq!((added, total), (1, 1));
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+}
+
+#[test]
+fn test_234_goldhen_remote_path_validation() {
+    use storm_ps4_sender_core::services::goldhen_hub::validate_goldhen_remote_path;
+
+    assert_eq!(
+        validate_goldhen_remote_path("/data/GoldHEN/patches/xml/CUSA07412.xml").unwrap(),
+        "/data/GoldHEN/patches/xml/CUSA07412.xml"
+    );
+    assert!(validate_goldhen_remote_path("/data/GoldHEN/../../user/system/priv/mms/app.db").is_err());
+    assert!(validate_goldhen_remote_path("/user/home/10000000/savedata").is_err());
+    assert!(validate_goldhen_remote_path("/data/GoldHEN/cheats\\evil.json").is_err());
+    assert!(validate_goldhen_remote_path("/data/GoldHEN/a\r\nDELE /app.db").is_err());
+}
+
+#[test]
+fn test_234_backport_pt_note_precision_and_remarry_keystone_guard() {
+    use storm_ps4_sender_core::services::backport::{patch_elf_bytes_in_memory, remarry_update_to_base};
+
+    // Build minimal 64-bit little-endian ELF with a single PT_NOTE (type=4) containing n_type=1
+    let mut elf = vec![0u8; 0x200];
+    elf[0..4].copy_from_slice(b"\x7FELF");
+    elf[4] = 2; // 64-bit
+    elf[5] = 1; // LE
+    elf[0x20..0x28].copy_from_slice(&0x40u64.to_le_bytes()); // e_phoff = 0x40
+    elf[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());   // e_phentsize = 56
+    elf[0x38..0x3A].copy_from_slice(&1u16.to_le_bytes());    // e_phnum = 1
+
+    // Program header at 0x40: p_type = 4 (PT_NOTE), p_offset = 0x100, p_filesz = 0x40
+    elf[0x40..0x44].copy_from_slice(&4u32.to_le_bytes());
+    elf[0x48..0x50].copy_from_slice(&0x100u64.to_le_bytes());
+    elf[0x60..0x68].copy_from_slice(&0x40u64.to_le_bytes());
+
+    // Note at 0x100: namesz=4 ("SCE\0"), descsz=16, n_type=1
+    elf[0x100..0x104].copy_from_slice(&4u32.to_le_bytes());
+    elf[0x104..0x108].copy_from_slice(&16u32.to_le_bytes());
+    elf[0x108..0x10C].copy_from_slice(&1u32.to_le_bytes());
+    elf[0x10C..0x110].copy_from_slice(b"SCE\0");
+    // Desc words at 0x110: word0 = 0x0900_0000 (FW 9.00), word1 = 0x0900_0000, word2 = 0x0900_0000 (must NOT be touched!)
+    elf[0x110..0x114].copy_from_slice(&0x0900_0000u32.to_le_bytes());
+    elf[0x114..0x118].copy_from_slice(&0x0900_0000u32.to_le_bytes());
+    elf[0x118..0x11C].copy_from_slice(&0x0900_0000u32.to_le_bytes());
+
+    let patched = patch_elf_bytes_in_memory(&mut elf, 0x0505_0000);
+    assert_eq!(patched, 2);
+    assert_eq!(u32::from_le_bytes(elf[0x110..0x114].try_into().unwrap()), 0x0505_0000);
+    assert_eq!(u32::from_le_bytes(elf[0x114..0x118].try_into().unwrap()), 0x0505_0000);
+    assert_eq!(u32::from_le_bytes(elf[0x118..0x11C].try_into().unwrap()), 0x0900_0000);
+
+    // Remarry must refuse a base PKG without keystone rather than silently producing broken update
+    let tmp = std::env::temp_dir().join(format!("storm_234_remarry_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp).unwrap();
+    let fake_base = tmp.join("base.pkg");
+    let fake_upd = tmp.join("upd.pkg");
+    fs::write(&fake_base, b"\x7FCNT\x00\x00\x00\x00").unwrap();
+    fs::write(&fake_upd, b"\x7FCNT\x00\x00\x00\x00").unwrap();
+    let res = remarry_update_to_base(&fake_base, &fake_upd, &tmp, "");
+    assert!(res.is_err());
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_234_storage_secret_roundtrip_and_atomic_write() {
+    use storm_ps4_sender_core::storage::{atomic_write, protect_secret, unprotect_secret};
+
+    let enc = protect_secret("my-super-pin-1234");
+    assert_ne!(enc, "my-super-pin-1234");
+    assert_eq!(unprotect_secret(&enc), "my-super-pin-1234");
+    assert_eq!(unprotect_secret(""), "");
+
+    let tmp = std::env::temp_dir().join(format!("storm_234_atomic_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp).unwrap();
+    let target = tmp.join("settings.json");
+    atomic_write(&target, b"{\"v\":1}").unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), "{\"v\":1}");
+    atomic_write(&target, b"{\"v\":2}").unwrap();
+    assert_eq!(fs::read_to_string(&target).unwrap(), "{\"v\":2}");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[tokio::test]
+#[ignore = "Maintenance tool: rebuilds assets/rutracker_ps4_index.json.gz from live api.rutracker.cc f=973"]
+async fn tool_rebuild_rutracker_ps4_index() {
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use serde_json::{json, Value};
+    use std::collections::HashMap;
+    use std::io::{Read, Write};
+    use storm_ps4_sender_core::services::cf_bypass;
+
+    let idx_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets").join("rutracker_ps4_index.json.gz");
+    // Load existing topics so we never lose known good entries
+    let mut existing: HashMap<String, Value> = HashMap::new();
+    if let Ok(raw_gz) = fs::read(&idx_path) {
+        let mut dec = flate2::read::GzDecoder::new(raw_gz.as_slice());
+        let mut s = String::new();
+        if dec.read_to_string(&mut s).is_ok() {
+            if let Ok(v) = serde_json::from_str::<Value>(&s) {
+                if let Some(arr) = v.get("topics").and_then(|x| x.as_array()) {
+                    for it in arr {
+                        if let Some(t) = it.get("t").map(|x| x.to_string().trim_matches('"').to_string()) {
+                            existing.insert(t, it.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("Loaded {} existing topics", existing.len());
+
+    let raw_pvc = cf_bypass::cf_https_get_range_stitched("api.rutracker.cc", "/v1/static/pvc/f/973", 10_240)
+        .await
+        .expect("Failed to fetch PVC f=973 via cf_bypass");
+    let pvc_val: Value = serde_json::from_slice(&raw_pvc).expect("Invalid PVC JSON");
+    let map = pvc_val.get("result").and_then(|v| v.as_object()).expect("Missing PVC result");
+    let pvc_total = map.len();
+    println!("Live PVC f=973 total topics: {pvc_total}");
+
+    // Collect (tid, seeds, reg_time, size, hash) sorted by seeds desc, then reg_time desc
+    let mut rows: Vec<(String, u64, i64, u64, String)> = map
+        .iter()
+        .filter_map(|(tid, v)| {
+            let arr = v.as_array()?;
+            if arr.len() < 8 { return None; }
+            let sd = arr[1].as_u64().unwrap_or(0);
+            let rt = arr[2].as_i64().unwrap_or(0);
+            let sz = arr[3].as_u64().unwrap_or(0);
+            let ih = arr[7].as_str().unwrap_or("").to_ascii_uppercase();
+            Some((tid.clone(), sd, rt, sz, ih))
+        })
+        .collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.cmp(&a.2)));
+
+    // Fetch real titles in batches of 100 (up to top 2000 topics with seeds > 0 or newest)
+    let target_rows: Vec<_> = rows.into_iter().take(2000).collect();
+    let mut titles: HashMap<String, String> = HashMap::new();
+    let total_batches = (target_rows.len() + 99) / 100;
+    for (bi, chunk) in target_rows.chunks(100).enumerate() {
+        let ids = chunk.iter().map(|r| r.0.as_str()).collect::<Vec<_>>().join(",");
+        let path = format!("/v1/get_tor_topic_data?by=topic_id&val={ids}");
+        let mut ok = false;
+        for _attempt in 0..2 {
+            if let Ok(resp) = cf_bypass::cf_https_request(
+                "GET",
+                "api.rutracker.cc",
+                &path,
+                &[("Accept", "application/json,*/*")],
+                &[],
+                cf_bypass::TlsSplitMode::TlsRecordSniSplit,
+                12,
+                true,
+            )
+            .await
+            {
+                if resp.status == 200 {
+                    if let Ok(v) = serde_json::from_slice::<Value>(&resp.body) {
+                        if let Some(rmap) = v.get("result").and_then(|x| x.as_object()) {
+                            for (tid, info) in rmap {
+                                if let Some(t) = info.get("topic_title").and_then(|x| x.as_str()) {
+                                    let clean: String = t.trim().chars().map(|c| if matches!(c, '\u{2012}'..='\u{2015}') { '-' } else { c }).collect();
+                                    if !clean.is_empty() {
+                                        titles.insert(tid.clone(), clean);
+                                    }
+                                }
+                            }
+                            ok = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (bi + 1) % 5 == 0 || bi + 1 == total_batches {
+            println!("Batch {}/{}: fetched {} titles total (ok={ok})", bi + 1, total_batches, titles.len());
+        }
+    }
+
+    let cusa_re = regex::Regex::new(r"(?i)\b(CUSA\d{5})\b").unwrap();
+    let mut out_topics: Vec<Value> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (tid, sd, rt, sz, ih) in &target_rows {
+        let title = titles
+            .get(tid)
+            .cloned()
+            .or_else(|| existing.get(tid).and_then(|v| v.get("n")).and_then(|x| x.as_str()).map(String::from));
+        let Some(name) = title else { continue; };
+        if name.len() < 3 { continue; }
+        seen.insert(tid.clone());
+        let tid_code = cusa_re
+            .captures(&name)
+            .map(|c| c[1].to_ascii_uppercase())
+            .or_else(|| existing.get(tid).and_then(|v| v.get("tid")).and_then(|x| x.as_str()).map(String::from))
+            .unwrap_or_default();
+        let mut obj = serde_json::Map::new();
+        obj.insert("t".into(), json!(tid));
+        obj.insert("n".into(), json!(name));
+        if ih.len() == 40 { obj.insert("h".into(), json!(ih)); }
+        obj.insert("sd".into(), json!(sd));
+        obj.insert("sz".into(), json!(sz));
+        obj.insert("rt".into(), json!(rt));
+        if !tid_code.is_empty() { obj.insert("tid".into(), json!(tid_code)); }
+        out_topics.push(Value::Object(obj));
+    }
+    // Preserve any existing topic not in top 2000 (e.g., pinned test CUSA IDs)
+    for (tid, val) in existing {
+        if !seen.contains(&tid) {
+            out_topics.push(val);
+        }
+    }
+
+    assert!(out_topics.len() >= 100, "Too few topics harvested: {}", out_topics.len());
+    let root = json!({
+        "v": 1,
+        "forums": [973],
+        "generated": chrono::Utc::now().timestamp(),
+        "count": out_topics.len(),
+        "pvcTotal": pvc_total,
+        "topics": out_topics,
+    });
+    let json_bytes = serde_json::to_vec(&root).unwrap();
+    let mut enc = GzEncoder::new(Vec::new(), Compression::best());
+    enc.write_all(&json_bytes).unwrap();
+    let gz_bytes = enc.finish().unwrap();
+    fs::write(&idx_path, &gz_bytes).unwrap();
+    println!(
+        "WROTE {} topics (pvcTotal={pvc_total}, raw={} bytes, gz={} bytes) -> {}",
+        out_topics.len(),
+        json_bytes.len(),
+        gz_bytes.len(),
+        idx_path.display()
+    );
 }

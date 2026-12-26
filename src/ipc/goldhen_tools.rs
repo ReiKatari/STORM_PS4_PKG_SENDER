@@ -692,13 +692,15 @@ impl AppController {
             "goldhen_config_save" => {
                 let ip = self.active_ip(&s("ip"));
                 let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
-                let updates: std::collections::BTreeMap<String, String> = payload
+                let mut updates: std::collections::BTreeMap<String, String> = payload
                     .get("values")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
                     .unwrap_or_default();
-                if let Some(ft) = updates.get("fan_threshold").and_then(|v| v.parse::<u8>().ok()) {
+                if let Some(ft) = updates.get("fan_threshold").and_then(|v| v.trim().parse::<u8>().ok()) {
+                    let clamped = ft.clamp(60, 79);
+                    updates.insert("fan_threshold".to_string(), clamped.to_string());
                     let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    g.settings.fan_threshold_c = ft.clamp(60, 79);
+                    g.settings.fan_threshold_c = clamped;
                     let _ = storage::save_settings(&g.paths, &g.settings);
                 }
                 match goldhen_hub::save_config_ini(&ip, fp, updates).await {

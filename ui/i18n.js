@@ -8411,13 +8411,20 @@ window.StormI18n = (function () {
   }
 
   function pluralWith(code, n, k1, k2, k5) {
+    const absN = Math.abs(Number(n) || 0);
     if (code === "ru" || code === "uk" || code === "be") {
-      const m10 = n % 10, m100 = n % 100;
+      const m10 = absN % 10, m100 = absN % 100;
       if (m10 === 1 && m100 !== 11) return `${n} ${t(code, k1)}`;
       if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return `${n} ${t(code, k2)}`;
       return `${n} ${t(code, k5)}`;
     }
-    return `${n} ${t(code, n === 1 ? k1 : k5)}`;
+    if (code === "ar") {
+      const m100 = absN % 100;
+      if (absN === 1) return `${n} ${t(code, k1)}`;
+      if (absN === 2 || (m100 >= 3 && m100 <= 10)) return `${n} ${t(code, k2)}`;
+      return `${n} ${t(code, k5)}`;
+    }
+    return `${n} ${t(code, absN === 1 ? k1 : k5)}`;
   }
 
   function pluralFiles(code, n) { return pluralWith(code, n, "files_count_1", "files_count_2", "files_count_5"); }
@@ -8429,7 +8436,7 @@ window.StormI18n = (function () {
     return !!(f && f.rtl);
   }
 
-  function fmtDateTime(code, raw) {
+  function fmtDateTime(_code, raw) {
     if (!raw) return "-";
     let d;
     if (typeof raw === "number") d = new Date(raw < 1e12 ? raw * 1000 : raw);
@@ -8438,27 +8445,16 @@ window.StormI18n = (function () {
       const s = String(raw).trim();
       const dmy = s.match(/^(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2}))?/);
       if (dmy) {
-        if (code === "ru" || code === "be" || code === "uk" || code === "de") return s;
-        d = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]), Number(dmy[4] || 0), Number(dmy[5] || 0));
-      } else {
-        const parsed = Date.parse(s);
-        if (isNaN(parsed)) return s;
-        d = new Date(parsed);
+        return dmy[4] ? `${dmy[1]}.${dmy[2]}.${dmy[3]} ${dmy[4]}:${dmy[5]}` : `${dmy[1]}.${dmy[2]}.${dmy[3]}`;
       }
+      const parsed = Date.parse(s);
+      if (isNaN(parsed)) return s;
+      d = new Date(parsed);
     }
     if (isNaN(d.getTime())) return String(raw);
     const pad = x => String(x).padStart(2, "0");
-    if (code === "ru" || code === "be" || code === "uk" || code === "de") {
-      return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    }
-    try {
-      return new Intl.DateTimeFormat(code || "en", {
-        year: "numeric", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", hour12: false,
-      }).format(d);
-    } catch (_) {
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    }
+    // Unified STORM SOFT date/time standard: dd.MM.yyyy HH:mm (24h)
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   return { LANGS, PACKS, resolveLang, t, pluralFiles, pluralPatches, pluralBackports, isRtl, fmtDateTime };

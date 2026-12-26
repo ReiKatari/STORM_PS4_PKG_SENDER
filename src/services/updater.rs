@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 use futures_util::StreamExt;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::models::{APP_VERSION, GITHUB_REPO, UpdateInfo};
@@ -177,20 +178,122 @@ pub async fn check_for_updates(is_android: bool, preferred_mirror: &str) -> Upda
     fallback
 }
 
+pub fn sanitize_asset_name(raw: &str) -> String {
+    let base = std::path::Path::new(raw.trim())
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let cleaned: String = base
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control())
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        "storm_update.bin".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn is_trusted_update_url(url_str: &str) -> bool {
+    let Ok(u) = url::Url::parse(url_str) else { return false; };
+    if u.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = u.host_str() else { return false; };
+    let h = host.to_ascii_lowercase();
+    matches!(
+        h.as_str(),
+        "github.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+            | "stormgamesworld.ru"
+            | "www.stormgamesworld.ru"
+    )
+}
+
+#[cfg(target_os = "windows")]
+pub fn verify_authenticode_signature(path: &std::path::Path) -> Result<()> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::Security::WinTrust::{
+        WinVerifyTrust, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE,
+        WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+    };
+
+    const WINTRUST_ACTION_GENERIC_VERIFY_V2: GUID = GUID {
+        data1: 0x00AAC56B,
+        data2: 0xCD44,
+        data3: 0x11D0,
+        data4: [0x8C, 0xC2, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE],
+    };
+
+    let wide_path: Vec<u16> = OsStr::new(path).encode_wide().chain(std::iter::once(0)).collect();
+    let mut file_info: WINTRUST_FILE_INFO = unsafe { std::mem::zeroed() };
+    file_info.cbStruct = std::mem::size_of::<WINTRUST_FILE_INFO>() as u32;
+    file_info.pcwszFilePath = wide_path.as_ptr();
+
+    let mut data: WINTRUST_DATA = unsafe { std::mem::zeroed() };
+    data.cbStruct = std::mem::size_of::<WINTRUST_DATA>() as u32;
+    data.dwUIChoice = WTD_UI_NONE;
+    data.fdwRevocationChecks = WTD_REVOKE_NONE;
+    data.dwUnionChoice = WTD_CHOICE_FILE;
+    data.Anonymous = WINTRUST_DATA_0 { pFile: &mut file_info };
+    data.dwStateAction = WTD_STATEACTION_VERIFY;
+
+    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    let status = unsafe {
+        WinVerifyTrust(
+            (-1isize) as _, // INVALID_HANDLE_VALUE
+            &mut action,
+            &mut data as *mut _ as _,
+        )
+    };
+    data.dwStateAction = WTD_STATEACTION_CLOSE;
+    unsafe {
+        let _ = WinVerifyTrust((-1isize) as _, &mut action, &mut data as *mut _ as _);
+    }
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(anyhow!("Authenticode signature check failed (status 0x{:08X})", status as u32))
+    }
+}
+
 pub async fn download_update<F>(url: &str, dest_path: PathBuf, on_progress: F) -> Result<PathBuf>
 where
     F: Fn(u64, u64, f32) + Send + Sync,
 {
-    let allowed = url.starts_with("https://github.com/")
-        || url.starts_with("https://objects.githubusercontent.com/")
-        || url.starts_with("https://release-assets.githubusercontent.com/")
-        || url.starts_with("https://stormgamesworld.ru/");
-    if !allowed {
+    download_update_verified(url, dest_path, None, on_progress).await
+}
+
+pub async fn download_update_verified<F>(
+    url: &str,
+    dest_path: PathBuf,
+    expected_sha256: Option<&str>,
+    on_progress: F,
+) -> Result<PathBuf>
+where
+    F: Fn(u64, u64, f32) + Send + Sync,
+{
+    if !is_trusted_update_url(url) {
         return Err(anyhow!("Blocked untrusted update download host"));
     }
 
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 8 {
+            return attempt.error("Too many redirects");
+        }
+        if !is_trusted_update_url(attempt.url().as_str()) {
+            return attempt.error("Blocked redirect to untrusted host");
+        }
+        attempt.follow()
+    });
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
+        .redirect(policy)
         .user_agent(format!("STORM-PS4-PKG-SENDER/{APP_VERSION}"))
         .build()?;
     let resp = client.get(url).send().await?;
@@ -201,16 +304,66 @@ where
     if let Some(p) = dest_path.parent() {
         tokio::fs::create_dir_all(p).await?;
     }
-    let mut f = tokio::fs::File::create(&dest_path).await?;
+    let part_path = dest_path.with_extension(format!(
+        "{}.part",
+        dest_path.extension().and_then(|e| e.to_str()).unwrap_or("bin")
+    ));
+    let mut f = tokio::fs::File::create(&part_path).await?;
+    let mut hasher = Sha256::new();
     let mut stream = resp.bytes_stream();
     let mut done = 0u64;
     while let Some(chunk) = stream.next().await {
-        let bytes = chunk?;
-        f.write_all(&bytes).await?;
+        let bytes = match chunk {
+            Ok(b) => b,
+            Err(e) => {
+                drop(f);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(e.into());
+            }
+        };
+        if let Err(e) = f.write_all(&bytes).await {
+            drop(f);
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(e.into());
+        }
+        hasher.update(&bytes);
         done += bytes.len() as u64;
         let pct = if total > 0 { (done as f32 / total as f32) * 100.0 } else { 0.0 };
         on_progress(done, total, pct);
     }
     f.flush().await?;
+    let _ = f.sync_all().await;
+    drop(f);
+
+    if done == 0 || (total > 0 && done != total) {
+        let _ = tokio::fs::remove_file(&part_path).await;
+        return Err(anyhow!("Incomplete update download: got {done} bytes, expected {total}"));
+    }
+
+    let got_sha = format!("{:x}", hasher.finalize());
+    if let Some(exp) = expected_sha256.map(|s| s.trim().to_ascii_lowercase()).filter(|s| s.len() == 64) {
+        if got_sha != exp {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(anyhow!("Update SHA-256 mismatch: expected {exp}, got {got_sha}"));
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    if dest_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("exe"))
+        .unwrap_or(false)
+    {
+        if let Err(e) = verify_authenticode_signature(&part_path) {
+            let _ = tokio::fs::remove_file(&part_path).await;
+            return Err(e);
+        }
+    }
+
+    if dest_path.exists() {
+        let _ = tokio::fs::remove_file(&dest_path).await;
+    }
+    tokio::fs::rename(&part_path, &dest_path).await?;
     Ok(dest_path)
 }

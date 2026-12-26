@@ -195,10 +195,20 @@ class MainActivity : Activity() {
                             Toast.makeText(this@MainActivity, f.absolutePath, Toast.LENGTH_LONG).show()
                         }
                     }
+                    "exitApp" -> {
+                        runCatching { stopService(Intent(this@MainActivity, StormBackgroundService::class.java)) }
+                        finishAndRemoveTask()
+                    }
                     "installApk" -> {
                         val path = obj.optString("path")
                         val f = File(path)
                         if (f.exists()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                                runCatching {
+                                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                                }
+                                return@runOnUiThread
+                            }
                             val uri = StormFileProvider.getUriForFile(this@MainActivity, f)
                             val inst = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(uri, "application/vnd.android.package-archive")
@@ -245,6 +255,12 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Close", null)
             .create()
+        dialog.setOnDismissListener {
+            runCatching {
+                wv.stopLoading()
+                wv.destroy()
+            }
+        }
 
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, curUrl: String?) {
@@ -262,17 +278,30 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         if (requestCode == REQ_PICK_FILES) {
-            val out = JSONArray()
+            val uris = mutableListOf<Uri>()
             val clip = data.clipData
             if (clip != null) {
                 for (i in 0 until clip.itemCount) {
-                    copyUriToCache(clip.getItemAt(i).uri)?.let { out.put(it) }
+                    uris.add(clip.getItemAt(i).uri)
                 }
             } else {
-                data.data?.let { copyUriToCache(it)?.let { p -> out.put(p) } }
+                data.data?.let { uris.add(it) }
             }
-            if (out.length() > 0) {
-                RustCore.onFilesPicked(out.toString(), pendingPickMode)
+            if (uris.isNotEmpty()) {
+                val mode = pendingPickMode
+                Thread({
+                    val out = JSONArray()
+                    for (u in uris) {
+                        resolveDirectFilePath(u)?.let { direct ->
+                            out.put(direct)
+                        } ?: copyUriToCache(u)?.let { cached ->
+                            out.put(cached)
+                        }
+                    }
+                    if (out.length() > 0) {
+                        RustCore.onFilesPicked(out.toString(), mode)
+                    }
+                }, "storm-file-import").start()
             }
         } else if (requestCode == REQ_PICK_FOLDER) {
             val uri = data.data ?: return
@@ -292,16 +321,48 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun resolveDirectFilePath(uri: Uri): String? {
+        if ("file".equals(uri.scheme, ignoreCase = true)) {
+            val f = uri.path?.let { File(it) }
+            if (f != null && f.exists() && f.canRead()) return f.absolutePath
+        }
+        val docPath = uri.path ?: return null
+        val cand = when {
+            docPath.contains("primary:") ->
+                File(Environment.getExternalStorageDirectory(), docPath.substringAfter("primary:"))
+            docPath.contains("/document/") && docPath.contains(':') -> {
+                val seg = docPath.substringAfter("/document/")
+                val vol = seg.substringBefore(':')
+                val rel = seg.substringAfter(':', "")
+                if (vol.equals("primary", ignoreCase = true)) {
+                    File(Environment.getExternalStorageDirectory(), rel)
+                } else {
+                    File("/storage/$vol", rel)
+                }
+            }
+            else -> null
+        }
+        return if (cand != null && cand.exists() && cand.isFile && cand.canRead()) cand.absolutePath else null
+    }
+
     private fun copyUriToCache(uri: Uri): String? {
         var name = "imported_${System.currentTimeMillis()}.pkg"
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) name = c.getString(0) ?: name
         }
-        val dest = File(activeDataDir(), "imports/$name")
+        val safeName = File(name).name.ifBlank { "imported_${System.currentTimeMillis()}.pkg" }
+        val dest = File(activeDataDir(), "imports/$safeName")
         dest.parentFile?.mkdirs()
         return runCatching {
             contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(dest).use { output -> input.copyTo(output) }
+                FileOutputStream(dest).use { output ->
+                    val buf = ByteArray(1024 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                    }
+                }
             }
             dest.absolutePath
         }.getOrNull()

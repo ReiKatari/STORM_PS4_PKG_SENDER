@@ -90,6 +90,7 @@ pub struct AppController {
 impl AppController {
     pub fn new(paths: StoragePaths, os_lang: Option<&str>, host: Arc<dyn HostBridge>, rt: Arc<tokio::runtime::Runtime>) -> Self {
         portals_svc::load_portal_disk_cache(&paths.icons_cache_dir);
+        rutracker::load_delta_cache(&paths.icons_cache_dir);
         let settings = storage::load_settings(&paths, os_lang);
         let patches_cache = patches::load_patches_cache(&paths.root_dir.join("patches_cache.json"));
         let preferred_port = if settings.local_http_port == 0 { 8899 } else { settings.local_http_port };
@@ -156,17 +157,16 @@ impl AppController {
             let mut seeded = false;
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-                let (enabled, st_url, st_usr, st_pwd, st_pin, ex_dir, profile, auto_del) = {
+                let (enabled, st_url, st_usr, st_pwd, st_pin, ex_dir, profile) = {
                     let g = st_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         g.settings.storm_torrent_auto_import,
                         g.settings.storm_torrent_url.clone(),
                         g.settings.storm_torrent_user.clone(),
                         storage::unprotect_secret(&g.settings.storm_torrent_pass),
-                        g.settings.storm_torrent_pin.clone(),
+                        storage::unprotect_secret(&g.settings.storm_torrent_pin),
                         PathBuf::from(&g.settings.extract_dir),
                         g.settings.extract_profile.clone(),
-                        g.settings.auto_delete_after_install,
                     )
                 };
                 if !enabled {
@@ -202,12 +202,6 @@ impl AppController {
                     if already {
                         continue;
                     }
-                    st_bg
-                        .inner
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .imported_torrent_hashes
-                        .insert(t.hash.clone());
                     let detail_files = crate::services::torrent_engine::storm_torrent_get_files(&st_url, &st_usr, &st_pwd, &st_pin, &t.hash)
                         .await
                         .unwrap_or_default();
@@ -222,13 +216,14 @@ impl AppController {
                     }
                     let job_ex = ex_dir.join(format!("st_{}", t.hash.chars().take(8).collect::<String>()));
                     let prof = profile.clone();
+                    // Never delete source torrent archives during auto-import (preserves seeding files)
                     if let Ok(Ok(pkgs)) = tokio::task::spawn_blocking(move || {
                         crate::services::pipeline::process_downloaded_files(
                             &found,
                             &job_ex,
                             &prof,
                             true,
-                            auto_del,
+                            false,
                             Arc::new(AtomicBool::new(false)),
                         )
                     })
@@ -237,6 +232,12 @@ impl AppController {
                         if !pkgs.is_empty() {
                             let strs: Vec<String> = pkgs.iter().map(|p| p.to_string_lossy().to_string()).collect();
                             let added = st_bg.add_paths_to_queue(strs);
+                            st_bg
+                                .inner
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .imported_torrent_hashes
+                                .insert(t.hash.clone());
                             if added > 0 {
                                 st_bg.log("INFO", &format!("STORM TORRENT auto-imported {added} PS4 PKG(s) from {}", t.name));
                                 st_bg.toast("ok", &format!("STORM TORRENT -> +{added} PS4 PKG: {}", t.name));
@@ -274,12 +275,19 @@ impl AppController {
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
+            struct AtomicFlagGuard(Arc<AtomicBool>);
+            impl Drop for AtomicFlagGuard {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::SeqCst);
+                }
+            }
             let mut cycle: u64 = 0;
             loop {
                 tokio::time::sleep(std::time::Duration::from_secs(300)).await;
                 if in_prog.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
                     continue;
                 }
+                let _sync_guard = AtomicFlagGuard(Arc::clone(&in_prog));
                 let (cache_dir, pshome_ck) = {
                     let g = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
                     (g.paths.icons_cache_dir.clone(), storage::unprotect_secret(&g.settings.pshome_cookie))
@@ -316,7 +324,6 @@ impl AppController {
                     }
                 }
                 cycle = cycle.wrapping_add(1);
-                in_prog.store(false, Ordering::SeqCst);
             }
         });
         ctrl
@@ -361,6 +368,8 @@ impl AppController {
         let rutracker_has_auth = !safe_settings.rutracker_cookie.trim().is_empty() || !safe_settings.rutracker_cf_clearance.trim().is_empty();
         safe_settings.qbit_password = if safe_settings.qbit_password.is_empty() { String::new() } else { "********".into() };
         safe_settings.storm_torrent_pass = if safe_settings.storm_torrent_pass.is_empty() { String::new() } else { "********".into() };
+        safe_settings.storm_torrent_pin = if safe_settings.storm_torrent_pin.is_empty() { String::new() } else { "********".into() };
+        safe_settings.torznab_api_key = if safe_settings.torznab_api_key.is_empty() { String::new() } else { "********".into() };
         safe_settings.pshome_cookie = String::new();
         safe_settings.rutracker_cookie = String::new();
         safe_settings.rutracker_cf_clearance = String::new();
@@ -568,7 +577,14 @@ impl AppController {
                 if let Some(v) = payload.get("stormTorrentUrl").and_then(|x| x.as_str()) {
                     if !v.trim().is_empty() { g.settings.storm_torrent_url = v.trim().to_string(); }
                 }
-                if let Some(v) = payload.get("stormTorrentPin").and_then(|x| x.as_str()) { g.settings.storm_torrent_pin = v.trim().to_string(); }
+                if let Some(v) = payload.get("stormTorrentPin").and_then(|x| x.as_str()) {
+                    let t = v.trim();
+                    if t.is_empty() {
+                        g.settings.storm_torrent_pin.clear();
+                    } else if t != "********" {
+                        g.settings.storm_torrent_pin = storage::protect_secret(t);
+                    }
+                }
                 if let Some(v) = payload.get("stormTorrentUser").and_then(|x| x.as_str()) { g.settings.storm_torrent_user = v.trim().to_string(); }
                 if let Some(v) = payload.get("stormTorrentPass").and_then(|x| x.as_str()) {
                     if v.is_empty() {
@@ -586,7 +602,14 @@ impl AppController {
                 if let Some(v) = payload.get("qbitLocalDir").and_then(|x| x.as_str()) { g.settings.qbit_local_dir = v.to_string(); }
                 if let Some(v) = payload.get("qbitRemoteDir").and_then(|x| x.as_str()) { g.settings.qbit_remote_dir = v.to_string(); }
                 if let Some(v) = payload.get("torznabUrl").and_then(|x| x.as_str()) { g.settings.torznab_url = v.to_string(); }
-                if let Some(v) = payload.get("torznabApiKey").and_then(|x| x.as_str()) { g.settings.torznab_api_key = v.to_string(); }
+                if let Some(v) = payload.get("torznabApiKey").and_then(|x| x.as_str()) {
+                    let t = v.trim();
+                    if t.is_empty() {
+                        g.settings.torznab_api_key.clear();
+                    } else if t != "********" {
+                        g.settings.torznab_api_key = storage::protect_secret(t);
+                    }
+                }
                 if let Some(v) = payload.get("activeConsoleId").and_then(|x| x.as_str()) { g.settings.active_console_id = v.to_string(); }
                 if let Some(arr) = payload.get("consoles").and_then(|x| x.as_array()) {
                     if let Ok(parsed) = serde_json::from_value::<Vec<ConsoleProfile>>(Value::Array(arr.clone())) {
@@ -643,12 +666,15 @@ impl AppController {
 
             "download_update" => {
                 let url = s("url");
-                let name = s("assetName");
-                let dest = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.updates_dir.join(if name.is_empty() { "storm_update.bin".into() } else { name });
+                let raw_name = s("assetName");
+                let expected_sha = s("sha256");
+                let safe_name = updater::sanitize_asset_name(&raw_name);
+                let dest = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.updates_dir.join(safe_name);
                 let ctrl = self.clone();
                 self.rt.spawn(async move {
                     let host = ctrl.host.clone();
-                    match updater::download_update(&url, dest.clone(), move |d, t, p| {
+                    let sha_opt = if expected_sha.trim().len() == 64 { Some(expected_sha.trim().to_string()) } else { None };
+                    match updater::download_update_verified(&url, dest.clone(), sha_opt.as_deref(), move |d, t, p| {
                         host.emit_event(UserEvent::UpdateDownloadProgress { downloaded: d, total: t, percent: p, status: "downloading".into() });
                     }).await {
                         Ok(path) => {

@@ -914,13 +914,37 @@ impl AppController {
             let orig = serve_path.clone();
             let tfw = console_fw.to_string();
             let bp_out_dir = std::env::temp_dir().join("STORM_BP_AUTO").join(&item.id);
-            if let Ok(Ok((bp_p, _))) = tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 backport::backport_pkg(&orig, &tfw, &bp_out_dir, "", None, true)
             }).await {
-                if bp_p.exists() {
+                Ok(Ok((bp_p, _))) if bp_p.exists() => {
                     self.log("INFO", &format!("Auto-backport ready for {}: {}", item.file_name, bp_p.display()));
                     serve_path = bp_p.clone();
                     temp_bp_path = Some(bp_p);
+                }
+                Ok(Err(e)) => {
+                    let msg = format!("Auto-backport to {console_fw} failed: {e}");
+                    self.log("ERROR", &msg);
+                    let mut g = self.inner.lock().unwrap_or_else(|x| x.into_inner());
+                    if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                        it.status = "ERROR".into();
+                        it.message = msg;
+                    }
+                    drop(g);
+                    self.push_state();
+                    return;
+                }
+                _ => {
+                    let msg = format!("Auto-backport to {console_fw} failed unexpectedly");
+                    self.log("ERROR", &msg);
+                    let mut g = self.inner.lock().unwrap_or_else(|x| x.into_inner());
+                    if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                        it.status = "ERROR".into();
+                        it.message = msg;
+                    }
+                    drop(g);
+                    self.push_state();
+                    return;
                 }
             }
         }
@@ -989,10 +1013,19 @@ impl AppController {
                 }
                 self.log("INFO", &format!("Sent {} via {via} (task={tid:?})", item.title));
                 let via_port: u16 = via.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(12813);
-                let is_http_transport = !via.starts_with("payload");
-                let mut final_status = "INSTALLED".to_string();
+                // Persist task_id & transport immediately before polling loop so live cancel/pause work
+                {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                        it.task_id = tid;
+                        it.message = via.clone();
+                    }
+                }
+                self.push_state();
+                let final_status: String;
                 let mut err_msg = String::new();
-                if is_http_transport {
+                // Wait for HTTP serve telemetry on ALL transports (including payload 9090) so delete_after / cleanup_bp never fire prematurely
+                {
                     let started = std::time::Instant::now();
                     let mut last_ps4_poll = std::time::Instant::now();
                     let mut seen_bytes = false;
