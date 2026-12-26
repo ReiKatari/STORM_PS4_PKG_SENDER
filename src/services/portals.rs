@@ -42,6 +42,65 @@ pub struct PortalCatalogEntry {
 type PortalCacheKey = (String, String, u32, String);
 static PORTAL_CACHE: OnceLock<RwLock<HashMap<PortalCacheKey, (Instant, Vec<PortalGame>)>>> = OnceLock::new();
 static PORTAL_DISK_CACHE: OnceLock<RwLock<HashMap<String, PortalCatalogEntry>>> = OnceLock::new();
+static DETAIL_CACHE: OnceLock<RwLock<HashMap<String, (Instant, PortalDetail)>>> = OnceLock::new();
+const DETAIL_CACHE_TTL: Duration = Duration::from_secs(1800);
+
+fn detail_cache() -> &'static RwLock<HashMap<String, (Instant, PortalDetail)>> {
+    DETAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn norm_title_key(s: &str) -> String {
+    s.to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ')
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Looks up a cover URL already cached in the portal disk catalog by exact CUSA ID or strong normalized title match.
+pub fn lookup_cached_cover_url(title_id: &str, title: &str) -> Option<String> {
+    let tid = title_id.trim().to_ascii_uppercase();
+    let has_tid = tid.len() == 9 && tid.starts_with("CUSA");
+    let tkey = norm_title_key(title);
+    let g = portal_disk_cache().read().ok()?;
+    if has_tid {
+        for entry in g.values() {
+            for game in &entry.games {
+                if !game.cover_url.is_empty() && game.title_id.eq_ignore_ascii_case(&tid) {
+                    return Some(game.cover_url.clone());
+                }
+            }
+        }
+    }
+    if tkey.len() >= 4 {
+        let mut best: Option<(usize, String)> = None;
+        for entry in g.values() {
+            for game in &entry.games {
+                if game.cover_url.is_empty() {
+                    continue;
+                }
+                let gkey = norm_title_key(&game.title);
+                if gkey == tkey {
+                    return Some(game.cover_url.clone());
+                }
+                if gkey.len() >= 5 && (tkey.contains(&gkey) || gkey.contains(&tkey)) {
+                    let score = gkey.len().min(tkey.len());
+                    if best.as_ref().map(|(s, _)| score > *s).unwrap_or(true) {
+                        best = Some((score, game.cover_url.clone()));
+                    }
+                }
+            }
+        }
+        if let Some((score, u)) = best {
+            if score >= 6 {
+                return Some(u);
+            }
+        }
+    }
+    None
+}
 
 pub fn floor_char_boundary(s: &str, idx: usize) -> usize {
     if idx >= s.len() {
@@ -357,8 +416,10 @@ pub async fn browse_portal_cached(
     pshome_cookie: &str,
     sub_cat: &str,
     cache_dir: &Path,
+    page_size: usize,
 ) -> Result<(Vec<PortalGame>, bool, usize, i64, bool)> {
     let p = page.max(1);
+    let ps = page_size.clamp(12, 80);
     let q_clean = query.trim().to_string();
     let is_empty_q = q_clean.is_empty();
 
@@ -368,11 +429,15 @@ pub async fn browse_portal_cached(
 
     if is_empty_q {
         let (cached_all, updated_at) = get_cached_portal_catalog(site, sub_cat);
-        let win_start = ((p - 1) as usize) * 20;
-        let win_end = win_start + 20;
+        let win_start = ((p - 1) as usize) * ps;
+        let win_end = win_start + ps;
         if cached_all.len() >= win_end {
             let slice = cached_all[win_start..win_end].to_vec();
             return Ok((slice, false, cached_all.len(), updated_at, true));
+        }
+        if p == 1 && !cached_all.is_empty() {
+            let total = cached_all.len();
+            return Ok((cached_all, false, total, updated_at, true));
         }
     }
 
@@ -419,14 +484,31 @@ pub async fn browse_portal(
 }
 
 pub async fn fetch_portal_detail(site: &str, url: &str, pshome_cookie: &str, dlps_cookie: &str) -> Result<PortalDetail> {
-    match site {
+    let dkey = format!("{site}:{url}");
+    if let Ok(g) = detail_cache().read() {
+        if let Some((ts, cached)) = g.get(&dkey) {
+            if ts.elapsed() < DETAIL_CACHE_TTL {
+                return Ok(cached.clone());
+            }
+        }
+    }
+    let res = match site {
         "catorrent" => detail_catorrent(url).await,
         "ps4torrent" => detail_ps4torrent(url).await,
         "torfiles" => detail_torfiles(url).await,
         "pshome" => detail_pshome(url, pshome_cookie).await,
         "dlpsgame" => detail_dlpsgame(url, dlps_cookie).await,
         _ => Err(anyhow!("Unknown portal: {site}")),
+    }?;
+    if !res.needs_auth && !res.links.is_empty() {
+        if let Ok(mut w) = detail_cache().write() {
+            if w.len() > 200 {
+                w.clear();
+            }
+            w.insert(dkey, (Instant::now(), res.clone()));
+        }
     }
+    Ok(res)
 }
 
 // ---------- 1. catorrent.net (PS4 ONLY, per-card `.short_game` parser, 2 pages parallel) ----------
@@ -1530,7 +1612,7 @@ async fn detail_dlpsgame(url: &str, dlps_cookie: &str) -> Result<PortalDetail> {
 
     let mut content = String::new();
     let mut api_title = String::new();
-    if let Ok((200, txt)) = cf_bypass::smart_fetch_text(&api_url, &hdrs, "", true, 12).await {
+    if let Ok((200, txt)) = cf_bypass::smart_fetch_text(&api_url, &hdrs, "", true, 7).await {
         if let Ok(arr) = serde_json::from_str::<Vec<Value>>(&txt) {
             if let Some(p) = arr.first() {
                 api_title = strip_tags(p.pointer("/title/rendered").and_then(|v| v.as_str()).unwrap_or(""));
@@ -1541,7 +1623,7 @@ async fn detail_dlpsgame(url: &str, dlps_cookie: &str) -> Result<PortalDetail> {
     let body = if !content.is_empty() {
         content
     } else {
-        cf_bypass::smart_fetch_text(url, &hdrs, "", true, 12).await.map(|(_, h)| h).unwrap_or_default()
+        cf_bypass::smart_fetch_text(url, &hdrs, "", true, 7).await.map(|(_, h)| h).unwrap_or_default()
     };
 
     let decoded = decode_dlps_payloads(&body);

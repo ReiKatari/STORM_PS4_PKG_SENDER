@@ -1,6 +1,6 @@
 [package]
 name = "storm_ps4_pkg_sender"
-version = "2.3.2"
+version = "2.3.3"
 edition = "2021"
 description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, and saves manager"
 

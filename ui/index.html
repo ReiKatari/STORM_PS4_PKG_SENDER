@@ -126,13 +126,24 @@
           <input class="input grow" id="rtSearchInput" data-i18n-ph="rt_search_ph"/>
           <button class="btn primary" id="btnRtSearch" data-i18n="search"></button>
           <label class="chk-pill"><input type="checkbox" id="chkRtRusOnly"/><span>RUS</span></label>
+          <div class="view-switch" id="rtViewSwitch">
+            <button type="button" class="vs-btn active" id="btnRtViewGrid" data-i18n-title="rt_view_grid">
+              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              <span data-i18n="rt_view_grid"></span>
+            </button>
+            <button type="button" class="vs-btn" id="btnRtViewTable" data-i18n-title="rt_view_table">
+              <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+              <span data-i18n="rt_view_table"></span>
+            </button>
+          </div>
           <button class="btn sm" id="btnRtRefreshIndex" data-i18n="rt_refresh_btn"></button>
           <button class="btn sm" id="btnRtLogin" data-i18n="login_btn"></button>
           <button class="btn sm" id="btnRtAuth" data-i18n="btn_auth_cf"></button>
           <label class="chk-pill"><input type="checkbox" id="chkRtDeleteAfter"/><span data-i18n="delete_after"></span></label>
           <span class="badge xs cyan" id="rtStatusBadge">-</span>
         </div>
-        <div class="table-wrap">
+        <div class="games-grid" id="rtGrid"></div>
+        <div class="table-wrap hidden" id="rtTableWrap">
           <table class="data-table">
             <thead><tr><th data-i18n="col_title"></th><th style="width:102px" data-i18n="col_tid_only"></th><th style="width:68px" data-i18n="col_fw"></th><th style="width:66px" data-i18n="col_lang"></th><th style="width:86px" data-i18n="col_size"></th><th style="width:68px" data-i18n="rt_col_seeds"></th><th style="width:196px" data-i18n="col_actions"></th></tr></thead>
             <tbody id="rtTbody"></tbody>
@@ -804,7 +815,7 @@
               <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER" width="64" height="64"/>
               <div class="about-header-copy">
                 <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
-                <div class="about-version-line" id="aboutVer">2.3.2</div>
+                <div class="about-version-line" id="aboutVer">2.3.3</div>
                 <p class="about-desc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
                   <button class="btn primary sm" id="btnCheckUpdates">

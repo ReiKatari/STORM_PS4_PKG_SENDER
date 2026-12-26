@@ -251,6 +251,22 @@ impl AppController {
         ctrl.rt.spawn(async move {
             let first_flag = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).first_catalog_loaded.clone();
             let in_prog = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).sync_in_progress.clone();
+            // Fast startup warm-up for default portal so opening Portals PS4 is instant
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if portals_svc::get_cached_portal_catalog("dlpsgame", "").0.is_empty() {
+                let cache_dir = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone();
+                if let Ok((added, total)) = portals_svc::sync_portal_incremental("dlpsgame", "", "", &cache_dir).await {
+                    if added > 0 {
+                        let updated_at = portals_svc::get_cached_portal_catalog("dlpsgame", "").1;
+                        sync_bg.host.emit_event(UserEvent::CatalogSynced {
+                            site: "dlpsgame".to_string(),
+                            added,
+                            total,
+                            updated_at,
+                        });
+                    }
+                }
+            }
             // Wait until first catalog load or 20s startup warm-up
             for _ in 0..20 {
                 if first_flag.load(Ordering::Relaxed) {

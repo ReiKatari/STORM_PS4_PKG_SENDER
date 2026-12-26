@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.3.2 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.3.3 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.3.2",
+    version: "2.3.3",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -26,7 +26,8 @@
     queue: [], pipelineJobs: [], installedApps: [], firmwares: [], logs: [], pshomeLoggedIn: false,
   };
 
-  const PAGE_SIZE = 20;
+  const DEFAULT_PAGE_SIZE = 20;
+  let rtViewMode = (typeof localStorage !== "undefined" && localStorage.getItem("storm_rt_view")) || "grid";
   let stFilterPs4 = true;
   let stPollTimer = null;
   let rtSearchTimer = null;
@@ -185,11 +186,46 @@
     if (!m || m === "auto") return t("port_auto");
     return m.toUpperCase();
   };
+  const imgOrigin = () => (location.hostname === "127.0.0.1" && location.port) ? `http://localhost:${location.port}` : "";
   const proxyCover = (site, url) => {
     if (!url) return "/assets/icon_128.png";
     if (url.startsWith("/") || url.startsWith("data:")) return url;
-    return `/api/img-proxy?site=${encodeURIComponent(site || "")}&url=${encodeURIComponent(url)}`;
+    return `${imgOrigin()}/api/img-proxy?site=${encodeURIComponent(site || "")}&url=${encodeURIComponent(url)}`;
   };
+  const rtCoverUrl = h => `${imgOrigin()}/api/title-cover?tid=${encodeURIComponent(h.titleId || "")}&title=${encodeURIComponent(h.title || "")}`;
+  function getGridPageSize(gridEl, minW = 175, estH = 290) {
+    if (!gridEl) return DEFAULT_PAGE_SIZE;
+    const w = gridEl.clientWidth;
+    const h = gridEl.clientHeight;
+    if (w < 120 || h < 120) return DEFAULT_PAGE_SIZE;
+    const gap = 10;
+    const cols = Math.max(1, Math.floor((w - 8 + gap) / (minW + gap)));
+    const rows = Math.max(2, Math.floor((h + gap) / (estH + gap)));
+    return Math.min(80, Math.max(12, cols * rows));
+  }
+  function getTablePageSize(wrapEl, rowH = 38) {
+    if (!wrapEl) return DEFAULT_PAGE_SIZE;
+    const h = wrapEl.clientHeight;
+    if (h < 120) return DEFAULT_PAGE_SIZE;
+    return Math.min(80, Math.max(12, Math.floor((h - 36) / rowH)));
+  }
+  function getRtPageSize() {
+    return rtViewMode === "grid"
+      ? getGridPageSize($("rtGrid"), 175, 294)
+      : getTablePageSize($("rtTableWrap"), 38);
+  }
+  function getPortalPageSize() {
+    return getGridPageSize($("portalGrid"), 175, activePortal === "fpkgi" ? 305 : 276);
+  }
+  function sendWindowCmd(action) {
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      try {
+        window.ipc.postMessage(JSON.stringify({ cmd: "window_cmd", action }));
+        return;
+      } catch (_) {}
+    }
+    ipc("window_cmd", { action });
+  }
   const fwNum = s => {
     const m = String(s || "0").match(/(\d+)\.(\d+)/);
     return m ? Number(m[1]) * 100 + Number(m[2].padEnd(2, "0").slice(0, 2)) : 0;
@@ -376,14 +412,15 @@
     };
   }
 
-  function renderPaginationBar(mountId, currentPage, totalPages, totalItems, hasMoreRemote, onPageChange, isLoading = false) {
+  function renderPaginationBar(mountId, currentPage, totalPages, totalItems, hasMoreRemote, onPageChange, isLoading = false, pageSize = DEFAULT_PAGE_SIZE) {
     const el = $(mountId);
     if (!el) return;
+    const ps = Math.max(1, Number(pageSize || DEFAULT_PAGE_SIZE));
     const tp = Math.max(1, Number(totalPages || 1));
     const cp = Math.max(1, Math.min(Number(currentPage || 1), hasMoreRemote ? Math.max(tp, Number(currentPage || 1) + 1) : tp));
     const total = Math.max(0, Number(totalItems || 0));
-    const from = total === 0 ? 0 : (cp - 1) * PAGE_SIZE + 1;
-    const to = Math.min(total, cp * PAGE_SIZE);
+    const from = total === 0 ? 0 : (cp - 1) * ps + 1;
+    const to = Math.min(total, cp * ps);
     const totalDisp = hasMoreRemote ? `${total}+` : String(total);
     const infoTxt = `${t("pg_showing")} ${from}-${to} ${t("pg_of")} ${totalDisp} ${t("pg_items")}`;
     const pages = [];
@@ -400,7 +437,7 @@
     el.innerHTML = `
       <div class="pg-left">
         <span class="pg-info">${esc(infoTxt)}</span>
-        <span class="pg-pill-meta">${PAGE_SIZE} / ${esc(t("pg_per_page"))}</span>
+        <span class="pg-pill-meta">${ps} / ${esc(t("pg_per_page"))}</span>
       </div>
       <div class="pg-center">
         <button type="button" class="pg-btn" data-pg="1" ${canPrev ? "" : "disabled"} title="1">&laquo;</button>
@@ -642,8 +679,8 @@
     if (target) target.classList.add("active");
     if (stPollTimer) { clearInterval(stPollTimer); stPollTimer = null; }
     renderSidebar();
-    if (pageId === "rutracker") runRuTrackerInstant();
-    if (pageId === "portals") loadPortal();
+    if (pageId === "rutracker") { requestAnimationFrame(() => runRuTrackerInstant()); }
+    if (pageId === "portals") { requestAnimationFrame(() => loadPortal()); }
     if (pageId === "downloads") {
       loadStormTorrentState();
       stPollTimer = setInterval(loadStormTorrentState, 2000);
@@ -1457,77 +1494,123 @@
   }
 
   // ---------- RuTracker / Portals / FPKGi ----------
+  function bindRtActionButtons(rootEl, slice) {
+    rootEl.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      ipc("open_external", { url: b.dataset.rtOpen });
+    });
+    rootEl.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const h = slice[Number(b.dataset.rtSt)];
+      if (!h) return;
+      const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "", source: "rutracker" });
+      if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
+      else toast("err", r2.error);
+    });
+    rootEl.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const h = slice[Number(b.dataset.rtDl)];
+      if (!h) return;
+      const del = $("chkRtDeleteAfter").checked;
+      if (h.infoHash && h.infoHash.length === 40) {
+        const mag = `magnet:?xt=urn:btih:${h.infoHash}&dn=${encodeURIComponent(h.title)}`;
+        await ipc("start_pipeline", { title: h.title, source: "rutracker", url: mag, kind: "magnet", deleteAfter: del, autoInstall: true });
+        switchPage("downloads");
+        return;
+      }
+      const info = await ipc("rutracker_topic", { topicId: h.topicId });
+      if (!info.ok || info.data.needsBrowser) {
+        toast("err", t("err_cloudflare"));
+        ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
+        return;
+      }
+      if (info.data.magnet) {
+        await ipc("start_pipeline", { title: h.title, source: "rutracker", url: info.data.magnet, kind: "magnet", deleteAfter: del, autoInstall: true });
+        switchPage("downloads");
+      } else if ((info.data.clouds || []).length) {
+        await ipc("start_pipeline", { title: h.title, source: "rutracker", url: info.data.clouds[0].url, kind: "cloud", deleteAfter: del, autoInstall: true });
+        switchPage("downloads");
+      } else {
+        ipc("open_external", { url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
+      }
+    });
+  }
+
   function renderRuTrackerPage() {
     const tb = $("rtTbody");
+    const grid = $("rtGrid");
+    const tableWrap = $("rtTableWrap");
+    const isGrid = rtViewMode === "grid";
+    if (grid) grid.classList.toggle("hidden", !isGrid);
+    if (tableWrap) tableWrap.classList.toggle("hidden", isGrid);
+    if ($("btnRtViewGrid")) $("btnRtViewGrid").classList.toggle("active", isGrid);
+    if ($("btnRtViewTable")) $("btnRtViewTable").classList.toggle("active", !isGrid);
+
     const badge = $("rtStatusBadge");
     if (badge) {
       const cnt = Number(rtIndexTotal || state.rutrackerIndexCount || 0);
       badge.textContent = rtIsLive ? t("rt_status_live") : `${t("rt_status_index")}: ${cnt}`;
       badge.className = `badge xs ${rtIsLive ? "ok" : "cyan"}`;
     }
+    const pageSize = getRtPageSize();
     const total = rtHitsCache.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     if (rtPage > totalPages) rtPage = totalPages;
     if (rtPage < 1) rtPage = 1;
-    const slice = rtHitsCache.slice((rtPage - 1) * PAGE_SIZE, rtPage * PAGE_SIZE);
-    if (!slice.length) {
-      tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
-    } else {
-      tb.innerHTML = slice.map((h, i) => `
-      <tr>
-        <td><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
-        <td class="c-center mono">${esc(h.titleId || "-")}</td>
-        <td class="c-center mono">${esc(h.firmware || "-")}</td>
-        <td class="c-center">${(h.hasRus || h.language === "RUS") ? '<span class="badge ok">RUS</span>' : h.language ? `<span class="badge">${esc(h.language)}</span>` : '<span class="muted">-</span>'}</td>
-        <td class="c-center mono nowrap">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
-        <td class="c-center mono">${h.seeds || 0}</td>
-        <td class="c-center nowrap"><div class="act-row">
-          <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
-          <button class="btn xs" data-rt-dl="${i}">${esc(t("download"))}</button>
-          <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
-        </div></td>
-      </tr>`).join("");
-      tb.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = () => ipc("open_external", { url: b.dataset.rtOpen }));
-      tb.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async () => {
-        const h = slice[Number(b.dataset.rtSt)];
-        if (!h) return;
-        const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "", source: "rutracker" });
-        if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
-        else toast("err", r2.error);
-      });
-      tb.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = async () => {
-        const h = slice[Number(b.dataset.rtDl)];
-        if (!h) return;
-        const del = $("chkRtDeleteAfter").checked;
-        if (h.infoHash && h.infoHash.length === 40) {
-          const mag = `magnet:?xt=urn:btih:${h.infoHash}&dn=${encodeURIComponent(h.title)}`;
-          await ipc("start_pipeline", { title: h.title, source: "rutracker", url: mag, kind: "magnet", deleteAfter: del, autoInstall: true });
-          switchPage("downloads");
-          return;
-        }
-        const info = await ipc("rutracker_topic", { topicId: h.topicId });
-        if (!info.ok || info.data.needsBrowser) {
-          toast("err", t("err_cloudflare"));
-          ipc("open_auth_browser", { site: "rutracker", url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
-          return;
-        }
-        if (info.data.magnet) {
-          await ipc("start_pipeline", { title: h.title, source: "rutracker", url: info.data.magnet, kind: "magnet", deleteAfter: del, autoInstall: true });
-          switchPage("downloads");
-        } else if ((info.data.clouds || []).length) {
-          await ipc("start_pipeline", { title: h.title, source: "rutracker", url: info.data.clouds[0].url, kind: "cloud", deleteAfter: del, autoInstall: true });
-          switchPage("downloads");
-        } else {
-          ipc("open_external", { url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
-        }
-      });
+    const slice = rtHitsCache.slice((rtPage - 1) * pageSize, rtPage * pageSize);
+
+    if (isGrid && grid) {
+      if (!slice.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
+      } else {
+        grid.innerHTML = slice.map((h, i) => `
+        <div class="game-card rt-card" data-rt-open="${esc(h.url)}">
+          <img class="game-cover" src="${esc(rtCoverUrl(h))}" loading="lazy" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
+          <div class="game-body">
+            <div class="game-title" title="${esc(h.title)}">${esc(h.title)}</div>
+            <div class="game-meta">
+              ${h.titleId ? `<span class="badge xs">${esc(h.titleId)}</span>` : ""}
+              ${h.firmware ? `<span class="badge xs cyan">${esc(h.firmware)}</span>` : ""}
+              ${(h.hasRus || h.language === "RUS") ? '<span class="badge xs ok">RUS</span>' : h.language ? `<span class="badge xs">${esc(h.language)}</span>` : ""}
+              ${(h.sizeText || h.sizeBytes) ? `<span class="badge xs">${esc(h.sizeText || fmtBytes(h.sizeBytes))}</span>` : ""}
+              <span class="badge xs">${h.seeds || 0} S</span>
+            </div>
+            <div class="rt-card-actions">
+              <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
+              <button class="btn xs grow" data-rt-dl="${i}">${esc(t("download"))}</button>
+              <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
+            </div>
+          </div>
+        </div>`).join("");
+        bindRtActionButtons(grid, slice);
+      }
+    } else if (tb) {
+      if (!slice.length) {
+        tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
+      } else {
+        tb.innerHTML = slice.map((h, i) => `
+        <tr>
+          <td><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
+          <td class="c-center mono">${esc(h.titleId || "-")}</td>
+          <td class="c-center mono">${esc(h.firmware || "-")}</td>
+          <td class="c-center">${(h.hasRus || h.language === "RUS") ? '<span class="badge ok">RUS</span>' : h.language ? `<span class="badge">${esc(h.language)}</span>` : '<span class="muted">-</span>'}</td>
+          <td class="c-center mono nowrap">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
+          <td class="c-center mono">${h.seeds || 0}</td>
+          <td class="c-center nowrap"><div class="act-row">
+            <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
+            <button class="btn xs" data-rt-dl="${i}">${esc(t("download"))}</button>
+            <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
+          </div></td>
+        </tr>`).join("");
+        bindRtActionButtons(tb, slice);
+      }
     }
     renderPaginationBar("rtPaginationBar", rtPage, totalPages, total, false, p => {
       rtPage = p;
       renderRuTrackerPage();
-      const tw = document.querySelector("#page-rutracker .table-wrap");
-      if (tw) tw.scrollTop = 0;
-    });
+      if (isGrid && grid) grid.scrollTop = 0;
+      else if (tableWrap) tableWrap.scrollTop = 0;
+    }, false, pageSize);
   }
 
   function renderRuTrackerRows(hits, isLive, fallbackReason, indexTotal) {
@@ -1602,17 +1685,18 @@
 
   function renderFpkgiGrid(items) {
     const grid = $("portalGrid");
+    const pageSize = getPortalPageSize();
     const total = items.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     if (fpkgiPage > totalPages) fpkgiPage = totalPages;
     if (fpkgiPage < 1) fpkgiPage = 1;
-    const slice = items.slice((fpkgiPage - 1) * PAGE_SIZE, fpkgiPage * PAGE_SIZE);
+    const slice = items.slice((fpkgiPage - 1) * pageSize, fpkgiPage * pageSize);
     if (!slice.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("fpkgi_empty"))}</div>`;
     } else {
       grid.innerHTML = slice.map((g, i) => `
       <div class="game-card" data-fpi="${i}">
-        <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" onerror="this.src='/assets/icon_128.png'"/>
+        <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
         <div class="game-body">
           <div class="game-title">${esc(g.title)}</div>
           <div class="game-meta">
@@ -1645,7 +1729,7 @@
       fpkgiPage = p;
       renderFpkgiGrid(fpkgiCache);
       grid.scrollTop = 0;
-    });
+    }, false, pageSize);
   }
 
   async function loadFpkgiFeed() {
@@ -1669,17 +1753,18 @@
 
   function renderPortalBufferPage() {
     const grid = $("portalGrid");
+    const pageSize = getPortalPageSize();
     const total = portalGamesBuffer.length;
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
     if (portalUiPage > totalPages) portalUiPage = totalPages;
     if (portalUiPage < 1) portalUiPage = 1;
-    const slice = portalGamesBuffer.slice((portalUiPage - 1) * PAGE_SIZE, portalUiPage * PAGE_SIZE);
+    const slice = portalGamesBuffer.slice((portalUiPage - 1) * pageSize, portalUiPage * pageSize);
     if (!slice.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
     } else {
-      grid.innerHTML = slice.map(g => `
-      <div class="game-card" data-purl="${esc(g.url)}">
-        <img class="game-cover" src="${esc(proxyCover(activePortal, g.coverUrl))}" loading="lazy" onerror="this.src='/assets/icon_128.png'"/>
+      grid.innerHTML = slice.map((g, i) => `
+      <div class="game-card" data-purl="${esc(g.url)}" data-ptitle="${esc(g.title)}">
+        <img class="game-cover" src="${esc(proxyCover(activePortal, g.coverUrl))}" loading="lazy" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
         <div class="game-body">
           <div class="game-title">${esc(g.title)}</div>
           <div class="game-meta">
@@ -1689,28 +1774,29 @@
           </div>
         </div>
       </div>`).join("");
-      grid.querySelectorAll("[data-purl]").forEach(card => card.onclick = () => openPortalDetail(card.dataset.purl));
+      grid.querySelectorAll("[data-purl]").forEach(card => card.onclick = () => openPortalDetail(card.dataset.purl, card.dataset.ptitle));
     }
     renderPaginationBar("portalPaginationBar", portalUiPage, totalPages, total, portalHasMore, p => {
       goToPortalUiPage(p);
-    });
+    }, false, pageSize);
   }
 
   async function goToPortalUiPage(targetPage) {
     const seq = portalLoadSeq;
+    const pageSize = getPortalPageSize();
     const p = Math.max(1, Number(targetPage || 1));
     const q = $("portalSearchInput").value.trim();
     const grid = $("portalGrid");
-    const needCount = p * PAGE_SIZE;
+    const needCount = p * pageSize;
     if (portalGamesBuffer.length < needCount && portalHasMore) {
       portalLoading = true;
       if (!portalGamesBuffer.length) {
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
       }
-      renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / PAGE_SIZE)), portalGamesBuffer.length, portalHasMore, np => goToPortalUiPage(np), true);
+      renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, portalHasMore, np => goToPortalUiPage(np), true, pageSize);
       let fetches = 0;
-      while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 3) {
-        const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalRemotePage, subCat: activePortal === "pshome" ? pshomeSubCat : "" });
+      while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 6) {
+        const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalRemotePage, pageSize, subCat: activePortal === "pshome" ? pshomeSubCat : "" });
         if (seq !== portalLoadSeq) return;
         fetches++;
         if (!r.ok) {
@@ -1718,7 +1804,7 @@
           if (!portalGamesBuffer.length) {
             grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`;
           }
-          renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / PAGE_SIZE)), portalGamesBuffer.length, false, np => goToPortalUiPage(np), false);
+          renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, false, np => goToPortalUiPage(np), false, pageSize);
           return;
         }
         if (r.data.needsAuth) {
@@ -1777,8 +1863,8 @@
     await goToPortalUiPage(portalUiPage);
   }
 
-  async function openPortalDetail(url) {
-    openModal(t("msg_loading_portal"), `<div class="muted">${esc(url)}</div>`);
+  async function openPortalDetail(url, gameTitle = "") {
+    openModal(gameTitle || t("msg_loading_portal"), `<div class="muted">${esc(t("msg_loading_portal"))}</div>`);
     const r = await ipc("portal_detail", { site: activePortal, url });
     if (!r.ok) { openModal(t("st_ERROR"), `<div style="color:var(--err)">${esc(localizeError(r.error))}</div>`); return; }
     const d = r.data;
@@ -2104,7 +2190,7 @@
 
   // ---------- Canonical Settings & About (STORM LIMITS 1-to-1) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.3.2";
+    const ver = state.version || "2.3.3";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     const dataDir = state.dataDir || state.settings.downloadDir || "";
@@ -2313,13 +2399,20 @@
     state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
     document.body.classList.toggle("sidebar-collapsed", state.settings.sidebarCollapsed);
     ipc("save_settings", { sidebarCollapsed: state.settings.sidebarCollapsed });
-    setTimeout(drawSpeedChart, 240);
+    setTimeout(() => {
+      drawSpeedChart();
+      if (activePage === "rutracker") renderRuTrackerPage();
+      if (activePage === "portals") {
+        if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
+        else renderPortalBufferPage();
+      }
+    }, 240);
   };
-  $("tbDrag").onmousedown = () => ipc("window_cmd", { action: "drag" });
-  document.querySelectorAll("[data-resize]").forEach(el => el.onmousedown = () => ipc("window_cmd", { action: el.dataset.resize }));
-  $("btnMin").onclick = () => ipc("window_cmd", { action: "minimize" });
-  $("btnMax").onclick = () => ipc("window_cmd", { action: "maximize" });
-  $("btnClose").onclick = () => ipc("window_cmd", { action: "close" });
+  $("tbDrag").onmousedown = () => sendWindowCmd("drag");
+  document.querySelectorAll("[data-resize]").forEach(el => el.onmousedown = () => sendWindowCmd(el.dataset.resize));
+  $("btnMin").onclick = () => sendWindowCmd("minimize");
+  $("btnMax").onclick = () => sendWindowCmd("maximize");
+  $("btnClose").onclick = () => sendWindowCmd("close");
   $("btnStartTour").onclick = startTour;
   $("btnOpenRefGuide").onclick = openGuidePage;
 
@@ -2374,6 +2467,31 @@
     rtSearchTimer = setTimeout(runRuTrackerInstant, 120);
   };
   if ($("chkRtRusOnly")) $("chkRtRusOnly").onchange = runRuTrackerInstant;
+  if ($("btnRtViewGrid")) $("btnRtViewGrid").onclick = () => {
+    rtViewMode = "grid";
+    try { localStorage.setItem("storm_rt_view", rtViewMode); } catch (_) {}
+    renderRuTrackerPage();
+  };
+  if ($("btnRtViewTable")) $("btnRtViewTable").onclick = () => {
+    rtViewMode = "table";
+    try { localStorage.setItem("storm_rt_view", rtViewMode); } catch (_) {}
+    renderRuTrackerPage();
+  };
+  if (typeof ResizeObserver !== "undefined") {
+    let adaptTimer = null;
+    const ro = new ResizeObserver(() => {
+      if (adaptTimer) clearTimeout(adaptTimer);
+      adaptTimer = setTimeout(() => {
+        if (activePage === "rutracker") renderRuTrackerPage();
+        else if (activePage === "portals") {
+          if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
+          else renderPortalBufferPage();
+        }
+      }, 140);
+    });
+    if ($("page-rutracker")) ro.observe($("page-rutracker"));
+    if ($("page-portals")) ro.observe($("page-portals"));
+  }
   if ($("btnRtRefreshIndex")) $("btnRtRefreshIndex").onclick = async () => {
     $("btnRtRefreshIndex").disabled = true;
     const r = await ipc("rutracker_refresh_index");

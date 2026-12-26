@@ -1022,6 +1022,14 @@ pub fn extract_pkg_icon_png(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<Vec<u8>> {
+    use std::collections::HashMap;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::{Duration, Instant};
+
+    static COVER_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static COVER_FAIL_CACHE: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
+    let fail_cache = COVER_FAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+
     let tid = title_id.trim().to_ascii_uppercase();
     if tid.len() != 9 || !tid.starts_with("CUSA") || !tid[4..].chars().all(|c| c.is_ascii_digit()) {
         return None;
@@ -1033,21 +1041,58 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
             return Some(bytes);
         }
     }
-    let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-        .timeout(std::time::Duration::from_secs(8))
-        .build()
-        .ok()?;
-    let html = client.get(format!("https://orbispatches.com/{tid}")).send().await.ok()?.text().await.ok()?;
-    let re_orbis = regex::Regex::new(r#"(https?://cdn\.orbispatches\.com/titles/[^"'\s<>]+/icon0\.(?:webp|png|jpe?g))"#).ok()?;
-    let re_og = regex::Regex::new(r#"(?i)property=["']og:image["'][^>]+content=["'](https?://[^"']+)["']"#).ok()?;
-    let re_cdn = regex::Regex::new(r#"(https?://(?:gs2-sec\.ww\.prod\.dl\.playstation\.net|image\.api\.playstation\.com|tmdb\.np\.dl\.playstation\.net)[^"'\s<>]+\.(?:png|jpe?g|webp))"#).ok()?;
-    let img_url = re_orbis.captures(&html).map(|c| c[1].to_string())
+    if let Ok(g) = fail_cache.read() {
+        if let Some(ts) = g.get(&tid) {
+            if ts.elapsed() < Duration::from_secs(600) {
+                return None;
+            }
+        }
+    }
+    let client = COVER_HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap_or_default()
+    });
+    let page_url = format!("https://orbispatches.com/{tid}");
+    let html = match client.get(&page_url).send().await {
+        Ok(resp) if resp.status().is_success() => resp.text().await.unwrap_or_default(),
+        _ => crate::services::cf_bypass::smart_fetch_text(&page_url, &[], "", true, 5)
+            .await
+            .map(|(_, t)| t)
+            .unwrap_or_default(),
+    };
+    if html.is_empty() {
+        if let Ok(mut w) = fail_cache.write() { w.insert(tid, Instant::now()); }
+        return None;
+    }
+    static RE_ORBIS: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_OG: OnceLock<regex::Regex> = OnceLock::new();
+    static RE_CDN: OnceLock<regex::Regex> = OnceLock::new();
+    let re_orbis = RE_ORBIS.get_or_init(|| regex::Regex::new(r#"(https?://cdn\.orbispatches\.com/titles/[^"'\s<>]+/icon0\.(?:webp|png|jpe?g))"#).unwrap());
+    let re_og = RE_OG.get_or_init(|| regex::Regex::new(r#"(?i)property=["']og:image["'][^>]+content=["'](https?://[^"']+)["']"#).unwrap());
+    let re_cdn = RE_CDN.get_or_init(|| regex::Regex::new(r#"(https?://(?:gs2-sec\.ww\.prod\.dl\.playstation\.net|image\.api\.playstation\.com|tmdb\.np\.dl\.playstation\.net)[^"'\s<>]+\.(?:png|jpe?g|webp))"#).unwrap());
+    let Some(img_url) = re_orbis.captures(&html).map(|c| c[1].to_string())
         .or_else(|| re_og.captures(&html).map(|c| c[1].to_string()))
-        .or_else(|| re_cdn.captures(&html).map(|c| c[1].to_string()))?;
-    let bytes = client.get(&img_url).send().await.ok()?.bytes().await.ok()?.to_vec();
+        .or_else(|| re_cdn.captures(&html).map(|c| c[1].to_string())) else {
+        if let Ok(mut w) = fail_cache.write() { w.insert(tid, Instant::now()); }
+        return None;
+    };
+    let bytes = match client.get(&img_url).send().await {
+        Ok(resp) if resp.status().is_success() => resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default(),
+        _ => crate::services::cf_bypass::smart_fetch_bytes(&img_url, &[], "", true, 5)
+            .await
+            .map(|(_, b)| b)
+            .unwrap_or_default(),
+    };
     let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
     if bytes.len() < 1024 || (!is_valid_img_magic(&bytes) && !is_webp) {
+        if let Ok(mut w) = fail_cache.write() { w.insert(tid, Instant::now()); }
         return None;
     }
     let _ = std::fs::create_dir_all(cache_dir);

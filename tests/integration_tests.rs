@@ -1300,3 +1300,43 @@ fn test_232_portal_disk_cache_and_incremental_merge() {
 
     let _ = fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn test_233_chunked_eof_and_cover_cache_lookup() {
+    use storm_ps4_sender_core::models::PortalGame;
+    use storm_ps4_sender_core::services::cf_bypass::is_chunked_body_complete;
+    use storm_ps4_sender_core::services::portals::{lookup_cached_cover_url, merge_portal_catalog};
+
+    assert!(!is_chunked_body_complete(b""));
+    assert!(!is_chunked_body_complete(b"5\r\nhello\r\n"));
+    assert!(is_chunked_body_complete(b"0\r\n\r\n"));
+    assert!(is_chunked_body_complete(b"5\r\nhello\r\n0\r\n\r\n"));
+
+    let tmp_dir = std::env::temp_dir().join(format!("storm_233_cover_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp_dir).unwrap();
+    let g = PortalGame {
+        site: "test_site_233".into(),
+        id: "233".into(),
+        title: "Resident Evil Village PS4".into(),
+        url: "https://example.com/re-village-233".into(),
+        cover_url: "https://cdn.example.com/re-village.jpg".into(),
+        size_text: "35 GB".into(),
+        firmware: "9.00".into(),
+        title_id: "CUSA18017".into(),
+        region: "EUR".into(),
+        has_rus: true,
+        category: "PS4".into(),
+    };
+    let _ = merge_portal_catalog("test_site_233", "", vec![g], true, &tmp_dir);
+    assert_eq!(
+        lookup_cached_cover_url("CUSA18017", "").as_deref(),
+        Some("https://cdn.example.com/re-village.jpg")
+    );
+    assert_eq!(
+        lookup_cached_cover_url("", "Resident Evil VILLAGE").as_deref(),
+        Some("https://cdn.example.com/re-village.jpg")
+    );
+    assert!(lookup_cached_cover_url("CUSA99999", "Unknown Game XYZ").is_none());
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+}

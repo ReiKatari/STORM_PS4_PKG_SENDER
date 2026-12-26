@@ -454,6 +454,11 @@ fn maybe_gunzip(body: Vec<u8>, is_gzip_hdr: bool) -> Vec<u8> {
     body
 }
 
+/// Returns true as soon as an HTTP/1.1 Transfer-Encoding: chunked body hits its terminating zero-length chunk.
+pub fn is_chunked_body_complete(body: &[u8]) -> bool {
+    body == b"0\r\n\r\n" || body.ends_with(b"\r\n0\r\n\r\n") || body.starts_with(b"0\r\n\r\n")
+}
+
 /// Raw HTTPS/1.1 request routed directly to a Cloudflare Edge IP with TLS ClientHello fragmentation.
 pub async fn cf_https_request_on_ip(
     edge_ip: &str,
@@ -467,7 +472,7 @@ pub async fn cf_https_request_on_ip(
     decompress_gzip: bool,
 ) -> Result<CfHttpResponse> {
     let addr: SocketAddr = format!("{edge_ip}:443").parse()?;
-    let tcp = tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(addr))
+    let tcp = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(addr))
         .await
         .map_err(|_| anyhow!("CF connect timeout {edge_ip}"))??;
     let _ = tcp.set_nodelay(true);
@@ -477,7 +482,7 @@ pub async fn cf_https_request_on_ip(
         .map_err(|_| anyhow!("Invalid SNI host: {host}"))?;
     let connector = TlsConnector::from(get_tls_config());
     let mut tls = tokio::time::timeout(
-        Duration::from_secs(6),
+        Duration::from_secs(4),
         connector.connect(server_name, split_stream),
     )
     .await
@@ -515,6 +520,7 @@ pub async fn cf_https_request_on_ip(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_secs);
     let mut sep_pos: Option<usize> = None;
     let mut expected_cl: Option<usize> = None;
+    let mut is_chunked_hdr = false;
 
     while raw.len() < 16 * 1024 * 1024 {
         let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -531,15 +537,25 @@ pub async fn cf_https_request_on_ip(
                         let hdr_s = String::from_utf8_lossy(&raw[..sp]);
                         for line in hdr_s.lines().skip(1) {
                             if let Some((k, v)) = line.split_once(':') {
-                                if k.trim().eq_ignore_ascii_case("content-length") {
+                                let kl = k.trim();
+                                if kl.eq_ignore_ascii_case("content-length") {
                                     expected_cl = v.trim().parse().ok();
+                                } else if kl.eq_ignore_ascii_case("transfer-encoding")
+                                    && v.to_ascii_lowercase().contains("chunked")
+                                {
+                                    is_chunked_hdr = true;
                                 }
                             }
                         }
                     }
                 }
-                if let (Some(sp), Some(cl)) = (sep_pos, expected_cl) {
-                    if raw.len().saturating_sub(sp + 4) >= cl {
+                if let Some(sp) = sep_pos {
+                    let body_slice = &raw[sp + 4..];
+                    if let Some(cl) = expected_cl {
+                        if body_slice.len() >= cl {
+                            break;
+                        }
+                    } else if is_chunked_hdr && is_chunked_body_complete(body_slice) {
                         break;
                     }
                 }
@@ -610,7 +626,7 @@ pub async fn cf_https_request(
 ) -> Result<CfHttpResponse> {
     let edges = ordered_edge_ips();
     let mut last_err = String::new();
-    for ip in edges.iter().take(4) {
+    for ip in edges.iter().take(2) {
         match cf_https_request_on_ip(
             ip,
             method,
@@ -881,7 +897,7 @@ pub async fn smart_fetch_bytes(
             return try_direct(timeout_secs.min(9)).await;
         }
         let res = match mode {
-            RouteMode::Direct => try_direct(timeout_secs.min(5)).await,
+            RouteMode::Direct => try_direct(timeout_secs.min(4)).await,
             RouteMode::CfTcp2Byte => try_cf_mode(TlsSplitMode::Tcp2Byte).await,
             RouteMode::CfTlsRecordSniSplit => try_cf_mode(TlsSplitMode::TlsRecordSniSplit).await,
         };

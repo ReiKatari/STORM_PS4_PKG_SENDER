@@ -344,10 +344,24 @@ fn main() {
     let wv_data = paths.root_dir.join("webview");
     let mut web_ctx = WebContext::new(Some(wv_data));
     let ctrl_drop = ctrl.clone();
+    let proxy_ipc = proxy.clone();
     let url = format!("http://127.0.0.1:{port}/?token={token}");
 
     let _webview = WebViewBuilder::new_with_web_context(&mut web_ctx)
         .with_url(&url)
+        .with_ipc_handler(move |req| {
+            let body = req.body();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(body) {
+                let cmd = v.get("cmd").and_then(|x| x.as_str()).unwrap_or("");
+                if cmd == "window_cmd" {
+                    if let Some(act) = v.get("action").and_then(|x| x.as_str()) {
+                        let _ = proxy_ipc.send_event(UserEvent::WindowCmd(act.to_string()));
+                    }
+                } else if cmd == "force_quit" {
+                    let _ = proxy_ipc.send_event(UserEvent::TrayExit);
+                }
+            }
+        })
         .with_drag_drop_handler(move |ev| {
             if let DragDropEvent::Drop { paths, .. } = ev {
                 let strs: Vec<String> = paths.into_iter().map(|p| p.to_string_lossy().to_string()).collect();
@@ -411,17 +425,16 @@ fn main() {
                 }
                 let is_quit = *quitting.lock().unwrap_or_else(|e| e.into_inner());
                 let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
-                if is_quit {
+                if is_quit || !to_tray {
+                    *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
                     if wake_event_raw != 0 {
                         unsafe { SetEvent(wake_event_raw as HANDLE); }
                     }
                     kofi_popup = None;
                     tray_handle.shutdown();
                     *flow = ControlFlow::Exit;
-                } else if to_tray {
-                    window.set_visible(false);
                 } else {
-                    let _ = events_tx.send(json!({ "event": "confirm_exit", "payload": {} }).to_string());
+                    window.set_visible(false);
                 }
             }
             Event::UserEvent(ev) => match ev {
@@ -457,7 +470,13 @@ fn main() {
                         if to_tray {
                             window.set_visible(false);
                         } else {
-                            let _ = events_tx.send(json!({ "event": "confirm_exit", "payload": {} }).to_string());
+                            *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                            if wake_event_raw != 0 {
+                                unsafe { SetEvent(wake_event_raw as HANDLE); }
+                            }
+                            kofi_popup = None;
+                            tray_handle.shutdown();
+                            *flow = ControlFlow::Exit;
                         }
                     }
                     "force_quit" => {

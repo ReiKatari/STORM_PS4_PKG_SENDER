@@ -1,4 +1,4 @@
-> **Релиз 2.3.2** - *Исправление вылета при открытии `FPKGi JSON` и защита UTF-8 во всех парсерах, точное определение языков в `RuTracker PS4`, ускорение порталов с дисковым кэшем и тихой фоновой инкрементной синхронизацией каждые 5 минут, новая 3-зонная закрепленная пагинация, полная подпись «Удалять после установки» на всех 16 языках и гарантированный подъем единственного окна из системного трея и панели задач.*
+> **Релиз 2.3.3** - *Адаптивное заполнение страниц под высоту и ширину окна в `RuTracker PS4`, `Порталы PS4` и `FPKGi JSON`, отображение игр `RuTracker PS4` обложками с переключателем «Обложки / Список», резкое ускорение загрузки каталогов, карточек игр и обложек (мгновенное завершение `chunked`-ответов, кэш деталей на 30 минут, отдельный пул сокетов для обложек и фоновый прогрев `dlpsgame`), а также гарантированное мгновенное срабатывание крестика закрытия `[X]` через прямой нативный IPC WebView2.*
 
 ---
 
@@ -7,11 +7,10 @@
 
 ### Wichtige Änderungen und Verbesserungen
 
-- **FPKGi-JSON-Absturz behoben**: Sichere UTF-8-Zeichengrenzen in Portal-, Archiv- und PKG-Parsern (`floor_char_boundary` / `ceil_char_boundary`), Entfernen von `panic = "abort"` zugunsten sauberer Protokollierung, robuster `parse_fpkgi_json`-Parser und Schutz vor Tab-Race-Conditions (`portalLoadSeq`).
-- **Korrekte Spracherkennung in RuTracker PS4**: Erweitertes `detect_topic_language`, kein falsches `ENG` mehr bei russischen oder unbekannten Releases (`RUS`, `ENG`, `FR`, `JPN`, `-`), angereicherter Index und Abgleich über `api.rutracker.cc`.
-- **Schnellere Portale und stille 5-Minuten-Synchronisation**: Keep-Alive-HTTP-Client-Pools, 30-Minuten-Routencache (`HOST_ROUTE_CACHE`), komprimierter Festplattencache (`portals_catalog_cache.json.gz`) und sequenzieller 1-Seiten-Hintergrundabgleich alle 5 Minuten mit stillen SSE-Updates unter Windows und Android.
-- **3-Zonen-Seitenleiste und vollständige Beschriftung**: Neugestaltete feste Seitenleiste (Bereich, `20 / Seite`, Navigationsschaltflächen, Direktsprung) sowie vollständige Beschriftung für «Nach Installation löschen» in allen 16 Sprachen.
-- **Einzelinstanz mit sicherem Fenster-Wiederherstellen**: Bei erneutem Start wird das laufende Fenster aus dem Infobereich oder der Taskleiste zuverlässig in den Vordergrund geholt (`Local\`-Mutex, IPC-Wecksignal, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus`, auf Android `singleTask` mit `onNewIntent`).
+- **Adaptive Seitengröße ohne Leerraum**: Dynamische Berechnung der Einträge pro Seite in `RuTracker PS4`, `PS4-Portale` und `FPKGi JSON` per `ResizeObserver` und beim Einklappen der Seitenleiste, damit der Bereich bis zur unteren Seitenleiste vollständig gefüllt bleibt.
+- **Cover-Ansicht in RuTracker PS4**: Neuer Umschalter `Cover / Liste` in allen 16 Sprachen mit Kartenansicht und Spielcovern über den neuen Endpunkt `GET /api/title-cover` (nutzt Portal-Disk-Cache und `orbispatches.com`-Cache).
+- **Deutlich schnellere Kataloge, Details und Cover**: Sofortiges Beenden von `Transfer-Encoding: chunked` bei EOF (`is_chunked_body_complete`, keine 10-12s Wartezeiten mehr), 30-Minuten-`DETAIL_CACHE`, Keep-Alive-Cover-Client mit 10-Minuten-Negativcache und `Semaphore(8)`, separater `localhost`-Socketpool für Bilder ohne Blockierung von `/api/cmd` sowie 2s-Start-Warmup für `dlpsgame`.
+- **Sofortige Reaktion der Schließen-Schaltfläche `[X]`**: Direkter nativer WebView2-IPC (`with_ipc_handler` / `window.ipc.postMessage`), sofortiges Ausblenden in den Infobereich bei aktiver Option oder sofortiges Beenden bei deaktivierter Option sowie verkleinerte `.resize-grip.ne`-Ecke ohne Überlappung mit `[X]`.
 
 </details>
 
@@ -20,11 +19,10 @@
 
 ### Key changes and improvements
 
-- **FPKGi JSON crash fix and UTF-8 hardening**: Fixed UTF-8 slicing crash in `parse_pshome_html` and guarded all remaining byte slices in portal, archive, RuTracker, torrent, and PKG parsers; removed `panic = "abort"`, added panic file logging, hardened `parse_fpkgi_json` for multiple feed schemas, and added the `portalLoadSeq` tab-race guard.
-- **Accurate RuTracker PS4 language detection**: Added `detect_topic_language` and `api.rutracker.cc` title enrichment so Russian and unknown topics are no longer falsely labeled `ENG`; rebuilt bundled index (`67 RUS`, `6 ENG`, `1 FR`, `1 JPN`, `4 -`).
-- **Faster portal loading and silent 5-minute background sync**: Pooled keep-alive HTTP clients (including image proxy), 30-minute `HOST_ROUTE_CACHE`, gzipped persistent `portals_catalog_cache.json.gz` for instant loads, and sequential 1-page incremental sync every 5 minutes with silent SSE updates on both Windows and Android (preserving current page and scroll position).
-- **3-zone pinned pagination and full delete label**: Redesigned bottom pagination bar with range readout, `20 / page`, `«`, `Prev`, windowed page pills, `Next`, `»`, and quick page-jump input; expanded `"Delete after install"` across all 16 language packs.
-- **Guaranteed single-instance restore from tray and taskbar**: Implemented Law 68 using a `Local\` Mutex (handling `ERROR_ACCESS_DENIED`), named IPC wake-up event, `AllowSetForegroundWindow`, and main-thread `SW_SHOW` + `SW_RESTORE` + `SetForegroundWindow`/`set_focus` on Windows (plus `onNewIntent` for Android `singleTask`).
+- **Adaptive viewport pagination**: Replaced the fixed 20-item page size with live viewport sizing (`getGridPageSize`, `getTablePageSize`, `ResizeObserver`, and sidebar-toggle recalculation) across `RuTracker PS4`, `PS4 Portals`, and `FPKGi JSON` so pages fill the full available space down to the pinned pagination bar.
+- **RuTracker PS4 cover-grid view**: Added a `Covers / List` view switcher across all 16 languages and a new `GET /api/title-cover` route serving cached portal covers and `orbispatches.com` box art with disk caching and fast fallback.
+- **Major portal, detail, and cover speedups**: Added immediate HTTP chunked EOF completion (`is_chunked_body_complete`) eliminating 10-12s Cloudflare tail stalls, 30-minute `DETAIL_CACHE`, pooled keep-alive cover fetching with 10-minute negative miss cache and `Semaphore(8)`, a separate `localhost` socket pool for images so `/api/cmd` is never starved, and a 2-second background warm-up for `dlpsgame`.
+- **Guaranteed instant `[X]` close button (Law 69)**: Added direct native WebView2 IPC (`with_ipc_handler` / `window.ipc.postMessage`), immediate hide to system tray when `close_to_tray` is enabled or immediate clean exit when disabled (zero async `confirm_exit` stalls), and cleared `.resize-grip.ne` from the `[X]` hitbox.
 
 </details>
 
@@ -33,11 +31,10 @@
 
 ### Cambios clave y mejoras
 
-- **Corrección del cierre inesperado en FPKGi JSON**: Protección de límites UTF-8 en analizadores de portales, archivos y PKG, eliminación de `panic = "abort"` con registro de pánicos, analizador `parse_fpkgi_json` más tolerante y guarda `portalLoadSeq`.
-- **Detección precisa de idiomas en RuTracker PS4**: Se elimina el falso `ENG` en juegos en ruso o sin etiqueta (`RUS`, `ENG`, `FR`, `JPN`, `-`), con índice actualizado y consulta automática a `api.rutracker.cc`.
-- **Portales más rápidos y sincronización en segundo plano cada 5 minutos**: Clientes HTTP keep-alive reutilizables, caché de rutas de 30 minutos, caché en disco comprimido `portals_catalog_cache.json.gz` y sincronización incremental silenciosa por SSE en Windows y Android.
-- **Paginación fija de 3 zonas y etiqueta completa**: Nueva barra inferior con rango, `20 / pág.`, botones Anterior/Siguiente y salto rápido a página; etiqueta completa para «Eliminar tras instalar» en los 16 idiomas.
-- **Instancia única con restauración garantizada**: Al volver a abrir la aplicación, se restaura y enfoca la ventana existente desde la bandeja del sistema o la barra de tareas (`Local\` Mutex, evento IPC, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE` y `onNewIntent` en Android).
+- **Paginación adaptativa al tamaño de ventana**: Cálculo dinámico de elementos por página en `RuTracker PS4`, `Portales PS4` y `FPKGi JSON` mediante `ResizeObserver` y al plegar la barra lateral, eliminando espacios vacíos sobre la barra de paginación.
+- **Vista de portadas en RuTracker PS4**: Nuevo selector `Portadas / Lista` en los 16 idiomas y nueva ruta `GET /api/title-cover` con caché de portadas de portales y `orbispatches.com`.
+- **Carga mucho más rápida de catálogos, fichas y portadas**: Corte inmediato de respuestas `chunked` al detectar EOF (`is_chunked_body_complete`), caché de detalles de 30 minutos (`DETAIL_CACHE`), cliente keep-alive con caché negativo de 10 minutos y `Semaphore(8)`, pool `localhost` separado para imágenes y precarga inicial de `dlpsgame` a los 2 segundos.
+- **Cierre inmediato garantizado en `[X]`**: IPC nativo directo en WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), envío instantáneo a la bandeja si la opción está activa o cierre completo inmediato si está desactivada, y `.resize-grip.ne` sin solapar el botón `[X]`.
 
 </details>
 
@@ -46,11 +43,10 @@
 
 ### Changements clés et améliorations
 
-- **Correction du plantage FPKGi JSON**: Sécurisation des découpes UTF-8 dans tous les analyseurs, retrait de `panic = "abort"` avec journalisation des paniques, `parse_fpkgi_json` renforcé et protection `portalLoadSeq` contre les courses d'onglets.
-- **Détection fiable des langues RuTracker PS4**: Fin des faux `ENG` sur les jeux russes ou inconnus (`RUS`, `ENG`, `FR`, `JPN`, `-`), index enrichi et mise à jour via `api.rutracker.cc`.
-- **Portails accélérés et synchronisation discrète toutes les 5 minutes**: Clients HTTP keep-alive mutualisés, cache de routes 30 min, cache disque compressé `portals_catalog_cache.json.gz` et mise à jour incrémentale silencieuse par SSE sous Windows et Android.
-- **Pagination fixe à 3 zones et libellé complet**: Barre inférieure repensée (plage, `20 / page`, Précédent/Suivant, accès direct par numéro) et libellé complet « Supprimer après installation » dans les 16 langues.
-- **Instance unique avec rappel garanti depuis la zone de notification et la barre des tâches**: Mutex `Local\`, événement IPC de réveil, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus` sous Windows et `onNewIntent` sous Android.
+- **Pagination adaptative à la fenêtre**: Calcul automatique du nombre d'éléments par page dans `RuTracker PS4`, `Portails PS4` et `FPKGi JSON` via `ResizeObserver` et lors du repli de la barre latérale afin d'éliminer tout espace vide avant la barre de pagination.
+- **Affichage en jaquettes dans RuTracker PS4**: Nouveau sélecteur `Jaquettes / Liste` dans les 16 langues et route `GET /api/title-cover` exploitant le cache disque des portails et `orbispatches.com`.
+- **Accélération majeure des catalogues, fiches et jaquettes**: Détection immédiate de fin `chunked` (`is_chunked_body_complete`) supprimant les attentes de 10-12 s, `DETAIL_CACHE` de 30 min, client keep-alive avec cache négatif de 10 min et `Semaphore(8)`, pool de sockets `localhost` dédié aux images et préchauffage de `dlpsgame` 2 s après le démarrage.
+- **Bouton de fermeture `[X]` instantané et garanti**: IPC natif direct WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), masquage immédiat dans la zone de notification si activé ou fermeture complète immédiate sinon, et zone `.resize-grip.ne` dégagée de `[X]`.
 
 </details>
 
@@ -59,11 +55,10 @@
 
 ### Modifiche principali e miglioramenti
 
-- **Risoluzione del crash FPKGi JSON**: Protezione dei confini UTF-8 nei parser di portali, archivi e PKG, rimozione di `panic = "abort"` con log dei panic, `parse_fpkgi_json` più robusto e guardia `portalLoadSeq`.
-- **Rilevamento accurato delle lingue in RuTracker PS4**: Eliminati i falsi `ENG` per titoli russi o senza etichetta (`RUS`, `ENG`, `FR`, `JPN`, `-`), indice arricchito e integrazione con `api.rutracker.cc`.
-- **Portali più veloci e sincronizzazione silenziosa ogni 5 minuti**: Pool HTTP keep-alive, cache rotte da 30 minuti, cache disco compressa `portals_catalog_cache.json.gz` e aggiornamenti SSE silenziosi su Windows e Android.
-- **Paginazione fissa a 3 zone ed etichetta completa**: Barra inferiore rinnovata con intervallo, `20 / pag.`, pulsanti Indietro/Avanti e salto rapido; etichetta completa per «Elimina dopo installazione» in tutte le 16 lingue.
-- **Istanza singola con ripristino garantito da tray e barra delle applicazioni**: Mutex `Local\`, evento IPC di risveglio, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus` su Windows e `onNewIntent` su Android.
+- **Paginazione adattiva alla finestra**: Calcolo dinamico degli elementi per pagina in `RuTracker PS4`, `Portali PS4` e `FPKGi JSON` con `ResizeObserver` e alla chiusura della barra laterale, riempiendo tutto lo spazio fino alla barra di paginazione.
+- **Vista copertine in RuTracker PS4**: Nuovo selettore `Copertine / Elenco` in tutte le 16 lingue e nuovo endpoint `GET /api/title-cover` con cache locale delle copertine dai portali e da `orbispatches.com`.
+- **Cataloghi, schede e copertine molto più rapidi**: Uscita immediata su EOF delle risposte `chunked` (`is_chunked_body_complete`), `DETAIL_CACHE` da 30 minuti, client keep-alive con cache negativa da 10 minuti e `Semaphore(8)`, pool `localhost` separato per le immagini e precaricamento di `dlpsgame` dopo 2 secondi.
+- **Pulsante di chiusura `[X]` garantito e istantaneo**: IPC nativo diretto WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), riduzione immediata nella tray se abilitata oppure uscita immediata se disabilitata, e `.resize-grip.ne` spostato fuori dall'area di `[X]`.
 
 </details>
 
@@ -72,11 +67,10 @@
 
 ### Principais alterações e melhorias
 
-- **Correção do encerramento ao abrir FPKGi JSON**: Proteção de limites UTF-8 em analisadores de portais, arquivos e PKG, remoção de `panic = "abort"` com log de erros, `parse_fpkgi_json` aprimorado e proteção `portalLoadSeq`.
-- **Detecção precisa de idiomas no RuTracker PS4**: Elimina falsos `ENG` em jogos russos ou desconhecidos (`RUS`, `ENG`, `FR`, `JPN`, `-`), índice atualizado e enriquecimento via `api.rutracker.cc`.
-- **Portais mais rápidos e sincronização silenciosa a cada 5 minutos**: Clientes HTTP keep-alive compartilhados, cache de rotas de 30 minutos, cache comprimido em disco `portals_catalog_cache.json.gz` e atualizações SSE silenciosas no Windows e Android.
-- **Paginação fixa de 3 zonas e rótulo completo**: Barra inferior redesenhada com intervalo, `20 / pág.`, botões Anterior/Próximo e salto direto; rótulo completo de «Excluir após instalação» nos 16 idiomas.
-- **Instância única com restauração garantida da bandeja e barra de tarefas**: Mutex `Local\`, evento IPC, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus` no Windows e `onNewIntent` no Android.
+- **Paginação adaptativa à janela**: Cálculo dinâmico de itens por página em `RuTracker PS4`, `Portais PS4` e `FPKGi JSON` via `ResizeObserver` e ao recolher a barra lateral, eliminando espaços vazios antes da barra inferior.
+- **Visualização por capas no RuTracker PS4**: Novo alternador `Capas / Lista` nos 16 idiomas e rota `GET /api/title-cover` aproveitando o cache de portais e capas de `orbispatches.com`.
+- **Carregamento muito mais rápido de catálogos, detalhes e capas**: Encerramento imediato de respostas `chunked` no EOF (`is_chunked_body_complete`), `DETAIL_CACHE` de 30 minutos, cliente keep-alive com cache negativo de 10 minutos e `Semaphore(8)`, pool `localhost` separado para imagens e aquecimento de `dlpsgame` após 2 segundos.
+- **Botão fechar `[X]` instantâneo e garantido**: IPC nativo direto no WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), ocultação imediata para a bandeja quando ativada ou encerramento imediato quando desativada, sem sobreposição de `.resize-grip.ne`.
 
 </details>
 
@@ -85,11 +79,10 @@
 
 ### Thay đổi và cải tiến chính
 
-- **Sửa lỗi thoát ứng dụng khi mở FPKGi JSON**: Bảo vệ ranh giới UTF-8 trong các bộ phân tích cổng game, tệp nén và PKG, bỏ `panic = "abort"`, bổ sung ghi log panic, gia cố `parse_fpkgi_json` và khóa đua tab `portalLoadSeq`.
-- **Nhận diện chính xác ngôn ngữ RuTracker PS4**: Loại bỏ nhãn `ENG` sai cho các bản tiếng Nga hoặc chưa rõ (`RUS`, `ENG`, `FR`, `JPN`, `-`), cập nhật chỉ mục và bổ sung qua `api.rutracker.cc`.
-- **Tăng tốc cổng game và đồng bộ nền 5 phút/lần**: Dùng chung kết nối HTTP keep-alive, bộ nhớ đệm tuyến 30 phút, cache nén trên đĩa `portals_catalog_cache.json.gz` và cập nhật SSE im lặng trên Windows và Android.
-- **Phân trang cố định 3 vùng và nhãn đầy đủ**: Thanh phân trang mới với phạm vi, `20 / trang`, nút Trước/Sau và nhảy nhanh đến trang; hiển thị đầy đủ nhãn «Xóa sau khi cài đặt» ở cả 16 ngôn ngữ.
-- **Một phiên bản duy nhất và tự động hiện lại cửa sổ từ khay hệ thống/thanh tác vụ**: Mutex `Local\`, sự kiện IPC đánh thức, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus` trên Windows và `onNewIntent` trên Android.
+- **Phân trang tự thích ứng theo khung cửa sổ**: Tự động tính số mục mỗi trang cho `RuTracker PS4`, `Cổng PS4` và `FPKGi JSON` qua `ResizeObserver` và khi thu gọn thanh bên, lấp đầy khoảng trống phía trên thanh phân trang.
+- **Chế độ hiển thị ảnh bìa trong RuTracker PS4**: Thêm nút chuyển `Ảnh bìa / Danh sách` ở đủ 16 ngôn ngữ cùng tuyến `GET /api/title-cover` dùng bộ nhớ đệm ảnh bìa từ cổng game và `orbispatches.com`.
+- **Tăng tốc mạnh danh mục, chi tiết game và ảnh bìa**: Kết thúc ngay phản hồi `chunked` khi gặp EOF (`is_chunked_body_complete`), `DETAIL_CACHE` 30 phút, client keep-alive kèm cache lỗi 10 phút và `Semaphore(8)`, tách pool `localhost` cho ảnh để không chặn `/api/cmd` và nạp nền `dlpsgame` sau 2 giây.
+- **Nút đóng `[X]` phản hồi tức thì**: Dùng IPC gốc trực tiếp của WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), ẩn ngay xuống khay hệ thống khi bật hoặc thoát hẳn ngay lập tức khi tắt, không bị `.resize-grip.ne` che khuất.
 
 </details>
 
@@ -98,11 +91,10 @@
 
 ### Ключавыя змены і паляпшэнні
 
-- **Выпраўленне вылету пры адкрыцці FPKGi JSON**: Абарона межаў UTF-8 у парсерах парталаў, архіваў і PKG, зняцце `panic = "abort"` з запісам у лог, узмацненне `parse_fpkgi_json` і абарона ад гонкі ўкладак `portalLoadSeq`.
-- **Дакладнае вызначэнне моў у RuTracker PS4**: Выключана памылковае пазначэнне `ENG` для рускамоўных і невядомых тэм (`RUS`, `ENG`, `FR`, `JPN`, `-`), абноўлены індэкс і дададзена падгрузка праз `api.rutracker.cc`.
-- **Паскарэнне парталаў і ціхая фонавая сінхранізацыя кожныя 5 хвілін**: Агульныя keep-alive HTTP-кліенты, 30-хвілінны кэш маршрутаў, сціснуты дыскавы кэш `portals_catalog_cache.json.gz` і паслядоўнае інкрэментнае абнаўленне праз SSE на Windows і Android.
-- **Зручная 3-зонная пагінацыя і поўны подпіс**: Абноўленая замацаваная ніжняя панэль (дыяпазон, `20 / стар.`, Назад/Далей, хуткі пераход) і поўны подпіс «Выдаляць пасля ўстаноўкі» ва ўсіх 16 мовах.
-- **Адзіны экзэмпляр і гарантаваны ўздым акна з трэя і панэлі задач**: Mutex `Local\`, IPC-падзея абуджэння, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus` на Windows і `onNewIntent` на Android.
+- **Адаптыўнае запаўненне старонак**: Дынамічны разлік колькасці гульняў на старонку ў `RuTracker PS4`, `Парталы PS4` і `FPKGi JSON` праз `ResizeObserver` і пры згортванні бакавой панэлі без пустога месца да панэлі пагінацыі.
+- **Адлюстраванне гульняў вокладкамі ў RuTracker PS4**: Дададзены пераключальнік `Вокладкі / Спіс` на ўсіх 16 мовах і маршрут `GET /api/title-cover` з выкарыстаннем дыскавага кэша парталаў і `orbispatches.com`.
+- **Паскарэнне каталогаў, картак гульняў і вокладак**: Імгненнае завяршэнне `chunked`-адказаў (`is_chunked_body_complete`), 30-хвілінны `DETAIL_CACHE`, keep-alive кліент з 10-хвілінным негатыўным кэшам і `Semaphore(8)`, асобны пул `localhost` для вокладак і фонавы прагрэў `dlpsgame` праз 2 с.
+- **Гарантаванае спрацоўванне крыжыка `[X]`**: Прамы натыўны IPC WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), імгненнае згортванне ў трэй пры ўключанай опцыі або поўнае закрыццё пры адключанай без перакрыцця `.resize-grip.ne`.
 
 </details>
 
@@ -111,11 +103,10 @@
 
 ### Ключевые изменения и улучшения
 
-- **Исправление вылета при открытии `FPKGi JSON`**: По креш-дампу устранено падение при небезопасном UTF-8 срезе в `parse_pshome_html`; добавлены `floor_char_boundary` и `ceil_char_boundary` во всех парсерах порталов, архивов, RuTracker, торрентов и PKG; убран `panic = "abort"` и добавлен глобальный `panic` hook с записью в лог; усилен парсер `parse_fpkgi_json` и добавлена защита `portalLoadSeq` от гонки переключения вкладок.
-- **Точное определение языков в `RuTracker PS4`**: Реализованы `detect_topic_language` и автообогащение названий через `api.rutracker.cc` - больше нет ложного `ENG` для русскоязычных и неизвестных тем; пересобран встроенный индекс (79 записей: `RUS` - 67, `ENG` - 6, `FR` - 1, `JPN` - 1, `-` - 4).
-- **Ускорение порталов и тихая фоновая синхронизация раз в 5 минут**: Переход на общие keep-alive HTTP-клиенты (включая прокси обложек), 30-минутный кэш маршрутов `HOST_ROUTE_CACHE`, сжатый дисковый кэш `portals_catalog_cache.json.gz` для мгновенной выдачи и последовательная фоновая дозагрузка по 1 странице каждые 5 минут с тихим SSE-обновлением на Windows и Android без сброса страницы и прокрутки.
-- **Новая 3-зонная закрепленная пагинация и полная подпись**: Переработана нижняя панель пагинации (диапазон и `20 / стр.`, кнопки `«`, `‹ Назад`, номера страниц, `Далее ›`, `»`, быстрый переход по номеру страницы); подпись расширена до «Удалять после установки» во всех 16 языковых пакетах.
-- **Гарантированный подъем окна из трея и панели задач (Закон 68)**: Реализован единый экземпляр с `Local\` Mutex (включая проверку `ERROR_ACCESS_DENIED`), именным IPC-событием пробуждения, `AllowSetForegroundWindow` и вызовом `SW_SHOW`/`SW_RESTORE`/`SetForegroundWindow`/`set_focus` в UI-потоке Windows, а также `onNewIntent` для `singleTask` на Android.
+- **Адаптивное заполнение страниц без пустого места**: В `RuTracker PS4`, `Порталы PS4` и `FPKGi JSON` фиксированный размер страницы заменен на динамический расчет по реальным размерам окна (`getGridPageSize`, `getTablePageSize`, `ResizeObserver` и пересчет при сворачивании сайдбара), чтобы между списком/сеткой и закрепленной панелью пагинации не оставалось пустого пространства.
+- **Отображение игр обложками в `RuTracker PS4`**: Добавлен переключатель вида `Обложки / Список` на всех 16 языках, сетка карточек с обложками, кодом игры, ПО, языком, размером, сидами и кнопками действий (`ST`, `Скачать`, `↗`), а также маршрут `GET /api/title-cover` с мгновенной выдачей из дискового кэша порталов и `orbispatches.com`.
+- **Ускорение загрузки каталогов, карточек и обложек**: Реализован мгновенный выход по EOF для ответов `Transfer-Encoding: chunked` (`is_chunked_body_complete`, устранены 10-12-секундные зависания на Cloudflare), добавлены 30-минутный кэш деталей игр `DETAIL_CACHE`, пул keep-alive для обложек с 10-минутным негативным кэшем промахов и `Semaphore(8)`, отдельный пул сокетов `localhost` для изображений (чтобы обложки не блокировали `/api/cmd` на `127.0.0.1`) и фоновый прогрев `dlpsgame` через 2 секунды после запуска.
+- **Гарантированное срабатывание крестика закрытия `[X]` (Закон 69)**: Кнопки управления окном переведены на прямой нативный IPC WebView2 (`with_ipc_handler` / `window.ipc.postMessage`); при включенной опции окно сразу сворачивается в трей, при отключенной приложение сразу полностью закрывается без ожидания асинхронного `confirm_exit`; угловая зона `.resize-grip.ne` уменьшена и больше не перекрывает кнопку `[X]`.
 
 </details>
 
@@ -124,11 +115,10 @@
 
 ### Ключові зміни та покращення
 
-- **Виправлення вильоту при відкритті FPKGi JSON**: Захист меж UTF-8 у парсерах порталів, архівів і PKG, прибрано `panic = "abort"` із записом панік у лог, посилено `parse_fpkgi_json` і додано захист `portalLoadSeq`.
-- **Точне визначення мов у RuTracker PS4**: Усунено хибне `ENG` для україномовних/російськомовних та невідомих тем (`RUS`, `ENG`, `FR`, `JPN`, `-`), оновлено індекс і додано збагачення через `api.rutracker.cc`.
-- **Прискорення порталів і тиха фонова синхронізація кожні 5 хвилин**: Спільні keep-alive HTTP-клієнти, 30-хвилинний кеш маршрутів, стиснутий дисковий кеш `portals_catalog_cache.json.gz` і тихе інкрементне оновлення через SSE на Windows та Android.
-- **Зручна 3-зонна пагінація і повний підпис**: Оновлена закріплена нижня панель (діапазон, `20 / стор.`, Назад/Далі, швидкий перехід) і повний підпис «Видаляти після встановлення» у всіх 16 мовах.
-- **Єдиний екземпляр і гарантоване підняття вікна з трею та панелі завдань**: Mutex `Local\`, IPC-подія пробудження, `AllowSetForegroundWindow`, `SW_SHOW`/`SW_RESTORE`/`set_focus` на Windows і `onNewIntent` на Android.
+- **Адаптивне заповнення сторінок без порожнього місця**: Динамічний розрахунок кількості ігор на сторінку в `RuTracker PS4`, `Портали PS4` і `FPKGi JSON` через `ResizeObserver` та при згортанні бічної панелі.
+- **Відображення ігор обкладинками в RuTracker PS4**: Додано перемикач `Обкладинки / Список` усіма 16 мовами та маршрут `GET /api/title-cover` з кешуванням обкладинок порталів і `orbispatches.com`.
+- **Прискорення завантаження каталогів, карток і обкладинок**: Миттєве завершення `chunked`-відповідей по EOF (`is_chunked_body_complete`), 30-хвилинний `DETAIL_CACHE`, keep-alive клієнт із 10-хвилинним негативним кешем і `Semaphore(8)`, окремий пул `localhost` для зображень та фоновий прогрів `dlpsgame` через 2 с.
+- **Гарантоване спрацьовування хрестика `[X]`**: Прямий нативний IPC WebView2 (`with_ipc_handler` / `window.ipc.postMessage`), миттєве згортання в трей при ввімкненій опції або повне закриття при вимкненій без перекриття `.resize-grip.ne`.
 
 </details>
 
@@ -137,11 +127,10 @@
 
 ### اہم تبدیلیاں اور بہتریاں
 
-- **FPKGi JSON کریش کا حل**: پورٹل، آرکائیو اور PKG پارسر میں UTF-8 حدود کا تحفظ، `panic = "abort"` کا خاتمہ، panic لاگنگ، مضبوط `parse_fpkgi_json` اور `portalLoadSeq` تحفظ۔
-- **RuTracker PS4 زبانوں کی درست شناخت**: روسی یا نامعلوم موضوعات کے لیے غلط `ENG` ختم (`RUS`, `ENG`, `FR`, `JPN`, `-`)، اپ ڈیٹ شدہ انڈیکس اور `api.rutracker.cc` سے خودکار تکمیل۔
-- **تیز پورٹلز اور ہر 5 منٹ میں پس منظر سنک**: مشترکہ keep-alive HTTP کلائنٹس، 30 منٹ روٹ کیش، کمپریسڈ `portals_catalog_cache.json.gz` اور Windows/Android پر خاموش SSE اپ ڈیٹس۔
-- **3-زون پیجینیشن اور مکمل لیبل**: رینج، `20 / صفحہ`، پچھلا/اگلا بٹن اور تیز جمپ ان پٹ؛ تمام 16 زبانوں میں «انسٹالیشن کے بعد حذف کریں» کا مکمل لیبل۔
-- **سسٹم ٹرے اور ٹاسک بار سے سنگل ونڈو بحالی**: Windows میں `Local\` Mutex، IPC ویک ایونٹ، `AllowSetForegroundWindow` اور `SW_SHOW`/`SW_RESTORE`/`set_focus`، اور Android میں `onNewIntent`۔
+- **ونڈو کے مطابق خودکار پیج سائز**: `RuTracker PS4`، `PS4 پورٹلز` اور `FPKGi JSON` میں خالی جگہ ختم کرنے کے لیے `ResizeObserver` اور سائیڈ بار ٹوگل کے ساتھ متحرک پیج سائز۔
+- **RuTracker PS4 میں کور گرڈ ویو**: تمام 16 زبانوں میں `کور / فہرست` سوئچر اور `GET /api/title-cover` کے ذریعے کیش شدہ گیم کورز۔
+- **کیٹلاگ، تفصیلات اور کورز کی تیز رفتار لوڈنگ**: `chunked` جوابات پر فوری EOF خاتمہ (`is_chunked_body_complete`)، 30 منٹ کا `DETAIL_CACHE`، 10 منٹ کا نیگیٹو کیش و `Semaphore(8)`، تصاویر کے لیے علیحدہ `localhost` پول اور 2 سیکنڈ بعد `dlpsgame` وارم اپ۔
+- **بند کرنے کے بٹن `[X]` کی فوری کارروائی**: براہ راست WebView2 نیٹو IPC (`with_ipc_handler` / `window.ipc.postMessage`)، ٹرے آپشن فعال ہونے پر فوری ہائیڈ یا غیر فعال ہونے پر فوری مکمل بندش، اور `.resize-grip.ne` کا ہٹ باکس صاف کر دیا گیا۔
 
 </details>
 
@@ -150,11 +139,10 @@
 
 ### التغييرات والتحسينات الرئيسية
 
-- **إصلاح انهيار FPKGi JSON**: حماية حدود UTF-8 في محللات البوابات والأرشيفات وملفات PKG، وإزالة `panic = "abort"` مع تسجيل الأخطاء، وتعزيز `parse_fpkgi_json` وحارس `portalLoadSeq`.
-- **تحديد دقيق للغات في RuTracker PS4**: إيقاف الوسم الخاطئ `ENG` للمحتوى الروسي أو غير المحدد (`RUS`, `ENG`, `FR`, `JPN`, `-`)، وتحديث الفهرس مع الإثراء التلقائي عبر `api.rutracker.cc`.
-- **تسريع البوابات ومزامنة خلفية صامتة كل 5 دقائق**: عملاء HTTP keep-alive مشتركين، ذاكرة مسارات لمدة 30 دقيقة، ذاكرة قرص مضغوطة `portals_catalog_cache.json.gz` وتحديثات SSE صامتة على Windows وAndroid.
-- **ترقيم صفحات ثابت من 3 مناطق وتسمية كاملة**: شريط سفلي مطور يعرض النطاق و`20 / صفحة` وأزرار السابق/التالي والانتقال السريع؛ وعرض التسمية الكاملة «حذف بعد التثبيت» في جميع اللغات الـ 16.
-- **نسخة واحدة مع استعادة مضمونة من شريط النظام وشريط المهام**: `Local\` Mutex وحدث IPC و`AllowSetForegroundWindow` مع `SW_SHOW`/`SW_RESTORE`/`set_focus` على Windows و`onNewIntent` على Android.
+- **ترقيم صفحات متكيف يملأ الشاشة بالكامل**: حساب تلقائي لعدد الألعاب في كل صفحة داخل `RuTracker PS4` وبوابات PS4 و`FPKGi JSON` عبر `ResizeObserver` وعند طي الشريط الجانبي دون ترك فراغ فوق شريط الصفحات.
+- **عرض الأغلفة في RuTracker PS4**: إضافة مبدل `الأغلفة / قائمة` في جميع اللغات الـ 16 ومسار `GET /api/title-cover` للاستفادة من ذاكرة أغلفة البوابات و`orbispatches.com`.
+- **تسريع كبير لتحميل الكتالوجات والتفاصيل والأغلفة**: إنهاء فوري لردود `chunked` عند EOF (`is_chunked_body_complete`)، ذاكرة تفاصيل `DETAIL_CACHE` لمدة 30 دقيقة، عميل keep-alive مع ذاكرة فشل لمدة 10 دقائق و`Semaphore(8)`، تجمع `localhost` منفصل للصور وتسخين مسبق لـ `dlpsgame` بعد ثانيتين.
+- **استجابة فورية ومضمونة لزر الإغلاق `[X]`**: IPC أصلي مباشر في WebView2 (`with_ipc_handler` / `window.ipc.postMessage`) مع إخفاء فوري في شريط النظام عند التفعيل أو إغلاق كامل فوري عند التعطيل دون تداخل `.resize-grip.ne`.
 
 </details>
 
@@ -163,11 +151,10 @@
 
 ### मुख्य बदलाव और सुधार
 
-- **FPKGi JSON क्रैश का सुधार**: पोर्टल, आर्काइव और PKG पार्सर में UTF-8 सीमा सुरक्षा, `panic = "abort"` हटाया गया, panic लॉगिंग, मजबूत `parse_fpkgi_json` और `portalLoadSeq` सुरक्षा जोड़ी गई।
-- **RuTracker PS4 भाषा की सटीक पहचान**: रूसी और अज्ञात विषयों पर गलत `ENG` टैग बंद (`RUS`, `ENG`, `FR`, `JPN`, `-`), अपडेट किया गया इंडेक्स और `api.rutracker.cc` एनरिचमेंट।
-- **तेज पोर्टल लोडिंग और हर 5 मिनट बैकग्राउंड सिंक**: साझा keep-alive HTTP क्लाइंट, 30 मिनट रूट कैश, कंप्रेस्ड डिस्क कैश `portals_catalog_cache.json.gz` और Windows व Android पर साइलेंट SSE अपडेट।
-- **3-जोन पिन पेजिनेशन और पूरा लेबल**: रेंज, `20 / पृष्ठ`, पिछला/अगला बटन और त्वरित पेज जंप; सभी 16 भाषाओं में पूरा «इंस्टॉल के बाद हटाएँ» लेबल।
-- **ट्रे और टास्कबार से एकल विंडो की गारंटीड बहाली**: Windows पर `Local\` Mutex, IPC वेक इवेंट, `AllowSetForegroundWindow` और `SW_SHOW`/`SW_RESTORE`/`set_focus`, और Android पर `onNewIntent`।
+- **विंडो के अनुसार अनुकूली पेजिनेशन**: `RuTracker PS4`, `PS4 पोर्टल्स` और `FPKGi JSON` में खाली स्थान हटाने के लिए `ResizeObserver` और साइडबार टॉगल के साथ गतिशील पेज आकार।
+- **RuTracker PS4 में कवर ग्रिड दृश्य**: सभी 16 भाषाओं में `कवर / सूची` स्विचर और `GET /api/title-cover` के माध्यम से कैश किए गए गेम कवर।
+- **कैटलॉग, विवरण और कवर की तेज लोडिंग**: `chunked` प्रतिक्रियाओं पर तुरंत EOF समाप्ति (`is_chunked_body_complete`), 30-मिनट `DETAIL_CACHE`, 10-मिनट नेगेटिव कैश व `Semaphore(8)`, छवियों के लिए अलग `localhost` सॉकेट पूल और 2 सेकंड में `dlpsgame` वार्म-अप।
+- **बंद करें बटन `[X]` की त्वरित कार्यप्रणाली**: सीधा WebView2 नेटिव IPC (`with_ipc_handler` / `window.ipc.postMessage`), ट्रे विकल्प चालू होने पर तुरंत हाइड और बंद होने पर तुरंत पूर्ण एग्जिट, तथा `.resize-grip.ne` का ओवरलैप हटाया गया।
 
 </details>
 
@@ -176,11 +163,10 @@
 
 ### মূল পরিবর্তন ও উন্নতি
 
-- **FPKGi JSON ক্র্যাশ সমাধান**: পোর্টাল, আর্কাইভ ও PKG পার্সারে UTF-8 সীমানা সুরক্ষা, `panic = "abort"` অপসারণ ও লগিং, উন্নত `parse_fpkgi_json` এবং `portalLoadSeq` রেস-গার্ড।
-- **RuTracker PS4 ভাষার নির্ভুল শনাক্তকরণ**: রুশ বা অজানা টপিকে ভুল `ENG` লেবেল বন্ধ (`RUS`, `ENG`, `FR`, `JPN`, `-`), হালনাগাদ ইনডেক্স ও `api.rutracker.cc` এনরিচমেন্ট।
-- **দ্রুত পোর্টাল লোডিং ও প্রতি ৫ মিনিটে ব্যাকগ্রাউন্ড সিঙ্ক**: শেয়ার্ড keep-alive HTTP ক্লায়েন্ট, ৩০ মিনিট রুট ক্যাশ, কম্প্রেসড ডিস্ক ক্যাশ `portals_catalog_cache.json.gz` এবং Windows ও Android-এ নীরব SSE আপডেট।
-- **৩-জোন পিনড পেজিনেশন ও পূর্ণ লেবেল**: রেঞ্জ, `20 / পৃষ্ঠা`, পূর্ববর্তী/পরবর্তী বোতাম ও দ্রুত পেজ-জাম্প; সব ১৬ ভাষায় পূর্ণ «ইনস্টলের পরে মুছুন» লেবেল।
-- **ট্রে ও টাস্কবার থেকে নিশ্চিত একক উইন্ডো পুনরুদ্ধার**: Windows-এ `Local\` Mutex, IPC ওয়েক ইভেন্ট, `AllowSetForegroundWindow` ও `SW_SHOW`/`SW_RESTORE`/`set_focus`, এবং Android-এ `onNewIntent`।
+- **উইন্ডো অনুযায়ী অ্যাডাপ্টিভ পেজিনেশন**: `RuTracker PS4`, `PS4 পোর্টাল` ও `FPKGi JSON`-এ ফাঁকা জায়গা দূর করতে `ResizeObserver` ও সাইডবার টগলের সাথে ডাইনামিক পেজ সাইজ।
+- **RuTracker PS4-এ কভার গ্রিড ভিউ**: সব ১৬ ভাষায় `কভার / তালিকা` সুইচার এবং পোর্টাল ক্যাশ ও `orbispatches.com` থেকে দ্রুত কভার লোডের জন্য `GET /api/title-cover`।
+- **ক্যাটালগ, বিবরণ ও কভার লোডিংয়ে বড় গতি বৃদ্ধি**: `chunked` রেসপন্সে তাৎক্ষণিক EOF সমাপ্তি (`is_chunked_body_complete`), ৩০ মিনিটের `DETAIL_CACHE`, ১০ মিনিটের নেগেটিভ ক্যাশ ও `Semaphore(8)`, ছবির জন্য আলাদা `localhost` সকেট পুল এবং ২ সেকেন্ডে `dlpsgame` ওয়ার্ম-আপ।
+- **ক্লোজ বোতাম `[X]`-এর নিশ্চিত তাৎক্ষণিক সাড়া**: সরাসরি WebView2 নেটিভ IPC (`with_ipc_handler` / `window.ipc.postMessage`), ট্রে অপশন চালু থাকলে সাথে সাথে ট্রে-তে হাইড এবং বন্ধ থাকলে তাৎক্ষণিক সম্পূর্ণ প্রস্থান, আর `.resize-grip.ne` আর `[X]` ঢাকবে না।
 
 </details>
 
@@ -189,11 +175,10 @@
 
 ### 主な変更と改善点
 
-- **FPKGi JSON 起動時クラッシュを修正**: ポータル/アーカイブ/PKG パーサー全体の UTF-8 境界スライスを安全化し、`panic = "abort"` を廃止してログ記録を追加。`parse_fpkgi_json` の互換性強化と `portalLoadSeq` によるタブ競合防止を実装。
-- **RuTracker PS4 の言語判定を正確化**: ロシア語・未指定トピックに対する誤った `ENG` 表示を廃止（`RUS`, `ENG`, `FR`, `JPN`, `-`）。同梱インデックスを更新し、`api.rutracker.cc` による自動補完を追加。
-- **ポータル高速化と 5 分間隔のサイレント増分同期**: keep-alive HTTP クライアントプール、30 分ルートキャッシュ、圧縮ディスクキャッシュ `portals_catalog_cache.json.gz`、Windows/Android 双方でのサイレント SSE 更新を実装。
-- **3 ゾーン固定ページネーションと完全ラベル**: 範囲表示、`20 / ページ`、前へ/次へボタン、ページ番号ジャンプを備えた下部固定バーに刷新。16 言語すべてで「インストール後に削除」を完全表示。
-- **トレイおよびタスクバーからの単一ウィンドウ復帰を保証**: Windows で `Local\` Mutex、IPC 起床イベント、`AllowSetForegroundWindow`、`SW_SHOW`/`SW_RESTORE`/`set_focus` を実装し、Android の `singleTask` に `onNewIntent` を追加。
+- **ウィンドウサイズ連動のアダプティブページネーション**: `RuTracker PS4`、`PS4ポータル`、`FPKGi JSON` で `ResizeObserver` とサイドバー開閉に応じて表示件数を自動計算し、下部バーまでの余白を解消。
+- **RuTracker PS4 のカバーグリッド表示**: 全 16 言語で `カバー / リスト` 切替を追加し、ポータルキャッシュと `orbispatches.com` を活用する `GET /api/title-cover` を実装。
+- **カタログ・詳細・カバー読み込みの大幅高速化**: `chunked` 応答の EOF 即時完了 (`is_chunked_body_complete`) により 10-12 秒の待機を解消。30 分 `DETAIL_CACHE`、10 分ネガティブキャッシュと `Semaphore(8)`、画像専用 `localhost` ソケットプール、起動 2 秒後の `dlpsgame` ウォームアップを追加。
+- **閉じるボタン `[X]` の即時動作を保証**: WebView2 ネイティブ IPC (`with_ipc_handler` / `window.ipc.postMessage`) へ移行し、トレイ格納が有効なら即時非表示、無効なら即時完全終了。`.resize-grip.ne` と `[X]` の重なりも解消。
 
 </details>
 
@@ -202,11 +187,10 @@
 
 ### 主要更新与改进
 
-- **修复打开 FPKGi JSON 时闪退的问题**: 在门户、压缩包和 PKG 解析器中全面加固 UTF-8 字符边界切片，移除 `panic = "abort"` 并增加崩溃日志记录，增强 `parse_fpkgi_json` 兼容性并加入 `portalLoadSeq` 标签页竞态保护。
-- **精准识别 RuTracker PS4 语言**: 新增 `detect_topic_language` 与 `api.rutracker.cc` 标题补全，杜绝将俄语或未知条目误标为 `ENG`（`RUS`, `ENG`, `FR`, `JPN`, `-`），并更新内置索引。
-- **门户加速与每 5 分钟静默后台增量同步**: 共享 keep-alive HTTP 客户端、30 分钟路由缓存、压缩磁盘缓存 `portals_catalog_cache.json.gz`，并在 Windows 和 Android 上通过 SSE 静默更新而不重置当前页和滚动位置。
-- **全新 3 区固定分页栏与完整标签**: 重构底部固定分页栏（范围与 `20 / 页`、上一页/下一页按钮及快速跳页输入框），并在全部 16 种语言中完整显示「安装后删除」。
-- **确保单实例并可靠从托盘和任务栏恢复窗口**: 在 Windows 中采用 `Local\` Mutex、IPC 唤醒事件、`AllowSetForegroundWindow` 与 `SW_SHOW`/`SW_RESTORE`/`set_focus`，并在 Android 中为 `singleTask` 添加 `onNewIntent`。
+- **自适应窗口分页，消除底部留白**: 在 `RuTracker PS4`、`PS4 门户` 和 `FPKGi JSON` 中通过 `ResizeObserver` 及侧边栏折叠自动计算每页数量，充分利用列表到分页栏之间的空间。
+- **RuTracker PS4 新增封面网格视图**: 全部 16 种语言新增 `封面 / 列表` 切换，并通过新增接口 `GET /api/title-cover` 复用门户缓存与 `orbispatches.com` 在线封面。
+- **大幅加快目录、详情与封面加载速度**: 为 `Transfer-Encoding: chunked` 响应增加 EOF 即时结束检测 (`is_chunked_body_complete`)，消除 10-12 秒尾延迟; 新增 30 分钟 `DETAIL_CACHE`、10 分钟失败缓存与 `Semaphore(8)`、独立 `localhost` 图片连接池以及启动 2 秒后 `dlpsgame` 后台预热。
+- **确保关闭按钮 `[X]` 即时响应**: 改用 WebView2 原生 IPC (`with_ipc_handler` / `window.ipc.postMessage`)，开启托盘最小化时立即隐藏至托盘，关闭时立即完全退出，并缩小 `.resize-grip.ne` 避免遮挡 `[X]`。
 
 </details>
 
@@ -214,9 +198,9 @@
 <summary><b>Файлы и вложения к релизу (нажмите, чтобы развернуть)</b></summary>
 
 - **Прикрепленные файлы**: Подписанные сборки доступны в секции **Assets** ниже:
-  - `STORM_PS4_PKG_SENDER_2.3.2_Setup.exe` (`73 665 072` байт) - SHA-256: `C566C0A6BB0292B34E0CAC844339A81FAB9A5076AB864585FB1024618DA4E40B`
-  - `STORM_PS4_PKG_SENDER_2.3.2_Portable.zip` (`19 839 664` байт) - SHA-256: `D80B6BF9530D451E83960BF1BEE4AE79F6D7C2F01A1008C6C354E6106CF2BE72`
-  - `STORM_PS4_PKG_SENDER_2.3.2.apk` (`20 377 615` байт) - SHA-256: `E99DF65C0C519EA52651C827BC0C6F49875FF09C86F72FE2C005686559FF6FE4`
+  - `STORM_PS4_PKG_SENDER_2.3.3_Setup.exe` (`73 835 568` байт) - SHA-256: `AED23CD01C778990E2CB52B4ED760BD984C6B050C8A910805340CC96486B7763`
+  - `STORM_PS4_PKG_SENDER_2.3.3_Portable.zip` (`20 009 982` байт) - SHA-256: `0EBC18D8254AF1444A1A78CC3C659600364EAA3E7946CCD48717D9D7CA4371E7`
+  - `STORM_PS4_PKG_SENDER_2.3.3.apk` (`20 398 462` байт) - SHA-256: `91EE0A5ECC1BEFC3162E5DE2C75A135C095AD670BB84F3D02DBA8746889EC57B`
 - **Контроль целостности**: Все бинарные файлы Windows подписаны сертификатом `CN=STORM TEAM, O=STORM TEAM` (`Valid`), Android APK подписан релизным ключом.
 - **Установка**: Скачайте соответствующий файл из списка Assets и выполните стандартную установку или распаковку.
 

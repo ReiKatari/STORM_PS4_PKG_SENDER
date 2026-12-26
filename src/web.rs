@@ -1,6 +1,8 @@
 //! Local axum HTTP + SSE server powering both Windows WebView2 and Android WebView shells.
+use std::collections::HashMap;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::time::{Duration, Instant};
 
 use axum::extract::{Path as AxPath, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, SET_COOKIE};
@@ -14,12 +16,12 @@ use futures_util::stream::unfold;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, Semaphore};
 use tower_http::cors::CorsLayer;
 
 use crate::embedded_fonts;
 use crate::ipc::{AppController, IpcResponse};
-use crate::services::cf_bypass;
+use crate::services::{cf_bypass, pkg, portals};
 
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
@@ -62,6 +64,43 @@ struct ImgProxyQuery {
     url: String,
     #[serde(default)]
     site: String,
+}
+
+#[derive(Deserialize)]
+struct TitleCoverQuery {
+    #[serde(default)]
+    tid: String,
+    #[serde(default)]
+    title: String,
+}
+
+static IMG_FAIL_CACHE: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
+static IMG_PROXY_SEM: OnceLock<Semaphore> = OnceLock::new();
+
+fn img_fail_cache() -> &'static RwLock<HashMap<String, Instant>> {
+    IMG_FAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn img_proxy_sem() -> &'static Semaphore {
+    IMG_PROXY_SEM.get_or_init(|| Semaphore::new(8))
+}
+
+fn is_img_failed_cached(key: &str) -> bool {
+    if let Ok(g) = img_fail_cache().read() {
+        if let Some(ts) = g.get(key) {
+            return ts.elapsed() < Duration::from_secs(600);
+        }
+    }
+    false
+}
+
+fn mark_img_failed(key: String) {
+    if let Ok(mut w) = img_fail_cache().write() {
+        if w.len() > 2000 {
+            w.clear();
+        }
+        w.insert(key, Instant::now());
+    }
 }
 
 fn check_auth(hdrs: &HeaderMap, q_tok: &str, expected: &str) -> bool {
@@ -122,7 +161,7 @@ async fn security_headers_mw(req: Request<axum::body::Body>, next: Next) -> Resp
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert(
         "content-security-policy",
-        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"),
+        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' http://localhost:* http://127.0.0.1:* data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"),
     );
     resp
 }
@@ -171,6 +210,7 @@ pub fn start_server(
             .route("/api/pkg-icon/{id}", get(handle_pkg_icon))
             .route("/api/save-icon/{tid}", get(handle_save_icon))
             .route("/api/img-proxy", get(handle_img_proxy))
+            .route("/api/title-cover", get(handle_title_cover))
             .layer(middleware::from_fn(security_headers_mw))
             .layer(cors)
             .with_state(st_c);
@@ -265,6 +305,51 @@ fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
     else { None }
 }
 
+fn img_cached_resp(ct: &'static str, bytes: Vec<u8>) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, ct)
+        .header(CACHE_CONTROL, "public, max-age=604800")
+        .body(axum::body::Body::from(bytes))
+        .unwrap()
+}
+
+async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_file: Option<&std::path::Path>) -> Option<(&'static str, Vec<u8>)> {
+    if is_img_failed_cached(u) {
+        return None;
+    }
+    let _permit = img_proxy_sem().acquire().await.ok()?;
+    if is_img_failed_cached(u) {
+        return None;
+    }
+    let referer = match site {
+        "dlpsgame" => "https://dlpsgame.com/",
+        "catorrent" => "https://catorrent.net/",
+        "ps4torrent" => "https://ps4torrent.net/",
+        "torfiles" => "https://torfiles.ru/",
+        "pshome" => "https://pshome.org/",
+        _ => "",
+    };
+    let ua = cf_bypass::DEFAULT_UA;
+    let mut extra: Vec<(&str, &str)> = vec![("User-Agent", ua)];
+    if !referer.is_empty() { extra.push(("Referer", referer)); }
+    if !cookie.trim().is_empty() { extra.push(("Cookie", cookie.trim())); }
+    if let Ok(Ok((200, bytes))) = tokio::time::timeout(
+        Duration::from_millis(4500),
+        cf_bypass::smart_fetch_bytes(u, &extra, "", true, 4),
+    ).await {
+        if let Some(ct) = detect_image_mime(&bytes) {
+            if let Some(cf) = cache_file {
+                if let Some(par) = cf.parent() { let _ = std::fs::create_dir_all(par); }
+                let _ = std::fs::write(cf, &bytes);
+            }
+            return Some((ct, bytes));
+        }
+    }
+    mark_img_failed(u.to_string());
+    None
+}
+
 async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQuery>) -> Response {
     let u = q.url.trim();
     if !(u.starts_with("https://") || u.starts_with("http://")) || is_ssrf_blocked(u) {
@@ -283,81 +368,80 @@ async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQu
     if let Some(ref cf) = cache_file {
         if let Ok(cached) = std::fs::read(cf) {
             if let Some(ct) = detect_image_mime(&cached) {
-                return Response::builder()
-                    .status(StatusCode::OK)
-                    .header(CONTENT_TYPE, ct)
-                    .header(CACHE_CONTROL, "public, max-age=604800")
-                    .body(axum::body::Body::from(cached))
-                    .unwrap();
+                return img_cached_resp(ct, cached);
             }
         }
     }
+    if let Some((ct, bytes)) = fetch_and_cache_portal_img(u, &q.site, &cookie, cache_file.as_deref()).await {
+        return img_cached_resp(ct, bytes);
+    }
+    bytes_resp("image/png", ICON_128_PNG.to_vec())
+}
 
-    let referer = match q.site.as_str() {
-        "dlpsgame" => "https://dlpsgame.com/",
-        "catorrent" => "https://catorrent.net/",
-        "ps4torrent" => "https://ps4torrent.net/",
-        "torfiles" => "https://torfiles.ru/",
-        "pshome" => "https://pshome.org/",
-        _ => "",
+async fn handle_title_cover(State(st): State<WebState>, Query(q): Query<TitleCoverQuery>) -> Response {
+    let tid = q.tid.trim().to_ascii_uppercase();
+    let title = q.title.trim();
+    let cache_dir = {
+        let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_ref().map(|c| c.icons_cache_dir())
     };
-    let ua = cf_bypass::DEFAULT_UA;
-    static IMG_PROXY_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-    let client = IMG_PROXY_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
-            .pool_max_idle_per_host(8)
-            .pool_idle_timeout(std::time::Duration::from_secs(90))
-            .tcp_nodelay(true)
-            .connect_timeout(std::time::Duration::from_secs(4))
-            .timeout(std::time::Duration::from_secs(6))
-            .build()
-            .unwrap_or_default()
-    });
-    {
-        let mut req = client.get(u).header(reqwest::header::USER_AGENT, ua);
-        if !referer.is_empty() {
-            req = req.header(reqwest::header::REFERER, referer);
+    let Some(cdir) = cache_dir else {
+        return bytes_resp("image/png", ICON_128_PNG.to_vec());
+    };
+    let valid_tid = tid.len() == 9 && tid.starts_with("CUSA") && tid[4..].chars().all(|c| c.is_ascii_digit());
+    if valid_tid {
+        let p = cdir.join(format!("{tid}.png"));
+        if let Ok(cached) = std::fs::read(&p) {
+            if let Some(ct) = detect_image_mime(&cached) {
+                return img_cached_resp(ct, cached);
+            }
         }
-        if !cookie.trim().is_empty() {
-            req = req.header(reqwest::header::COOKIE, cookie.trim());
+    }
+    let key_src = if valid_tid { tid.as_str() } else { title };
+    if key_src.is_empty() {
+        return bytes_resp("image/png", ICON_128_PNG.to_vec());
+    }
+    let rt_hash = format!("{:x}", Sha1::digest(key_src.to_ascii_lowercase().as_bytes()));
+    let rt_cache = cdir.join(format!("rt_{rt_hash}.img"));
+    if let Ok(cached) = std::fs::read(&rt_cache) {
+        if let Some(ct) = detect_image_mime(&cached) {
+            return img_cached_resp(ct, cached);
         }
-        if let Ok(resp) = req.send().await {
-            if resp.status().is_success() {
-                if let Ok(bytes) = resp.bytes().await {
-                    if let Some(ct) = detect_image_mime(&bytes) {
-                        if let Some(ref cf) = cache_file {
-                            if let Some(par) = cf.parent() { let _ = std::fs::create_dir_all(par); }
-                            let _ = std::fs::write(cf, &bytes);
-                        }
-                        return Response::builder()
-                            .status(StatusCode::OK)
-                            .header(CONTENT_TYPE, ct)
-                            .header(CACHE_CONTROL, "public, max-age=604800")
-                            .body(axum::body::Body::from(bytes.to_vec()))
-                            .unwrap();
-                    }
+    }
+    let fail_key = format!("rt:{rt_hash}");
+    if is_img_failed_cached(&fail_key) {
+        return bytes_resp("image/png", ICON_128_PNG.to_vec());
+    }
+    if let Some(cover_url) = portals::lookup_cached_cover_url(&tid, title) {
+        if !is_ssrf_blocked(&cover_url) {
+            let site_hint = if cover_url.contains("dlpsgame") { "dlpsgame" }
+                else if cover_url.contains("catorrent") { "catorrent" }
+                else if cover_url.contains("ps4torrent") { "ps4torrent" }
+                else if cover_url.contains("torfiles") { "torfiles" }
+                else if cover_url.contains("pshome") { "pshome" }
+                else { "" };
+            let cookie = {
+                let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+                g.as_ref().map(|c| c.get_site_cookie(site_hint)).unwrap_or_default()
+            };
+            if let Some((ct, bytes)) = fetch_and_cache_portal_img(&cover_url, site_hint, &cookie, Some(&rt_cache)).await {
+                return img_cached_resp(ct, bytes);
+            }
+        }
+    }
+    if valid_tid {
+        if let Ok(_permit) = img_proxy_sem().acquire().await {
+            if let Ok(Some(bytes)) = tokio::time::timeout(
+                Duration::from_millis(4500),
+                pkg::fetch_online_cover_png(&tid, &cdir),
+            ).await {
+                if let Some(ct) = detect_image_mime(&bytes) {
+                    return img_cached_resp(ct, bytes);
                 }
             }
         }
     }
-    // Fallback via Cloudflare TLS-split bypass (for pshome.org / dlpsgame.com / blocked CDNs)
-    let mut extra: Vec<(&str, &str)> = vec![("User-Agent", ua)];
-    if !referer.is_empty() { extra.push(("Referer", referer)); }
-    if !cookie.trim().is_empty() { extra.push(("Cookie", cookie.trim())); }
-    if let Ok((200, bytes)) = cf_bypass::smart_fetch_bytes(u, &extra, "", true, 8).await {
-        if let Some(ct) = detect_image_mime(&bytes) {
-            if let Some(ref cf) = cache_file {
-                if let Some(par) = cf.parent() { let _ = std::fs::create_dir_all(par); }
-                let _ = std::fs::write(cf, &bytes);
-            }
-            return Response::builder()
-                .status(StatusCode::OK)
-                .header(CONTENT_TYPE, ct)
-                .header(CACHE_CONTROL, "public, max-age=604800")
-                .body(axum::body::Body::from(bytes))
-                .unwrap();
-        }
-    }
+    mark_img_failed(fail_key);
     bytes_resp("image/png", ICON_128_PNG.to_vec())
 }
 

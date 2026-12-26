@@ -137,6 +137,7 @@ impl AppController {
                 let site = s("site");
                 let q = s("query");
                 let page = payload.get("page").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
+                let page_size = payload.get("pageSize").and_then(|v| v.as_u64()).unwrap_or(20) as usize;
                 let sub = s("subCat");
                 let (pshome_ck, cache_dir, first_flag) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -147,7 +148,7 @@ impl AppController {
                     )
                 };
                 first_flag.store(true, Ordering::Relaxed);
-                match portals::browse_portal_cached(&site, &q, page, &pshome_ck, &sub, &cache_dir).await {
+                match portals::browse_portal_cached(&site, &q, page, &pshome_ck, &sub, &cache_dir, page_size).await {
                     Ok((games, needs_auth, cached_total, updated_at, from_cache)) => IpcResponse::ok(json!({
                         "games": games,
                         "needsAuth": needs_auth,
