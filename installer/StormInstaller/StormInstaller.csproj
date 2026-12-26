@@ -6,9 +6,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>..\..\assets\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.3.1</Version>
-    <AssemblyVersion>2.3.1.0</AssemblyVersion>
-    <FileVersion>2.3.1.0</FileVersion>
+    <Version>2.3.2</Version>
+    <AssemblyVersion>2.3.2.0</AssemblyVersion>
+    <FileVersion>2.3.2.0</FileVersion>
     <AssemblyName>STORM_PS4_PKG_SENDER_$(Version)_Setup</AssemblyName>
     <AssemblyTitle>STORM PS4 PKG SENDER</AssemblyTitle>
     <Title>STORM PS4 PKG SENDER</Title>

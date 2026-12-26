@@ -17,28 +17,62 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::platform::windows::WindowExtWindows;
 use tao::window::{Icon, ResizeDirection, WindowBuilder};
 use tokio::sync::broadcast;
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND};
+use windows_sys::core::BOOL;
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
+    WAIT_OBJECT_0,
+};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent,
+    WaitForSingleObject,
+};
 use windows_sys::Win32::UI::HiDpi::{
     SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, FindWindowW, SetForegroundWindow, ShowWindow, MSGFLT_ALLOW,
-    SW_RESTORE,
+    AllowSetForegroundWindow, ChangeWindowMessageFilterEx, EnumWindows, GetWindowTextW, IsIconic,
+    MSGFLT_ALLOW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+const ASFW_ANY: u32 = u32::MAX;
+const SINGLE_INSTANCE_MUTEX: &str = "Local\\STORM_PS4_PKG_SENDER_SingleInstanceMutex";
+const SINGLE_INSTANCE_WAKE_EVENT: &str = "Local\\STORM_PS4_PKG_SENDER_WakeEvent";
 
 fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+}
+
+unsafe fn bring_window_to_front(hwnd: HWND) {
+    ShowWindow(hwnd, SW_SHOW);
+    if IsIconic(hwnd) != 0 {
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+    SetForegroundWindow(hwnd);
+}
+
+unsafe fn fallback_activate_existing_window() {
+    unsafe extern "system" fn enum_proc(hwnd: HWND, _lp: LPARAM) -> BOOL {
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if title.starts_with(APP_NAME) {
+                bring_window_to_front(hwnd);
+                return 0;
+            }
+        }
+        1
+    }
+    EnumWindows(Some(enum_proc), 0);
 }
 
 fn load_icon() -> Option<Icon> {
@@ -80,6 +114,9 @@ impl HostBridge for WinHost {
             }
             UserEvent::GoldHenUpdated => {
                 self.emit_sse("goldhen_updated", json!({}));
+            }
+            UserEvent::CatalogSynced { site, added, total, updated_at } => {
+                self.emit_sse("catalog_sync", json!({ "site": site, "added": added, "total": total, "updatedAt": updated_at }));
             }
             _ => {}
         }
@@ -211,24 +248,32 @@ impl HostBridge for WinHost {
 }
 
 fn main() {
-    unsafe {
+    let (single_instance_mutex_raw, wake_event_raw) = unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let app_id = wide("STORM.PS4_PKG_SENDER");
         let _ = SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr());
 
-        // Single Instance Mutex per STORM Standard
-        let mname = wide("Global\\STORM_PS4_PKG_SENDER_SingleInstanceMutex");
-        let _mutex = CreateMutexW(ptr::null(), 1, mname.as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            let title = wide(APP_NAME);
-            let existing = FindWindowW(ptr::null(), title.as_ptr());
-            if !existing.is_null() {
-                ShowWindow(existing, SW_RESTORE);
-                SetForegroundWindow(existing);
+        // Law 68: Single Instance Mutex + IPC wake-up event for tray/taskbar restore
+        let mname = wide(SINGLE_INSTANCE_MUTEX);
+        let wname = wide(SINGLE_INSTANCE_WAKE_EVENT);
+        let mutex = CreateMutexW(ptr::null(), 1, mname.as_ptr());
+        let err = GetLastError();
+        if err == ERROR_ALREADY_EXISTS || (mutex.is_null() && err == ERROR_ACCESS_DENIED) {
+            AllowSetForegroundWindow(ASFW_ANY);
+            let ev = OpenEventW(EVENT_MODIFY_STATE, 0, wname.as_ptr());
+            if !ev.is_null() {
+                SetEvent(ev);
+                CloseHandle(ev);
+            }
+            fallback_activate_existing_window();
+            if !mutex.is_null() {
+                CloseHandle(mutex);
             }
             return;
         }
-    }
+        let wake_event = CreateEventW(ptr::null(), 0, 0, wname.as_ptr());
+        (mutex as usize, wake_event as usize)
+    };
 
     let rt = Arc::new(tokio::runtime::Runtime::new().expect("tokio runtime"));
     let (events_tx, _) = broadcast::channel::<String>(256);
@@ -238,6 +283,23 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let paths = StoragePaths::resolve(None);
+    {
+        let panic_paths = paths.clone();
+        std::panic::set_hook(Box::new(move |info| {
+            let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+                (*s).to_string()
+            } else if let Some(s) = info.payload().downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "unknown panic".to_string()
+            };
+            let loc = info
+                .location()
+                .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+                .unwrap_or_else(|| "unknown location".to_string());
+            storage::append_log(&panic_paths, "PANIC", &format!("{payload} at {loc}"));
+        }));
+    }
     rutracker::load_delta_cache(&paths.icons_cache_dir);
     let host: Arc<dyn HostBridge> = Arc::new(WinHost { proxy: proxy.clone(), events_tx: events_tx.clone() });
     let ctrl = AppController::new(paths.clone(), None, host, rt.clone());
@@ -313,12 +375,28 @@ fn main() {
     }
 
     let quitting = Arc::new(Mutex::new(false));
+    if wake_event_raw != 0 {
+        let proxy_wake = proxy.clone();
+        let quitting_wake = Arc::clone(&quitting);
+        let _ = std::thread::Builder::new()
+            .name("storm-wake-listener".to_string())
+            .spawn(move || unsafe {
+                let handle = wake_event_raw as HANDLE;
+                while WaitForSingleObject(handle, INFINITE) == WAIT_OBJECT_0 {
+                    if *quitting_wake.lock().unwrap_or_else(|e| e.into_inner()) {
+                        break;
+                    }
+                    let _ = proxy_wake.send_event(UserEvent::TrayOpen);
+                }
+            });
+    }
     let _ = Size::Logical(LogicalSize::new(1280.0, 800.0));
     let main_window_id = window.id();
     let root_dir_for_kofi = paths.root_dir.clone();
     let mut kofi_popup: Option<(tao::window::Window, wry::WebView)> = None;
 
     event_loop.run(move |event, target, flow| {
+        let _keep_mutex = single_instance_mutex_raw;
         *flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
@@ -334,6 +412,9 @@ fn main() {
                 let is_quit = *quitting.lock().unwrap_or_else(|e| e.into_inner());
                 let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
                 if is_quit {
+                    if wake_event_raw != 0 {
+                        unsafe { SetEvent(wake_event_raw as HANDLE); }
+                    }
                     kofi_popup = None;
                     tray_handle.shutdown();
                     *flow = ControlFlow::Exit;
@@ -347,6 +428,7 @@ fn main() {
                 UserEvent::TrayOpen => {
                     window.set_visible(true);
                     window.set_minimized(false);
+                    unsafe { bring_window_to_front(hwnd as HWND); }
                     window.set_focus();
                 }
                 UserEvent::TrayCheckUpdates => {
@@ -361,6 +443,9 @@ fn main() {
                 }
                 UserEvent::TrayExit => {
                     *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                    if wake_event_raw != 0 {
+                        unsafe { SetEvent(wake_event_raw as HANDLE); }
+                    }
                     tray_handle.shutdown();
                     *flow = ControlFlow::Exit;
                 }
@@ -377,6 +462,9 @@ fn main() {
                     }
                     "force_quit" => {
                         *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
+                        if wake_event_raw != 0 {
+                            unsafe { SetEvent(wake_event_raw as HANDLE); }
+                        }
                         tray_handle.shutdown();
                         *flow = ControlFlow::Exit;
                     }

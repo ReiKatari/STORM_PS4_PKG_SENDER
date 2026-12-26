@@ -403,6 +403,12 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyImmersiveFullscreen()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         webView.evaluateJavascript("window.__stormBack && window.__stormBack()", null)

@@ -224,7 +224,11 @@ impl SfoDocument {
                     ml = (need + ((4 - (need % 4)) % 4)) as u32;
                 }
                 let max_str = (ml as usize).saturating_sub(1);
-                let clamped = &raw[..raw.len().min(max_str)];
+                let mut cut = raw.len().min(max_str);
+                while cut > 0 && !e.value_str.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                let clamped = &raw[..cut];
                 let mut b = clamped.to_vec();
                 b.push(0);
                 let actual = b.len() as u32;

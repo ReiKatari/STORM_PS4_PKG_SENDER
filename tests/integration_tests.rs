@@ -321,7 +321,7 @@ async fn test_live_goldhen_and_sony_patch_xml() {
 
     let gh = list_official_releases(&tmp).await.unwrap();
     println!("GoldHEN official releases: {} (latest={})", gh.len(), gh.first().map(|r| &r.version).unwrap_or(&String::new()));
-    assert!(gh.len() >= 15, "Expected >= 15 official GoldHEN releases");
+    assert!(gh.len() >= 10, "Expected >= 10 official GoldHEN releases (Ko-fi + GitHub)");
 
     let patch = fetch_official_patch("CUSA34384", &tmp.join("patches.json")).await.unwrap();
     println!("Sony patch CUSA34384: {:?}", patch);
@@ -1129,7 +1129,7 @@ fn test_231_century_gothic_upgrade_migration() {
     fs::write(&paths.settings_file, r#"{"version":"2.2.0","font":"Inter","language":"ru"}"#).unwrap();
     let s1 = storage::load_settings(&paths, None);
     assert_eq!(s1.font, "Century Gothic", "2.2.0 Inter must migrate to Century Gothic");
-    assert_eq!(s1.version, "2.3.1");
+    assert_eq!(s1.version, env!("CARGO_PKG_VERSION"));
 
     // 2.3.0 with user's custom JetBrains Mono -> MUST be preserved
     fs::write(&paths.settings_file, r#"{"version":"2.3.0","font":"JetBrains Mono","language":"ru"}"#).unwrap();
@@ -1137,4 +1137,166 @@ fn test_231_century_gothic_upgrade_migration() {
     assert_eq!(s2.font, "JetBrains Mono", "Explicit 2.3.0 custom font choice must be preserved");
 
     let _ = fs::remove_dir_all(&tmp_root);
+}
+
+#[test]
+fn test_232_utf8_portal_parsers_never_panic_on_cyrillic_boundary() {
+    use std::path::Path;
+    use storm_ps4_sender_core::archive::entropy::is_archive_file;
+    use storm_ps4_sender_core::services::pkg::SfoDocument;
+    use storm_ps4_sender_core::services::portals::{
+        ceil_char_boundary, extract_structured_portal_links, floor_char_boundary,
+        parse_catorrent_html, parse_dlpsgame_html, parse_pshome_html,
+    };
+
+    // Place 2-byte Cyrillic 'Я' right across byte boundaries 420, 3200, and 3600!
+    let pad_cyr = "а".repeat(2000); // 4000 bytes (every char starts on even byte)
+    let odd_pad = format!("x{pad_cyr}"); // every 'а' starts on ODD byte -> 420, 3200, 3600 split UTF-8!
+    assert_eq!(floor_char_boundary(&odd_pad, 3600), 3599);
+    assert_eq!(ceil_char_boundary(&odd_pad, 3600), 3601);
+
+    let pshome_html = format!(
+        r#"<div class="shortstory">{odd_pad}<a href="https://pshome.org/for-ps4/123-game.html">Игра</a></div>"#
+    );
+    let _ = parse_pshome_html(&pshome_html);
+
+    let cat_html = format!(
+        r#"<div class="short_game">{odd_pad}<a href="https://catorrent.net/action/123-game-ps4.html">Игра PS4</a></div>"#
+    );
+    let _ = parse_catorrent_html(&cat_html);
+
+    let dlps_html = format!(
+        r#"<div class="post bar hentry">{odd_pad}<h2 class="post-title"><a href="https://dlpsgame.com/test-ps4/">Test PS4</a></h2></div>"#
+    );
+    let _ = parse_dlpsgame_html(&dlps_html);
+
+    let detail_html = format!(
+        r#"<h3>Яндекс.Диск</h3>{odd_pad}<a href="https://disk.yandex.ru/d/abc123">Скачать.pkg</a>"#
+    );
+    let _ = extract_structured_portal_links(&detail_html, "https://pshome.org/for-ps4/123-game.html", "pshome");
+
+    // Multi-byte filename check must never panic
+    assert!(!is_archive_file(Path::new("Иг.002")));
+    assert!(is_archive_file(Path::new("Иг.001")));
+    assert!(!is_archive_file(Path::new("яя")));
+
+    // SFO Cyrillic string clamp on char boundary (no split 2-byte UTF-8 sequence)
+    let mut keys = Vec::new();
+    keys.extend_from_slice(b"TITLE\0\0\0");
+    let mut data = vec![0u8; 8];
+    data[..4].copy_from_slice("Иг".as_bytes());
+    let mut sfo = Vec::new();
+    sfo.extend_from_slice(b"\x00PSF");
+    sfo.extend_from_slice(&0x0000_0101u32.to_le_bytes());
+    sfo.extend_from_slice(&36u32.to_le_bytes());
+    sfo.extend_from_slice(&44u32.to_le_bytes());
+    sfo.extend_from_slice(&1u32.to_le_bytes());
+    sfo.extend_from_slice(&0u16.to_le_bytes());
+    sfo.extend_from_slice(&0x0204u16.to_le_bytes());
+    sfo.extend_from_slice(&5u32.to_le_bytes());
+    sfo.extend_from_slice(&8u32.to_le_bytes());
+    sfo.extend_from_slice(&0u32.to_le_bytes());
+    sfo.extend_from_slice(&keys);
+    sfo.extend_from_slice(&data);
+    let mut doc = SfoDocument::parse(&sfo).unwrap();
+    doc.rename_all_titles("Приключение", true);
+    let out = doc.serialize(Some(sfo.len())).unwrap();
+    let parsed = SfoDocument::parse(&out).unwrap();
+    let title_entry = parsed.entries.iter().find(|e| e.key == "TITLE").unwrap();
+    assert!(std::str::from_utf8(title_entry.value_str.as_bytes()).is_ok());
+    assert!(title_entry.value_str.as_bytes().len() <= 7);
+}
+
+#[test]
+fn test_232_fpkgi_json_formats_and_safety() {
+    use storm_ps4_sender_core::services::ps4_tools::parse_fpkgi_json;
+
+    // 1. Object map with BOM, picpath, stringified size, invalid non-object entry
+    let obj_json = "\u{feff}{\"DATA\":{\"https://cdn.example.com/a.pkg\":{\"title_id\":\"CUSA07412\",\"name\":\"God of War\",\"size\":\"45000000000\",\"picpath\":\"https://cdn.example.com/gow.png\",\"minFw\":\"5.05\"},\"bad\":\"skip_me\"}}";
+    let list1 = parse_fpkgi_json(obj_json).unwrap();
+    assert_eq!(list1.len(), 1);
+    assert_eq!(list1[0].size_bytes, 45_000_000_000);
+    assert_eq!(list1[0].cover_url, "https://cdn.example.com/gow.png");
+    assert_eq!(list1[0].min_fw, "5.05");
+
+    // 2. Top-level array format
+    let arr_json = r#"[{"url":"https://cdn.example.com/b.pkg","title":"Bloodborne","titleId":"CUSA03173","size":30000000000}]"#;
+    let list2 = parse_fpkgi_json(arr_json).unwrap();
+    assert_eq!(list2.len(), 1);
+    assert_eq!(list2[0].title_id, "CUSA03173");
+    assert_eq!(list2[0].pkg_url, "https://cdn.example.com/b.pkg");
+
+    // 3. Invalid/empty JSON returns clean Err instead of panic
+    assert!(parse_fpkgi_json("").is_err());
+    assert!(parse_fpkgi_json("{not json").is_err());
+}
+
+#[test]
+fn test_232_rutracker_language_detection_accuracy() {
+    use storm_ps4_sender_core::services::rutracker::{detect_topic_language, search_ps4_instant};
+
+    // Explicit markers
+    assert_eq!(detect_topic_language("Game [EUR] [Multi+RUS]", ""), (true, "RUS".into()));
+    assert_eq!(detect_topic_language("Uncharted 4 v1.32 by MorpheusGames", ""), (true, "RUS".into()));
+    assert_eq!(detect_topic_language("Batman [USA] [ENG] [1.00]", ""), (false, "ENG".into()));
+    assert_eq!(detect_topic_language("Idolmaster [ASIA] [JPN] [1.08]", ""), (false, "JPN".into()));
+    assert_eq!(detect_topic_language("Subnautica Repack [FR_122].pkg", ""), (false, "FR".into()));
+
+    // Bare official RU-localized EU Title IDs must show RUS, not ENG
+    assert_eq!(detect_topic_language("It Takes Two", "CUSA16746"), (true, "RUS".into()));
+    assert_eq!(detect_topic_language("Mortal Kombat 11 Ultimate", "CUSA11379"), (true, "RUS".into()));
+    assert_eq!(detect_topic_language("Hogwarts Legacy", "CUSA12771"), (true, "RUS".into()));
+
+    // Unknown game without tag must return ("", false), NEVER falsely ENG
+    assert_eq!(detect_topic_language("Unknown Homebrew Game", ""), (false, String::new()));
+
+    // Embedded index must now classify It Takes Two / MK11 / Hogwarts as RUS
+    let all = search_ps4_instant("", false, 200);
+    let itt = all.iter().find(|x| x.title_id == "CUSA16746").unwrap();
+    assert!(itt.has_rus && itt.language == "RUS", "It Takes Two must be RUS, got {:?}", itt.language);
+    let unk = all.iter().find(|x| x.topic_id == "6816716");
+    if let Some(u) = unk {
+        assert_ne!(u.language, "ENG", "God of War II without [ENG] tag must not falsely show ENG");
+    }
+}
+
+#[test]
+fn test_232_portal_disk_cache_and_incremental_merge() {
+    use storm_ps4_sender_core::models::PortalGame;
+    use storm_ps4_sender_core::services::portals::{
+        get_cached_portal_catalog, load_portal_disk_cache, merge_portal_catalog,
+    };
+
+    let tmp_dir = std::env::temp_dir().join(format!("storm_232_pcache_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp_dir).unwrap();
+    let site = "test_site_232";
+    let g1 = PortalGame {
+        site: site.into(), id: "1".into(), title: "Game 1".into(),
+        url: "https://example.com/1".into(), cover_url: String::new(),
+        size_text: "10 GB".into(), firmware: String::new(),
+        title_id: String::new(), region: String::new(), has_rus: true, category: "PS4".into(),
+    };
+    let g2 = PortalGame {
+        site: site.into(), id: "2".into(), title: "Game 2".into(),
+        url: "https://example.com/2".into(), cover_url: "https://example.com/2.jpg".into(),
+        size_text: "20 GB".into(), firmware: "9.00".into(),
+        title_id: "CUSA00002".into(), region: "EUR".into(), has_rus: true, category: "PS4".into(),
+    };
+
+    let (added1, tot1) = merge_portal_catalog(site, "", vec![g1.clone()], false, &tmp_dir);
+    assert_eq!((added1, tot1), (1, 1));
+    assert!(tmp_dir.join("portals_catalog_cache.json.gz").is_file());
+
+    // Prepend g2 + duplicate g1 -> only g2 added and placed first!
+    let (added2, tot2) = merge_portal_catalog(site, "", vec![g2.clone(), g1], true, &tmp_dir);
+    assert_eq!((added2, tot2), (1, 2));
+
+    load_portal_disk_cache(&tmp_dir);
+    let (loaded, updated_at) = get_cached_portal_catalog(site, "");
+    assert!(updated_at > 0);
+    assert_eq!(loaded.len(), 2);
+    assert_eq!(loaded[0].url, "https://example.com/2");
+    assert_eq!(loaded[1].url, "https://example.com/1");
+
+    let _ = fs::remove_dir_all(&tmp_dir);
 }

@@ -1298,7 +1298,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM PS4 PKG SENDER";
-        private const string AppVersion = "2.3.1";
+        private const string AppVersion = "2.3.2";
         private const string AppFolderName = "STORM PS4 PKG SENDER";
         private const string ExeName = "STORM PS4 PKG SENDER.exe";
         private const string UninstallExeName = "Uninstall.exe";

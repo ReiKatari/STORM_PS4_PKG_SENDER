@@ -45,6 +45,9 @@ impl HostBridge for AndroidHostBridge {
             UserEvent::KlogLine(v) => self.emit("klog_line", *v),
             UserEvent::BackportProgress { percent, stage } => self.emit("backport_progress", json!({ "percent": percent, "stage": stage })),
             UserEvent::GoldHenUpdated => self.emit("goldhen_updated", json!({})),
+            UserEvent::CatalogSynced { site, added, total, updated_at } => {
+                self.emit("catalog_sync", json!({ "site": site, "added": added, "total": total, "updatedAt": updated_at }));
+            }
             UserEvent::OpenKofiGoldHen { url, .. } => self.emit("action", json!({ "action": "openExternal", "url": url })),
             UserEvent::ExternalArg(s) => {
                 if s == "open_about" {

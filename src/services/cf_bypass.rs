@@ -8,7 +8,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock, RwLock};
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use flate2::read::GzDecoder;
@@ -35,6 +35,65 @@ pub const CF_EDGE_IPS: &[&str] = &[
 static DOH_CACHE: OnceLock<RwLock<HashMap<String, Vec<IpAddr>>>> = OnceLock::new();
 static PREFERRED_CF_EDGE: OnceLock<RwLock<String>> = OnceLock::new();
 static TLS_CONFIG: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+static SHARED_DOH_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static SHARED_DIRECT_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+static HOST_ROUTE_CACHE: OnceLock<RwLock<HashMap<String, (Instant, RouteMode)>>> = OnceLock::new();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RouteMode {
+    Direct,
+    CfTcp2Byte,
+    CfTlsRecordSniSplit,
+}
+
+const ROUTE_CACHE_TTL: Duration = Duration::from_secs(1800);
+
+fn route_cache() -> &'static RwLock<HashMap<String, (Instant, RouteMode)>> {
+    HOST_ROUTE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn get_cached_route(host: &str) -> Option<RouteMode> {
+    let g = route_cache().read().ok()?;
+    let (ts, mode) = g.get(host)?;
+    if ts.elapsed() < ROUTE_CACHE_TTL { Some(*mode) } else { None }
+}
+
+fn set_cached_route(host: &str, mode: RouteMode) {
+    if let Ok(mut w) = route_cache().write() {
+        w.insert(host.to_string(), (Instant::now(), mode));
+    }
+}
+
+fn evict_cached_route(host: &str) {
+    if let Ok(mut w) = route_cache().write() {
+        w.remove(host);
+    }
+}
+
+fn shared_client(use_doh: bool) -> Result<&'static reqwest::Client> {
+    let cell = if use_doh { &SHARED_DOH_CLIENT } else { &SHARED_DIRECT_CLIENT };
+    if let Some(c) = cell.get() {
+        return Ok(c);
+    }
+    let mut b = reqwest::Client::builder()
+        .pool_max_idle_per_host(8)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_nodelay(true)
+        .connect_timeout(Duration::from_secs(4))
+        .timeout(Duration::from_secs(15));
+    if use_doh {
+        b = b.dns_resolver(Arc::new(StormDohResolver));
+    }
+    let built = b.build()?;
+    let _ = cell.set(built);
+    Ok(cell.get().expect("shared client initialized"))
+}
+
+fn is_cf_challenge_body(bytes: &[u8]) -> bool {
+    let n = bytes.len().min(4096);
+    let head = String::from_utf8_lossy(&bytes[..n]);
+    head.contains("cf-challenge") || head.contains("Just a moment") || head.contains("challenges.cloudflare.com")
+}
 
 fn doh_cache() -> &'static RwLock<HashMap<String, Vec<IpAddr>>> {
     DOH_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
@@ -717,7 +776,9 @@ pub async fn cf_http_pipeline_tracker(host: &str, path_and_query: &str) -> Resul
     Err(anyhow!("CF tracker pipelining failed for {host}"))
 }
 
-/// Smart HTTP GET: tries Direct+DoH (fast 5s) -> CF Edge Tcp2Byte -> CF Edge TlsRecordSniSplit.
+/// Smart HTTP GET: uses pooled keep-alive client + cached winning route per host
+/// (30-min TTL): tries cached route first; on miss tries Direct+DoH (fast <=5s) ->
+/// CF Edge Tcp2Byte -> CF Edge TlsRecordSniSplit.
 pub async fn smart_fetch_bytes(
     url_str: &str,
     extra_headers: &[(&str, &str)],
@@ -731,44 +792,117 @@ pub async fn smart_fetch_bytes(
         if k.eq_ignore_ascii_case("cookie") { cookie = (*v).to_string(); }
         if k.eq_ignore_ascii_case("user-agent") { ua = (*v).to_string(); }
     }
-    if let Ok(client) = build_doh_client(proxy, &cookie, &ua, use_bypass, timeout_secs.min(9)) {
-        let mut req = client.get(url_str);
-        for (k, v) in extra_headers {
-            if !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("user-agent") {
-                req = req.header(*k, *v);
-            }
-        }
-        if let Ok(resp) = req.send().await {
-            let st = resp.status().as_u16();
-            if let Ok(bytes) = resp.bytes().await {
-                if !bytes.is_empty() && st != 0 {
-                    return Ok((st, bytes.to_vec()));
+    let parsed_opt = url::Url::parse(url_str).ok();
+    let host_key = parsed_opt.as_ref().and_then(|u| u.host_str()).unwrap_or("").to_ascii_lowercase();
+    let cached = if !host_key.is_empty() && proxy.trim().is_empty() && use_bypass {
+        get_cached_route(&host_key)
+    } else {
+        None
+    };
+
+    let try_direct = |t_secs: u64| {
+        let cookie_c = cookie.clone();
+        let ua_c = ua.clone();
+        async move {
+            let client_opt = if proxy.trim().is_empty() {
+                shared_client(use_bypass).ok().cloned()
+            } else {
+                build_doh_client(proxy, &cookie_c, &ua_c, use_bypass, t_secs).ok()
+            };
+            let client = client_opt.ok_or_else(|| anyhow!("client init failed"))?;
+            let mut req = client.get(url_str).timeout(Duration::from_secs(t_secs));
+            if proxy.trim().is_empty() {
+                req = req
+                    .header(reqwest::header::USER_AGENT, ua_c)
+                    .header(reqwest::header::ACCEPT_LANGUAGE, "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7");
+                if !cookie_c.trim().is_empty() {
+                    req = req.header(reqwest::header::COOKIE, cookie_c.trim());
                 }
             }
+            for (k, v) in extra_headers {
+                if !k.eq_ignore_ascii_case("cookie") && !k.eq_ignore_ascii_case("user-agent") {
+                    req = req.header(*k, *v);
+                }
+            }
+            let resp = req.send().await?;
+            let st = resp.status().as_u16();
+            let bytes = resp.bytes().await?;
+            if bytes.is_empty() || st == 0 {
+                return Err(anyhow!("empty response"));
+            }
+            Ok((st, bytes.to_vec()))
+        }
+    };
+
+    let try_cf_mode = |mode: TlsSplitMode| {
+        let parsed_c = parsed_opt.clone();
+        async move {
+            let parsed = parsed_c.as_ref().ok_or_else(|| anyhow!("Invalid URL: {url_str}"))?;
+            if parsed.scheme() != "https" {
+                return Err(anyhow!("CF TLS-split only applies to HTTPS: {url_str}"));
+            }
+            let host = parsed.host_str().ok_or_else(|| anyhow!("Missing host in {url_str}"))?;
+            let mut path_q = parsed.path().to_string();
+            if path_q.is_empty() { path_q.push('/'); }
+            if let Some(q) = parsed.query() {
+                path_q.push('?');
+                path_q.push_str(q);
+            }
+            let mut hdrs: Vec<(&str, &str)> = extra_headers.to_vec();
+            if !hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept-encoding")) {
+                hdrs.push(("Accept-Encoding", "gzip"));
+            }
+            let r = cf_https_request("GET", host, &path_q, &hdrs, &[], mode, timeout_secs, true).await?;
+            if r.status > 0 && !r.body.is_empty() {
+                Ok((r.status, r.body))
+            } else {
+                Err(anyhow!("empty CF response"))
+            }
+        }
+    };
+
+    let is_clean_ok = |st: u16, bytes: &[u8]| {
+        matches!(st, 200 | 206 | 301 | 302) && !is_cf_challenge_body(bytes)
+    };
+
+    let mut order = Vec::with_capacity(3);
+    if let Some(cm) = cached {
+        order.push(cm);
+    }
+    for m in [RouteMode::Direct, RouteMode::CfTcp2Byte, RouteMode::CfTlsRecordSniSplit] {
+        if !order.contains(&m) {
+            order.push(m);
         }
     }
-    if !use_bypass || !proxy.trim().is_empty() {
-        return Err(anyhow!("Direct/DoH request failed for {url_str}"));
-    }
-    let parsed = url::Url::parse(url_str)?;
-    if parsed.scheme() != "https" {
-        return Err(anyhow!("CF TLS-split only applies to HTTPS: {url_str}"));
-    }
-    let host = parsed.host_str().ok_or_else(|| anyhow!("Missing host in {url_str}"))?;
-    let mut path_q = parsed.path().to_string();
-    if path_q.is_empty() { path_q.push('/'); }
-    if let Some(q) = parsed.query() {
-        path_q.push('?');
-        path_q.push_str(q);
-    }
-    let mut hdrs: Vec<(&str, &str)> = extra_headers.to_vec();
-    if !hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept-encoding")) {
-        hdrs.push(("Accept-Encoding", "gzip"));
-    }
-    for mode in [TlsSplitMode::Tcp2Byte, TlsSplitMode::TlsRecordSniSplit] {
-        if let Ok(r) = cf_https_request("GET", host, &path_q, &hdrs, &[], mode, timeout_secs, true).await {
-            if r.status > 0 && !r.body.is_empty() {
-                return Ok((r.status, r.body));
+
+    for (idx, mode) in order.into_iter().enumerate() {
+        if !use_bypass || !proxy.trim().is_empty() {
+            if mode != RouteMode::Direct { continue; }
+            return try_direct(timeout_secs.min(9)).await;
+        }
+        let res = match mode {
+            RouteMode::Direct => try_direct(timeout_secs.min(5)).await,
+            RouteMode::CfTcp2Byte => try_cf_mode(TlsSplitMode::Tcp2Byte).await,
+            RouteMode::CfTlsRecordSniSplit => try_cf_mode(TlsSplitMode::TlsRecordSniSplit).await,
+        };
+        match res {
+            Ok((st, bytes)) => {
+                if is_clean_ok(st, &bytes) && !host_key.is_empty() {
+                    set_cached_route(&host_key, mode);
+                    return Ok((st, bytes));
+                }
+                if idx == 0 && cached.is_some() {
+                    evict_cached_route(&host_key);
+                }
+                // Keep trying other routes if challenge/403; return if last route
+                if mode == RouteMode::CfTlsRecordSniSplit {
+                    return Ok((st, bytes));
+                }
+            }
+            Err(_) => {
+                if idx == 0 && cached.is_some() {
+                    evict_cached_route(&host_key);
+                }
             }
         }
     }

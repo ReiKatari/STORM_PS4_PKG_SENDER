@@ -356,7 +356,7 @@ pub async fn list_official_releases(storage_dir: &Path) -> Result<Vec<GoldHenRel
     if gh_releases.is_none() {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
-            .user_agent("STORM-PS4-PKG-SENDER/2.3.1")
+            .user_agent("STORM-PS4-PKG-SENDER/2.3.2")
             .build()?;
 
         match client.get(GOLDHEN_API_URL).send().await {
@@ -486,7 +486,7 @@ pub async fn download_and_extract_goldhen(
                 attempt.error("Redirect outside official GoldHEN hosts blocked")
             }
         }))
-        .user_agent("STORM-PS4-PKG-SENDER/2.3.1")
+        .user_agent("STORM-PS4-PKG-SENDER/2.3.2")
         .build()?;
 
     let resp = client.get(download_url).send().await?;

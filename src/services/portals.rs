@@ -7,7 +7,7 @@
 //! Includes 5-minute TTL cache for instant tab switching and pagination.
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -15,8 +15,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use base64::Engine;
+use flate2::read::GzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use futures_util::StreamExt;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Semaphore;
 
@@ -26,9 +30,219 @@ use crate::services::rutracker::extract_cloud_links;
 
 const UA: &str = cf_bypass::DEFAULT_UA;
 const CACHE_TTL: Duration = Duration::from_secs(300);
+const MAX_CATALOG_ITEMS: usize = 400;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalCatalogEntry {
+    pub updated_at: i64,
+    pub games: Vec<PortalGame>,
+}
 
 type PortalCacheKey = (String, String, u32, String);
 static PORTAL_CACHE: OnceLock<RwLock<HashMap<PortalCacheKey, (Instant, Vec<PortalGame>)>>> = OnceLock::new();
+static PORTAL_DISK_CACHE: OnceLock<RwLock<HashMap<String, PortalCatalogEntry>>> = OnceLock::new();
+
+pub fn floor_char_boundary(s: &str, idx: usize) -> usize {
+    if idx >= s.len() {
+        return s.len();
+    }
+    let mut i = idx;
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+pub fn ceil_char_boundary(s: &str, idx: usize) -> usize {
+    if idx >= s.len() {
+        return s.len();
+    }
+    let mut i = idx;
+    while i < s.len() && !s.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
+fn portal_disk_cache() -> &'static RwLock<HashMap<String, PortalCatalogEntry>> {
+    PORTAL_DISK_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn catalog_key(site: &str, sub_cat: &str) -> String {
+    format!("{}:{}", site.trim().to_ascii_lowercase(), sub_cat.trim().to_ascii_lowercase())
+}
+
+pub fn load_portal_disk_cache(cache_dir: &Path) {
+    let p = cache_dir.join("portals_catalog_cache.json.gz");
+    let Ok(bytes) = fs::read(&p) else { return; };
+    let mut gz = GzDecoder::new(&bytes[..]);
+    let mut raw = String::new();
+    if gz.read_to_string(&mut raw).is_err() {
+        return;
+    }
+    if let Ok(map) = serde_json::from_str::<HashMap<String, PortalCatalogEntry>>(&raw) {
+        if let Ok(mut w) = portal_disk_cache().write() {
+            *w = map;
+        }
+    }
+}
+
+pub fn save_portal_disk_cache(cache_dir: &Path) {
+    let Ok(g) = portal_disk_cache().read() else { return; };
+    let Ok(json_bytes) = serde_json::to_vec(&*g) else { return; };
+    drop(g);
+    let _ = fs::create_dir_all(cache_dir);
+    let dst = cache_dir.join("portals_catalog_cache.json.gz");
+    let tmp = cache_dir.join("portals_catalog_cache.json.gz.tmp");
+    let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
+    if enc.write_all(&json_bytes).is_ok() {
+        if let Ok(compressed) = enc.finish() {
+            if fs::write(&tmp, compressed).is_ok() {
+                let _ = fs::rename(&tmp, &dst);
+            }
+        }
+    }
+}
+
+pub fn get_cached_portal_catalog(site: &str, sub_cat: &str) -> (Vec<PortalGame>, i64) {
+    let key = catalog_key(site, sub_cat);
+    if let Ok(g) = portal_disk_cache().read() {
+        if let Some(entry) = g.get(&key) {
+            return (entry.games.clone(), entry.updated_at);
+        }
+    }
+    (Vec::new(), 0)
+}
+
+/// Merges incoming portal games into the persistent disk catalog (dedups by URL, caps at 400).
+/// Returns `(added_count, total_count)`. Persists to disk only when `added > 0 || updated > 0`.
+pub fn merge_portal_catalog(
+    site: &str,
+    sub_cat: &str,
+    incoming: Vec<PortalGame>,
+    prepend: bool,
+    cache_dir: &Path,
+) -> (usize, usize) {
+    if incoming.is_empty() {
+        let (_, _) = get_cached_portal_catalog(site, sub_cat);
+        let total = portal_disk_cache()
+            .read()
+            .ok()
+            .and_then(|g| g.get(&catalog_key(site, sub_cat)).map(|e| e.games.len()))
+            .unwrap_or(0);
+        return (0, total);
+    }
+    let key = catalog_key(site, sub_cat);
+    let now = chrono::Utc::now().timestamp();
+    let (added, updated, total) = {
+        let Ok(mut w) = portal_disk_cache().write() else { return (0, 0); };
+        let entry = w.entry(key).or_default();
+        let mut by_url: HashMap<String, usize> = entry
+            .games
+            .iter()
+            .enumerate()
+            .map(|(i, g)| (g.url.clone(), i))
+            .collect();
+        let mut new_items = Vec::new();
+        let mut added = 0usize;
+        let mut updated = 0usize;
+        for g in incoming {
+            if let Some(&idx) = by_url.get(&g.url) {
+                let dst = &mut entry.games[idx];
+                if dst.cover_url.is_empty() && !g.cover_url.is_empty() {
+                    dst.cover_url = g.cover_url;
+                    updated += 1;
+                }
+                if dst.title_id.is_empty() && !g.title_id.is_empty() {
+                    dst.title_id = g.title_id;
+                    updated += 1;
+                }
+                if dst.firmware.is_empty() && !g.firmware.is_empty() {
+                    dst.firmware = g.firmware;
+                    updated += 1;
+                }
+            } else {
+                by_url.insert(g.url.clone(), usize::MAX);
+                new_items.push(g);
+                added += 1;
+            }
+        }
+        if !new_items.is_empty() {
+            if prepend {
+                new_items.append(&mut entry.games);
+                entry.games = new_items;
+            } else {
+                entry.games.append(&mut new_items);
+            }
+            if entry.games.len() > MAX_CATALOG_ITEMS {
+                entry.games.truncate(MAX_CATALOG_ITEMS);
+            }
+        }
+        if added > 0 || updated > 0 {
+            entry.updated_at = now;
+        }
+        (added, updated, entry.games.len())
+    };
+    if added > 0 || updated > 0 {
+        save_portal_disk_cache(cache_dir);
+    }
+    (added, total)
+}
+
+/// Lightweight incremental sync: fetches ONLY page 1 (1 HTTP request) for a single portal.
+pub async fn sync_portal_incremental(
+    site: &str,
+    sub_cat: &str,
+    pshome_cookie: &str,
+    cache_dir: &Path,
+) -> Result<(usize, usize)> {
+    let fetched = match site {
+        "catorrent" => {
+            let (st, html) = cf_bypass::smart_fetch_text("https://catorrent.net/torrent/platform/playstation%204/", &[], "", true, 10).await?;
+            if st != 200 { return Err(anyhow!("catorrent HTTP {st}")); }
+            parse_catorrent_html(&html)
+        }
+        "ps4torrent" => {
+            let (st, html) = cf_bypass::smart_fetch_text("https://ps4torrent.net/", &[], "", true, 10).await?;
+            if st != 200 { return Err(anyhow!("ps4torrent HTTP {st}")); }
+            parse_ps4torrent_html(&html)
+        }
+        "torfiles" => {
+            let (st, html) = cf_bypass::smart_fetch_text("https://torfiles.ru/load/playstation/playstation_4/57", &[], "", true, 10).await?;
+            if st != 200 { return Err(anyhow!("torfiles HTTP {st}")); }
+            parse_torfiles_html(&html)
+        }
+        "dlpsgame" => {
+            let (st, html) = cf_bypass::smart_fetch_text("https://dlpsgame.com/category/ps4/", &[], "", true, 10).await?;
+            if st != 200 { return Err(anyhow!("dlpsgame HTTP {st}")); }
+            parse_dlpsgame_html(&html)
+        }
+        "pshome" => {
+            if pshome_cookie.trim().is_empty() {
+                return Ok((0, get_cached_portal_catalog("pshome", sub_cat).0.len()));
+            }
+            let base_cat = match sub_cat {
+                "games" => "https://pshome.org/for-ps4/games-pkg-ps4/",
+                "rip" => "https://pshome.org/for-ps4/igry-v-pkg-rip-dlya-ps4/",
+                "ps2" => "https://pshome.org/for-ps4/igry-ps2-dlya-ps4/",
+                "vr" => "https://pshome.org/for-ps4/igry-ps-vr-dlya-ps4/",
+                "excl" => "https://pshome.org/for-ps4/igry-eksklyuzivy-dlya-ps4/",
+                "two" => "https://pshome.org/for-ps4/games-for-two-for-ps4/",
+                _ => "https://pshome.org/for-ps4/",
+            };
+            let (st, html) = cf_bypass::smart_fetch_text(base_cat, &[("Cookie", pshome_cookie)], "", true, 10).await?;
+            if st != 200 { return Err(anyhow!("pshome HTTP {st}")); }
+            let logged_in = html.contains("action=logout") || html.contains("do=pm") || pshome_cookie.contains("dle_user_id=");
+            if !logged_in {
+                return Ok((0, get_cached_portal_catalog("pshome", sub_cat).0.len()));
+            }
+            parse_pshome_html(&html)
+        }
+        _ => return Err(anyhow!("Unknown portal: {site}")),
+    };
+    Ok(merge_portal_catalog(site, sub_cat, fetched, true, cache_dir))
+}
 
 fn portal_cache() -> &'static RwLock<HashMap<PortalCacheKey, (Instant, Vec<PortalGame>)>> {
     PORTAL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
@@ -136,6 +350,43 @@ fn is_rus_hint(text: &str) -> bool {
     up.contains("RUS") || up.contains("RUSSOUND") || text.contains("Рус") || text.contains("рус")
 }
 
+pub async fn browse_portal_cached(
+    site: &str,
+    query: &str,
+    page: u32,
+    pshome_cookie: &str,
+    sub_cat: &str,
+    cache_dir: &Path,
+) -> Result<(Vec<PortalGame>, bool, usize, i64, bool)> {
+    let p = page.max(1);
+    let q_clean = query.trim().to_string();
+    let is_empty_q = q_clean.is_empty();
+
+    if site == "pshome" && pshome_cookie.trim().is_empty() {
+        return Ok((Vec::new(), true, 0, 0, false));
+    }
+
+    if is_empty_q {
+        let (cached_all, updated_at) = get_cached_portal_catalog(site, sub_cat);
+        let win_start = ((p - 1) as usize) * 20;
+        let win_end = win_start + 20;
+        if cached_all.len() >= win_end {
+            let slice = cached_all[win_start..win_end].to_vec();
+            return Ok((slice, false, cached_all.len(), updated_at, true));
+        }
+    }
+
+    let (games, needs_auth) = browse_portal(site, &q_clean, p, pshome_cookie, sub_cat).await?;
+    let mut cached_total = games.len();
+    let mut updated_at = chrono::Utc::now().timestamp();
+    if is_empty_q && !needs_auth && !games.is_empty() {
+        let (_, tot) = merge_portal_catalog(site, sub_cat, games.clone(), p == 1, cache_dir);
+        cached_total = tot;
+        updated_at = get_cached_portal_catalog(site, sub_cat).1;
+    }
+    Ok((games, needs_auth, cached_total, updated_at, false))
+}
+
 pub async fn browse_portal(
     site: &str,
     query: &str,
@@ -179,7 +430,7 @@ pub async fn fetch_portal_detail(site: &str, url: &str, pshome_cookie: &str, dlp
 }
 
 // ---------- 1. catorrent.net (PS4 ONLY, per-card `.short_game` parser, 2 pages parallel) ----------
-fn parse_catorrent_html(html: &str) -> Vec<PortalGame> {
+pub fn parse_catorrent_html(html: &str) -> Vec<PortalGame> {
     static LINK_RE: OnceLock<Regex> = OnceLock::new();
     static IMG_RE: OnceLock<Regex> = OnceLock::new();
     static TITLE_RE: OnceLock<Regex> = OnceLock::new();
@@ -193,7 +444,7 @@ fn parse_catorrent_html(html: &str) -> Vec<PortalGame> {
     let mut out = Vec::new();
     for block in html.split(r#"class="short_game""#).skip(1) {
         let end = block.find(r#"class="short_game""#).unwrap_or(block.len().min(3200));
-        let card = &block[..end.min(3200)];
+        let card = &block[..floor_char_boundary(block, end.min(3200))];
         let Some(u_cap) = link_re.captures(card) else { continue };
         let url = u_cap[1].to_string();
         let cover = img_re.captures(card).map(|c| abs_url("https://catorrent.net", &c[1])).unwrap_or_default();
@@ -385,8 +636,9 @@ fn classify_link_kind(url: &str, label: &str, is_browser_page: bool) -> &'static
 }
 
 fn nearest_section_context(html: &str, byte_pos: usize) -> String {
-    let start = byte_pos.saturating_sub(420);
-    let slice = &html[start..byte_pos];
+    let start = ceil_char_boundary(html, byte_pos.saturating_sub(420));
+    let end = floor_char_boundary(html, byte_pos);
+    let slice = if start <= end { &html[start..end] } else { "" };
     static SEC_RE: OnceLock<Regex> = OnceLock::new();
     let re = SEC_RE.get_or_init(|| {
         Regex::new(r#"(?is)<(?:h[1-5]|strong|b|summary|caption)[^>]*>(.*?)</(?:h[1-5]|strong|b|summary|caption)>|class=["'][^"']*(?:title_spoiler|spoiler_title)[^"']*["'][^>]*>([^<]+)"#).unwrap()
@@ -994,7 +1246,7 @@ pub async fn pshome_login(username: &str, password: &str) -> Result<String> {
     Err(anyhow!("pshome_auth_failed"))
 }
 
-fn parse_pshome_html(html: &str) -> Vec<PortalGame> {
+pub fn parse_pshome_html(html: &str) -> Vec<PortalGame> {
     static LINK_RE: OnceLock<Regex> = OnceLock::new();
     static IMG_RE: OnceLock<Regex> = OnceLock::new();
     static TITLE_RE: OnceLock<Regex> = OnceLock::new();
@@ -1014,7 +1266,7 @@ fn parse_pshome_html(html: &str) -> Vec<PortalGame> {
     };
 
     for chunk in chunks {
-        let card = &chunk[..chunk.len().min(3600)];
+        let card = &chunk[..floor_char_boundary(chunk, 3600)];
         let Some(lc) = link_re.captures(card) else { continue };
         let url = lc[1].to_string();
         if !seen.insert(url.clone()) { continue; }
@@ -1143,7 +1395,7 @@ async fn detail_pshome(url: &str, cookie: &str) -> Result<PortalDetail> {
 }
 
 // ---------- 5. dlpsgame.com (Fast HTML Per-Card Multi-Page + Tiny WP-JSON Fallback) ----------
-fn parse_dlpsgame_html(html: &str) -> Vec<PortalGame> {
+pub fn parse_dlpsgame_html(html: &str) -> Vec<PortalGame> {
     static LINK_TITLE_RE: OnceLock<Regex> = OnceLock::new();
     static IMG_RE: OnceLock<Regex> = OnceLock::new();
 
@@ -1155,7 +1407,7 @@ fn parse_dlpsgame_html(html: &str) -> Vec<PortalGame> {
     let mut out = Vec::new();
     for block in html.split(r#"class="post bar hentry""#).skip(1) {
         let end = block.find(r#"class="post bar hentry""#).unwrap_or(block.len().min(3200));
-        let card = &block[..end.min(3200)];
+        let card = &block[..floor_char_boundary(block, end.min(3200))];
         let Some(lt) = lt_re.captures(card) else { continue };
         let url = lt[1].to_string();
         let title = strip_tags(&lt[2]);

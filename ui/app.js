@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.3.1 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.3.2 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.3.1",
+    version: "2.3.2",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -50,6 +50,7 @@
   let portalHasMore = true;
   let portalLastQuery = "";
   let portalLoading = false;
+  let portalLoadSeq = 0;
   let pshomeSubCat = "";
   let fpkgiPage = 1;
   let savesCache = [];
@@ -375,7 +376,7 @@
     };
   }
 
-  function renderPaginationBar(mountId, currentPage, totalPages, totalItems, hasMoreRemote, onPageChange) {
+  function renderPaginationBar(mountId, currentPage, totalPages, totalItems, hasMoreRemote, onPageChange, isLoading = false) {
     const el = $(mountId);
     if (!el) return;
     const tp = Math.max(1, Number(totalPages || 1));
@@ -384,10 +385,10 @@
     const from = total === 0 ? 0 : (cp - 1) * PAGE_SIZE + 1;
     const to = Math.min(total, cp * PAGE_SIZE);
     const totalDisp = hasMoreRemote ? `${total}+` : String(total);
-    const infoTxt = `${from}-${to} ${t("pg_of")} ${totalDisp} ${t("pg_items")} · ${t("pg_page_of")} ${cp} / ${hasMoreRemote ? `${tp}+` : tp} · ${PAGE_SIZE} ${t("pg_per_page")}`;
+    const infoTxt = `${t("pg_showing")} ${from}-${to} ${t("pg_of")} ${totalDisp} ${t("pg_items")}`;
     const pages = [];
-    const winStart = Math.max(1, cp - 3);
-    const winEnd = Math.min(tp, cp + 3);
+    const winStart = Math.max(1, cp - 2);
+    const winEnd = Math.min(tp, cp + 2);
     if (winStart > 1) pages.push(1);
     if (winStart > 2) pages.push("...");
     for (let p = winStart; p <= winEnd; p++) pages.push(p);
@@ -395,17 +396,27 @@
     if (winEnd < tp) pages.push(tp);
     const canPrev = cp > 1;
     const canNext = cp < tp || !!hasMoreRemote;
+    const nextLbl = isLoading ? `${esc(t("pg_next"))} ...` : `${esc(t("pg_next"))} &rsaquo;`;
     el.innerHTML = `
-      <span class="pg-info">${esc(infoTxt)}</span>
-      <div class="pg-pages">
+      <div class="pg-left">
+        <span class="pg-info">${esc(infoTxt)}</span>
+        <span class="pg-pill-meta">${PAGE_SIZE} / ${esc(t("pg_per_page"))}</span>
+      </div>
+      <div class="pg-center">
         <button type="button" class="pg-btn" data-pg="1" ${canPrev ? "" : "disabled"} title="1">&laquo;</button>
-        <button type="button" class="pg-btn" data-pg="${cp - 1}" ${canPrev ? "" : "disabled"}>&lsaquo;</button>
+        <button type="button" class="pg-btn pg-nav" data-pg="${cp - 1}" ${canPrev ? "" : "disabled"}>&lsaquo; ${esc(t("pg_prev"))}</button>
         ${pages.map(p => p === "..."
-          ? `<span class="muted" style="padding:0 3px">...</span>`
+          ? `<span class="pg-ellipsis">...</span>`
           : `<button type="button" class="pg-btn ${p === cp ? "active" : ""}" data-pg="${p}">${p}</button>`
         ).join("")}
-        <button type="button" class="pg-btn" data-pg="${cp + 1}" ${canNext ? "" : "disabled"}>&rsaquo;</button>
-        <button type="button" class="pg-btn" data-pg="${tp}" ${(!hasMoreRemote && cp < tp) ? "" : "disabled"}>&raquo;</button>
+        <button type="button" class="pg-btn pg-nav" data-pg="${cp + 1}" ${canNext ? "" : "disabled"}>${nextLbl}</button>
+        <button type="button" class="pg-btn" data-pg="${tp}" ${(!hasMoreRemote && cp < tp) ? "" : "disabled"} title="${tp}">&raquo;</button>
+      </div>
+      <div class="pg-right">
+        <span class="pg-jump-lbl">${esc(t("pg_jump_lbl"))}</span>
+        <input type="number" min="1" max="${hasMoreRemote ? 9999 : tp}" value="${cp}" class="pg-jump-input" data-pg-jump="1"/>
+        <span class="muted mono" style="font-size:11px">/ ${hasMoreRemote ? `${tp}+` : tp}</span>
+        <button type="button" class="pg-btn" data-pg-go="1">&rarr;</button>
       </div>`;
     el.querySelectorAll("[data-pg]").forEach(btn => {
       btn.onclick = () => {
@@ -413,6 +424,16 @@
         if (target >= 1 && target !== cp) onPageChange(target);
       };
     });
+    const jumpIn = el.querySelector("[data-pg-jump]");
+    const jumpBtn = el.querySelector("[data-pg-go]");
+    const doJump = () => {
+      if (!jumpIn) return;
+      const raw = Number(jumpIn.value || cp);
+      const target = hasMoreRemote ? Math.max(1, raw) : Math.max(1, Math.min(tp, raw));
+      if (target !== cp) onPageChange(target);
+    };
+    if (jumpBtn) jumpBtn.onclick = doJump;
+    if (jumpIn) jumpIn.onkeydown = ev => { if (ev.key === "Enter") doJump(); };
   }
 
   // Live Appearance Preview updater (STORM LIMITS 1-to-1)
@@ -1457,7 +1478,7 @@
         <td><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
         <td class="c-center mono">${esc(h.titleId || "-")}</td>
         <td class="c-center mono">${esc(h.firmware || "-")}</td>
-        <td class="c-center">${h.hasRus ? '<span class="badge ok">RUS</span>' : '<span class="badge">ENG</span>'}</td>
+        <td class="c-center">${(h.hasRus || h.language === "RUS") ? '<span class="badge ok">RUS</span>' : h.language ? `<span class="badge">${esc(h.language)}</span>` : '<span class="muted">-</span>'}</td>
         <td class="c-center mono nowrap">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
         <td class="c-center mono">${h.seeds || 0}</td>
         <td class="c-center nowrap"><div class="act-row">
@@ -1629,13 +1650,19 @@
 
   async function loadFpkgiFeed() {
     const src = $("fpkgiSourceInput").value.trim();
-    if (!src) return;
+    if (!src) {
+      toast("info", t("fpkgi_ph"));
+      return;
+    }
     const grid = $("portalGrid");
     grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
     const r = await ipc("fpkgi_load", { source: src });
-    if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(r.error)}</div>`; return; }
+    if (!r.ok) { grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`; return; }
     fpkgiCache = r.data || [];
     fpkgiPage = 1;
+    const prevUrls = Array.isArray(state.settings.fpkgiFeedUrls) ? state.settings.fpkgiFeedUrls.filter(x => x && x !== src) : [];
+    state.settings.fpkgiFeedUrls = [src].concat(prevUrls).slice(0, 10);
+    ipc("save_settings", { fpkgiFeedUrls: state.settings.fpkgiFeedUrls });
     toast("ok", `${t("fpkgi_loaded")} ${fpkgiCache.length}`);
     renderFpkgiGrid(fpkgiCache);
   }
@@ -1670,22 +1697,28 @@
   }
 
   async function goToPortalUiPage(targetPage) {
-    if (portalLoading) return;
+    const seq = portalLoadSeq;
     const p = Math.max(1, Number(targetPage || 1));
     const q = $("portalSearchInput").value.trim();
     const grid = $("portalGrid");
     const needCount = p * PAGE_SIZE;
     if (portalGamesBuffer.length < needCount && portalHasMore) {
       portalLoading = true;
-      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
+      if (!portalGamesBuffer.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
+      }
+      renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / PAGE_SIZE)), portalGamesBuffer.length, portalHasMore, np => goToPortalUiPage(np), true);
       let fetches = 0;
       while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 3) {
         const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalRemotePage, subCat: activePortal === "pshome" ? pshomeSubCat : "" });
+        if (seq !== portalLoadSeq) return;
         fetches++;
         if (!r.ok) {
           portalLoading = false;
-          grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`;
-          renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / PAGE_SIZE)), portalGamesBuffer.length, false, np => goToPortalUiPage(np));
+          if (!portalGamesBuffer.length) {
+            grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`;
+          }
+          renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / PAGE_SIZE)), portalGamesBuffer.length, false, np => goToPortalUiPage(np), false);
           return;
         }
         if (r.data.needsAuth) {
@@ -1710,17 +1743,24 @@
       }
       portalLoading = false;
     }
+    if (seq !== portalLoadSeq) return;
     portalUiPage = p;
     renderPortalBufferPage();
     grid.scrollTop = 0;
   }
 
   async function loadPortal(reset = true) {
+    portalLoadSeq++;
+    portalLoading = false;
     const isFpkgi = activePortal === "fpkgi";
     $("portalNormalBar").classList.toggle("hidden", isFpkgi);
     $("fpkgiBar").classList.toggle("hidden", !isFpkgi);
     if ($("pshomeSubCats")) $("pshomeSubCats").classList.toggle("hidden", activePortal !== "pshome");
     if (isFpkgi) {
+      const inp = $("fpkgiSourceInput");
+      if (inp && !inp.value.trim() && Array.isArray(state.settings.fpkgiFeedUrls) && state.settings.fpkgiFeedUrls[0]) {
+        inp.value = state.settings.fpkgiFeedUrls[0];
+      }
       renderFpkgiGrid(fpkgiCache);
       return;
     }
@@ -2064,7 +2104,7 @@
 
   // ---------- Canonical Settings & About (STORM LIMITS 1-to-1) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.3.1";
+    const ver = state.version || "2.3.2";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     const dataDir = state.dataDir || state.settings.downloadDir || "";
@@ -2854,6 +2894,41 @@
         switchSettingsTab("about");
       } else if (msg.event === "goldhen_updated") {
         loadGoldhenReleases();
+      } else if (msg.event === "catalog_sync" && msg.payload) {
+        const synSite = String(msg.payload.site || "");
+        const synTotal = Number(msg.payload.total || 0);
+        if (synSite === "rutracker") {
+          rtIndexTotal = synTotal || rtIndexTotal;
+          state.rutrackerIndexCount = rtIndexTotal;
+          if (activePage === "rutracker" && !rtIsLive) {
+            const q = $("rtSearchInput") ? $("rtSearchInput").value.trim() : "";
+            const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
+            ipc("rutracker_instant_search", { query: q, rusOnly, limit: 5000 }).then(r => {
+              if (r.ok && r.data) {
+                rtHitsCache = r.data.hits || [];
+                rtIndexTotal = Number(r.data.indexTotal || rtIndexTotal);
+                renderRuTrackerPage();
+              }
+            });
+          }
+        } else if (activePage === "portals" && synSite === activePortal && !($("portalSearchInput") && $("portalSearchInput").value.trim())) {
+          const seq = portalLoadSeq;
+          ipc("portal_browse", { site: activePortal, query: "", page: 1, subCat: activePortal === "pshome" ? pshomeSubCat : "" }).then(r => {
+            if (seq !== portalLoadSeq || !r.ok || !r.data || !Array.isArray(r.data.games)) return;
+            const fresh = [];
+            r.data.games.forEach(g => {
+              const key = g.url || `${g.site}:${g.id}:${g.title}`;
+              if (!portalSeenUrls.has(key)) {
+                portalSeenUrls.add(key);
+                fresh.push(g);
+              }
+            });
+            if (fresh.length) {
+              portalGamesBuffer = fresh.concat(portalGamesBuffer);
+              renderPortalBufferPage();
+            }
+          });
+        }
       } else if (msg.event === "backport_progress") {
         const pct = Number(msg.payload.percent || 0);
         const stg = String(msg.payload.stage || "");

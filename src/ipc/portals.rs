@@ -21,6 +21,7 @@ impl AppController {
 
         let resp = match cmd {
             "rutracker_instant_search" => {
+                self.inner.lock().unwrap_or_else(|e| e.into_inner()).first_catalog_loaded.store(true, Ordering::Relaxed);
                 let q = s("query");
                 let rus_only = b("rusOnly", false);
                 let limit = payload.get("limit").and_then(|v| v.as_u64()).unwrap_or(150) as usize;
@@ -35,6 +36,7 @@ impl AppController {
 
 
             "rutracker_search" => {
+                self.inner.lock().unwrap_or_else(|e| e.into_inner()).first_catalog_loaded.store(true, Ordering::Relaxed);
                 let q = s("query");
                 let rus_only = b("rusOnly", false);
                 let (mirror, ck, cf, ua, proxy, use_doh) = {
@@ -136,9 +138,23 @@ impl AppController {
                 let q = s("query");
                 let page = payload.get("page").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
                 let sub = s("subCat");
-                let pshome_ck = storage::unprotect_secret(&self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.pshome_cookie);
-                match portals::browse_portal(&site, &q, page, &pshome_ck, &sub).await {
-                    Ok((games, needs_auth)) => IpcResponse::ok(json!({ "games": games, "needsAuth": needs_auth })),
+                let (pshome_ck, cache_dir, first_flag) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        storage::unprotect_secret(&g.settings.pshome_cookie),
+                        g.paths.icons_cache_dir.clone(),
+                        g.first_catalog_loaded.clone(),
+                    )
+                };
+                first_flag.store(true, Ordering::Relaxed);
+                match portals::browse_portal_cached(&site, &q, page, &pshome_ck, &sub, &cache_dir).await {
+                    Ok((games, needs_auth, cached_total, updated_at, from_cache)) => IpcResponse::ok(json!({
+                        "games": games,
+                        "needsAuth": needs_auth,
+                        "cachedTotal": cached_total,
+                        "updatedAt": updated_at,
+                        "fromCache": from_cache
+                    })),
                     Err(e) => IpcResponse::err(e),
                 }
             }

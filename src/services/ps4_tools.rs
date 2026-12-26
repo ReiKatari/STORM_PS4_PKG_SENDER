@@ -211,28 +211,101 @@ pub struct FpkgiEntry {
 }
 
 pub fn parse_fpkgi_json(raw: &str) -> Result<Vec<FpkgiEntry>> {
-    let val: Value = serde_json::from_str(raw.trim_start_matches('\u{feff}'))?;
+    let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("FPKGi JSON is empty"));
+    }
+    let val: Value = serde_json::from_str(trimmed)
+        .map_err(|e| anyhow!("Invalid FPKGi JSON: {e}"))?;
     let mut out = Vec::new();
-    let map_opt = val.get("DATA").and_then(|v| v.as_object())
+    let push_entry = |url_key: &str, entry: &Value, dst: &mut Vec<FpkgiEntry>| {
+        let Some(obj) = entry.as_object() else { return; };
+        let pkg_url = obj
+            .get("url")
+            .or_else(|| obj.get("pkg_url"))
+            .or_else(|| obj.get("pkgUrl"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(url_key)
+            .trim()
+            .to_string();
+        if !(pkg_url.starts_with("http://") || pkg_url.starts_with("https://")) {
+            return;
+        }
+        let title = obj
+            .get("name")
+            .or_else(|| obj.get("title"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("Unknown")
+            .to_string();
+        let title_id = obj
+            .get("title_id")
+            .or_else(|| obj.get("titleId"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        let region = obj
+            .get("region")
+            .and_then(|v| v.as_str())
+            .unwrap_or("-")
+            .to_string();
+        let version = obj
+            .get("version")
+            .or_else(|| obj.get("app_ver"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("01.00")
+            .to_string();
+        let min_fw = obj
+            .get("min_fw")
+            .or_else(|| obj.get("firmware"))
+            .or_else(|| obj.get("minFw"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let size_bytes = obj
+            .get("size")
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.trim().parse::<u64>().ok()))
+            })
+            .unwrap_or(0);
+        let category = obj
+            .get("category")
+            .and_then(|v| v.as_str())
+            .unwrap_or("GAME")
+            .to_ascii_uppercase();
+        let cover_url = obj
+            .get("cover_url")
+            .or_else(|| obj.get("picpath"))
+            .or_else(|| obj.get("icon"))
+            .or_else(|| obj.get("cover"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        dst.push(FpkgiEntry {
+            title,
+            title_id,
+            region,
+            version,
+            min_fw,
+            size_bytes,
+            category,
+            cover_url,
+            pkg_url,
+        });
+    };
+
+    if let Some(arr) = val.as_array() {
+        for entry in arr {
+            push_entry("", entry, &mut out);
+        }
+    } else if let Some(obj) = val
+        .get("DATA")
+        .and_then(|v| v.as_object())
         .or_else(|| val.get("data").and_then(|v| v.as_object()))
-        .or_else(|| val.as_object());
-    if let Some(obj) = map_opt {
+        .or_else(|| val.as_object())
+    {
         for (url_key, entry) in obj {
-            let pkg_url = entry.get("url").and_then(|v| v.as_str()).unwrap_or(url_key).to_string();
-            if !(pkg_url.starts_with("http://") || pkg_url.starts_with("https://")) {
-                continue;
-            }
-            let title = entry.get("name").or_else(|| entry.get("title")).and_then(|v| v.as_str()).unwrap_or("Unknown").to_string();
-            let title_id = entry.get("title_id").or_else(|| entry.get("titleId")).and_then(|v| v.as_str()).unwrap_or("").to_ascii_uppercase();
-            let region = entry.get("region").and_then(|v| v.as_str()).unwrap_or("-").to_string();
-            let version = entry.get("version").and_then(|v| v.as_str()).unwrap_or("01.00").to_string();
-            let min_fw = entry.get("min_fw").or_else(|| entry.get("firmware")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let size_bytes = entry.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-            let category = entry.get("category").and_then(|v| v.as_str()).unwrap_or("GAME").to_ascii_uppercase();
-            let cover_url = entry.get("cover_url").or_else(|| entry.get("icon")).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            out.push(FpkgiEntry {
-                title, title_id, region, version, min_fw, size_bytes, category, cover_url, pkg_url,
-            });
+            push_entry(url_key, entry, &mut out);
         }
     }
     Ok(out)
@@ -240,12 +313,21 @@ pub fn parse_fpkgi_json(raw: &str) -> Result<Vec<FpkgiEntry>> {
 
 pub async fn load_fpkgi_feed(source: &str) -> Result<Vec<FpkgiEntry>> {
     let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("Enter a FPKGi JSON URL or select a local .json file"));
+    }
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build()?;
-        let txt = client.get(trimmed).send().await?.text().await?;
+        let (st, txt) = crate::services::cf_bypass::smart_fetch_text(trimmed, &[], "", true, 12).await?;
+        if st >= 400 {
+            return Err(anyhow!("FPKGi HTTP {st} while loading feed"));
+        }
         parse_fpkgi_json(&txt)
     } else {
-        let txt = fs::read_to_string(trimmed)?;
+        let p = Path::new(trimmed);
+        if !p.is_file() {
+            return Err(anyhow!("FPKGi file not found: {trimmed}"));
+        }
+        let txt = fs::read_to_string(p).map_err(|e| anyhow!("Cannot read FPKGi file: {e}"))?;
         parse_fpkgi_json(&txt)
     }
 }

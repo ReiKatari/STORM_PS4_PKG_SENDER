@@ -56,11 +56,9 @@ pub fn is_archive_file(path: &Path) -> bool {
         return true;
     }
     // Reject secondary split volumes (.002..999)
-    if fname.len() >= 4 {
-        let suf = &fname[fname.len() - 4..];
-        if suf.starts_with('.') && suf[1..].bytes().all(|b| b.is_ascii_digit()) {
-            return false;
-        }
+    let fb = fname.as_bytes();
+    if fb.len() >= 4 && fb[fb.len() - 4] == b'.' && fb[fb.len() - 3..].iter().all(|b| b.is_ascii_digit()) {
+        return false;
     }
     // Reject secondary legacy RAR volumes (.r00..r99) when a companion .rar exists
     if fname.len() >= 4 {

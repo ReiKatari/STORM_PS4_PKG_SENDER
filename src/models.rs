@@ -551,6 +551,7 @@ pub enum UserEvent {
     KlogLine(Box<Value>),
     BackportProgress { percent: u8, stage: String },
     GoldHenUpdated,
+    CatalogSynced { site: String, added: usize, total: usize, updated_at: i64 },
     OpenKofiGoldHen { tag: String, url: String },
     WindowCmd(String),
     TrayOpen,

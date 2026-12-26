@@ -7,7 +7,7 @@ mod queue;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use crate::models::{
     PipelineJob, PkgItem, UserEvent,
 };
 use crate::services::http_pkg_server::HttpPkgServer;
-use crate::services::{patches, rutracker, saves, updater};
+use crate::services::{patches, portals as portals_svc, rutracker, saves, updater};
 use crate::storage::{self, StoragePaths};
 
 pub(super) fn str_arg(payload: &Value, k: &str) -> String {
@@ -74,6 +74,8 @@ pub struct AppInner {
     pub item_controls: HashMap<String, (Arc<AtomicBool>, Arc<AtomicBool>)>,
     pub klog_stop: Option<Arc<AtomicBool>>,
     pub imported_torrent_hashes: HashSet<String>,
+    pub first_catalog_loaded: Arc<AtomicBool>,
+    pub sync_in_progress: Arc<AtomicBool>,
     pub logs: Vec<String>,
     pub http_server: Option<Arc<HttpPkgServer>>,
 }
@@ -87,6 +89,7 @@ pub struct AppController {
 
 impl AppController {
     pub fn new(paths: StoragePaths, os_lang: Option<&str>, host: Arc<dyn HostBridge>, rt: Arc<tokio::runtime::Runtime>) -> Self {
+        portals_svc::load_portal_disk_cache(&paths.icons_cache_dir);
         let settings = storage::load_settings(&paths, os_lang);
         let patches_cache = patches::load_patches_cache(&paths.root_dir.join("patches_cache.json"));
         let preferred_port = if settings.local_http_port == 0 { 8899 } else { settings.local_http_port };
@@ -108,6 +111,8 @@ impl AppController {
                 item_controls: HashMap::new(),
                 klog_stop: None,
                 imported_torrent_hashes: HashSet::new(),
+                first_catalog_loaded: Arc::new(AtomicBool::new(false)),
+                sync_in_progress: Arc::new(AtomicBool::new(false)),
                 logs: Vec::new(),
                 http_server,
             })),
@@ -239,6 +244,63 @@ impl AppController {
                         }
                     }
                 }
+            }
+        });
+        // Spawn 5-minute silent background incremental sync for all PS4 portals + RuTracker
+        let sync_bg = ctrl.clone();
+        ctrl.rt.spawn(async move {
+            let first_flag = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).first_catalog_loaded.clone();
+            let in_prog = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).sync_in_progress.clone();
+            // Wait until first catalog load or 20s startup warm-up
+            for _ in 0..20 {
+                if first_flag.load(Ordering::Relaxed) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            let mut cycle: u64 = 0;
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                if in_prog.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+                    continue;
+                }
+                let (cache_dir, pshome_ck) = {
+                    let g = sync_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (g.paths.icons_cache_dir.clone(), storage::unprotect_secret(&g.settings.pshome_cookie))
+                };
+                for site in ["dlpsgame", "catorrent", "ps4torrent", "torfiles", "pshome"] {
+                    if site == "pshome" && pshome_ck.trim().is_empty() {
+                        continue;
+                    }
+                    if let Ok((added, total)) = portals_svc::sync_portal_incremental(site, "", &pshome_ck, &cache_dir).await {
+                        if added > 0 {
+                            let updated_at = portals_svc::get_cached_portal_catalog(site, "").1;
+                            sync_bg.log("INFO", &format!("Background sync [{site}]: +{added} (total {total})"));
+                            sync_bg.host.emit_event(UserEvent::CatalogSynced {
+                                site: site.to_string(),
+                                added,
+                                total,
+                                updated_at,
+                            });
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                }
+                let full_pvc = cycle % 6 == 0;
+                if let Ok((changed, total)) = rutracker::refresh_ps4_index_incremental(&cache_dir, full_pvc).await {
+                    if changed > 0 {
+                        let updated_at = chrono::Utc::now().timestamp();
+                        sync_bg.log("INFO", &format!("Background sync [rutracker]: +{changed} (total {total})"));
+                        sync_bg.host.emit_event(UserEvent::CatalogSynced {
+                            site: "rutracker".to_string(),
+                            added: changed,
+                            total,
+                            updated_at,
+                        });
+                    }
+                }
+                cycle = cycle.wrapping_add(1);
+                in_prog.store(false, Ordering::SeqCst);
             }
         });
         ctrl

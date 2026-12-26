@@ -443,11 +443,9 @@ fn is_installable_or_archive_ext(path: &Path) -> bool {
     if matches!(fname.rsplit('.').next(), Some("pkg" | "zip" | "7z" | "rar" | "tar" | "zst" | "gz" | "bz2" | "xz" | "lz4")) {
         return true;
     }
-    if fname.len() >= 4 {
-        let suf = &fname[fname.len() - 4..];
-        if suf.starts_with('.') && suf[1..].bytes().all(|b| b.is_ascii_digit()) {
-            return true;
-        }
+    let fb = fname.as_bytes();
+    if fb.len() >= 4 && fb[fb.len() - 4] == b'.' && fb[fb.len() - 3..].iter().all(|b| b.is_ascii_digit()) {
+        return true;
     }
     false
 }

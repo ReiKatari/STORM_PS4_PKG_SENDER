@@ -47,6 +47,8 @@ pub struct RuTrackerPs4Topic {
     pub download_url: String,
     pub info_hash: String,
     pub has_rus: bool,
+    #[serde(default)]
+    pub language: String,
     pub title_id: String,
     pub firmware: String,
     pub forum: String,
@@ -101,9 +103,55 @@ fn extract_fw(text: &str) -> String {
         .unwrap_or_default()
 }
 
-fn has_rus_hint(title: &str) -> bool {
+const KNOWN_RUS_TITLE_IDS: &[&str] = &[
+    "CUSA16746", "CUSA11379", "CUSA12771", "CUSA04529", "CUSA00411", "CUSA06534",
+    "CUSA14209", "CUSA18017", "CUSA34029", "CUSA00591", "CUSA07412", "CUSA03310",
+    "CUSA00557", "CUSA20193", "CUSA05847", "CUSA05848", "CUSA03281", "CUSA09897",
+    "CUSA13323", "CUSA20177", "CUSA07458", "CUSA17425", "CUSA29235", "CUSA36582",
+    "CUSA15081", "CUSA00394", "CUSA46876", "CUSA47693", "CUSA48310",
+];
+
+pub fn detect_topic_language(title: &str, title_id: &str) -> (bool, String) {
     let up = title.to_ascii_uppercase();
-    up.contains("RUS") || title.contains("Рус") || title.contains("рус")
+    let rus_markers = [
+        "FULL RUS", "FULLRUS", "MULTI+RUS", "MULTI/RUS", "RUS/ENG", "ENG/RUS",
+        "RUSTEXT", "RUSSUB", "RUSSOUND", "RUS", "MORPHEUSGAMES",
+    ];
+    let has_rus_ascii = rus_markers.iter().any(|m| up.contains(m));
+    let has_rus_cyr = title.contains("Рус")
+        || title.contains("рус")
+        || title.contains("Озвучк")
+        || title.contains("озвучк")
+        || title.contains("Субтитр")
+        || title.contains("субтитр")
+        || title.contains("Перевод")
+        || title.contains("перевод");
+    if has_rus_ascii || has_rus_cyr {
+        return (true, "RUS".to_string());
+    }
+    if up.contains("[ENG]") || up.contains("(ENG)") || up.contains("[EN]") {
+        return (false, "ENG".to_string());
+    }
+    if up.contains("[JPN]") || up.contains("[JAP]") || up.contains("[JP]") {
+        return (false, "JPN".to_string());
+    }
+    if up.contains("[FR]") || up.contains("[FR_") {
+        return (false, "FR".to_string());
+    }
+    if up.contains("[DEU]") || up.contains("[GER]") {
+        return (false, "DE".to_string());
+    }
+    if up.contains("[SPA]") || up.contains("[ESP]") {
+        return (false, "ES".to_string());
+    }
+    if up.contains("[MULTI") {
+        return (false, "MULTI".to_string());
+    }
+    let tid_up = title_id.trim().to_ascii_uppercase();
+    if !tid_up.is_empty() && KNOWN_RUS_TITLE_IDS.contains(&tid_up.as_str()) {
+        return (true, "RUS".to_string());
+    }
+    (false, String::new())
 }
 
 fn decode_cp1251_or_utf8(bytes: &[u8]) -> String {
@@ -143,11 +191,18 @@ fn load_embedded_index() -> Vec<RuTrackerPs4Topic> {
                 .map(|s| s.to_ascii_uppercase())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| extract_cusa(&title));
+            let (has_rus, language) = if let Some(explicit_lang) = t.get("lang").and_then(|x| x.as_str()).filter(|s| !s.trim().is_empty()) {
+                let lu = explicit_lang.trim().to_ascii_uppercase();
+                (lu == "RUS" || lu.contains("RUS"), lu)
+            } else {
+                detect_topic_language(&title, &tid_code)
+            };
             Some(RuTrackerPs4Topic {
                 url: format!("https://rutracker.org/forum/viewtopic.php?t={tid}"),
                 download_url: format!("https://rutracker.org/forum/dl.php?t={tid}"),
                 topic_id: tid,
-                has_rus: has_rus_hint(&title),
+                has_rus,
+                language,
                 firmware: extract_fw(&title),
                 title_id: tid_code,
                 title,
@@ -244,10 +299,51 @@ pub fn search_ps4_instant(query: &str, rus_only: bool, limit: usize) -> Vec<RuTr
     hits
 }
 
-/// Refreshes newest PS4 topics via live Atom feed + PVC stats through Cloudflare TLS-Record-SNI-Split.
-pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
+/// Fetches full forum topic titles via RuTracker public API (chunks of 50).
+pub async fn fetch_topic_titles_api(topic_ids: &[String]) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    for chunk in topic_ids.chunks(50) {
+        let joined = chunk.join(",");
+        let path = format!("/v1/get_tor_topic_data?by=topic_id&val={joined}");
+        if let Ok(resp) = cf_bypass::cf_https_request(
+            "GET",
+            "api.rutracker.cc",
+            &path,
+            &[("Accept", "application/json,*/*")],
+            &[],
+            cf_bypass::TlsSplitMode::TlsRecordSniSplit,
+            10,
+            true,
+        )
+        .await
+        {
+            if resp.status == 200 {
+                if let Ok(val) = serde_json::from_slice::<Value>(&resp.body) {
+                    if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
+                        for (tid, info) in map {
+                            if let Some(t) = info.get("topic_title").and_then(|v| v.as_str()) {
+                                let clean = sanitize_dashes(t.trim());
+                                if !clean.is_empty() {
+                                    out.insert(tid.clone(), clean);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Incremental RuTracker PS4 refresh: fetches tiny Atom feed + enriches bare titles via API,
+/// fetching full PVC stats only when `include_full_pvc` is true.
+/// Returns `(changed_count, total_index_count)`.
+pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: bool) -> Result<(usize, usize)> {
     let mut delta: Vec<RuTrackerPs4Topic> = Vec::new();
-    // 1. Live Atom feed for newest named PS4 topics
+    let mut changed = 0usize;
+
+    // 1. Live Atom feed for newest named PS4 topics (~30 KB)
     if let Ok(resp) = cf_bypass::cf_https_request(
         "GET",
         "feed.rutracker.cc",
@@ -271,13 +367,16 @@ pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
                         &tc[1].replace("&quot;", "\"").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"),
                     );
                     if tid.is_empty() || title.len() < 3 { continue; }
+                    let tid_code = extract_cusa(&title);
+                    let (has_rus, language) = detect_topic_language(&title, &tid_code);
                     delta.push(RuTrackerPs4Topic {
                         url: format!("https://rutracker.org/forum/viewtopic.php?t={tid}"),
                         download_url: format!("https://rutracker.org/forum/dl.php?t={tid}"),
                         topic_id: tid,
-                        has_rus: has_rus_hint(&title),
+                        has_rus,
+                        language,
                         firmware: extract_fw(&title),
-                        title_id: extract_cusa(&title),
+                        title_id: tid_code,
                         title,
                         size_text: String::new(),
                         size_bytes: 0,
@@ -292,44 +391,72 @@ pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
         }
     }
 
-    // 2. Range-stitched PVC stats update (seeds/size/info_hash for all 4,184+ PS4 topics)
-    if let Ok(raw_pvc) = cf_bypass::cf_https_get_range_stitched("api.rutracker.cc", "/v1/static/pvc/f/973", 10_240).await {
-        if let Ok(val) = serde_json::from_slice::<Value>(&raw_pvc) {
-            if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
-                if let Ok(mut w) = index_store().write() {
-                    for d in &mut delta {
-                        if let Some(arr) = map.get(&d.topic_id).and_then(|x| x.as_array()) {
-                            if arr.len() >= 8 {
-                                d.seeds = arr[1].as_u64().unwrap_or(0) as u32;
-                                d.reg_time = arr[2].as_i64().unwrap_or(0);
-                                d.size_bytes = arr[3].as_u64().unwrap_or(0);
-                                d.size_text = fmt_size_bytes(d.size_bytes);
-                                d.info_hash = arr[7].as_str().unwrap_or("").to_ascii_uppercase();
-                            }
-                        }
+    // 2. Enrich up to 50 bare indexed titles lacking `[` brackets via topic API
+    let bare_ids: Vec<String> = index_store()
+        .read()
+        .ok()
+        .map(|g| {
+            g.iter()
+                .filter(|x| !x.title.contains('['))
+                .take(50)
+                .map(|x| x.topic_id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    let api_titles = if !bare_ids.is_empty() {
+        fetch_topic_titles_api(&bare_ids).await
+    } else {
+        HashMap::new()
+    };
+
+    if !api_titles.is_empty() {
+        if let Ok(mut w) = index_store().write() {
+            for item in w.iter_mut() {
+                if let Some(full_t) = api_titles.get(&item.topic_id) {
+                    if !full_t.is_empty() && full_t != &item.title {
+                        item.title = full_t.clone();
+                        let new_cusa = extract_cusa(full_t);
+                        if !new_cusa.is_empty() { item.title_id = new_cusa; }
+                        let new_fw = extract_fw(full_t);
+                        if !new_fw.is_empty() { item.firmware = new_fw; }
+                        let (hr, lg) = detect_topic_language(full_t, &item.title_id);
+                        item.has_rus = hr;
+                        item.language = lg;
+                        changed += 1;
                     }
-                    let mut by_id: HashMap<String, usize> = w.iter().enumerate().map(|(i, x)| (x.topic_id.clone(), i)).collect();
-                    for item in w.iter_mut() {
-                        if let Some(arr) = map.get(&item.topic_id).and_then(|x| x.as_array()) {
-                            if arr.len() >= 8 {
-                                item.seeds = arr[1].as_u64().unwrap_or(item.seeds as u64) as u32;
-                                item.size_bytes = arr[3].as_u64().unwrap_or(item.size_bytes);
-                                item.size_text = fmt_size_bytes(item.size_bytes);
-                                if let Some(h) = arr[7].as_str() {
-                                    if h.len() == 40 { item.info_hash = h.to_ascii_uppercase(); }
+                }
+            }
+        }
+    }
+
+    // 3. Range-stitched PVC stats update (only when requested or manual refresh)
+    if include_full_pvc {
+        if let Ok(raw_pvc) = cf_bypass::cf_https_get_range_stitched("api.rutracker.cc", "/v1/static/pvc/f/973", 10_240).await {
+            if let Ok(val) = serde_json::from_slice::<Value>(&raw_pvc) {
+                if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
+                    if let Ok(mut w) = index_store().write() {
+                        for d in &mut delta {
+                            if let Some(arr) = map.get(&d.topic_id).and_then(|x| x.as_array()) {
+                                if arr.len() >= 8 {
+                                    d.seeds = arr[1].as_u64().unwrap_or(0) as u32;
+                                    d.reg_time = arr[2].as_i64().unwrap_or(0);
+                                    d.size_bytes = arr[3].as_u64().unwrap_or(0);
+                                    d.size_text = fmt_size_bytes(d.size_bytes);
+                                    d.info_hash = arr[7].as_str().unwrap_or("").to_ascii_uppercase();
                                 }
                             }
                         }
-                    }
-                    for item in &delta {
-                        if !item.info_hash.is_empty() {
-                            if let Some(&idx) = by_id.get(&item.topic_id) {
-                                w[idx].title = item.title.clone();
-                                w[idx].seeds = item.seeds.max(w[idx].seeds);
-                                w[idx].info_hash = item.info_hash.clone();
-                            } else {
-                                by_id.insert(item.topic_id.clone(), w.len());
-                                w.push(item.clone());
+                        for item in w.iter_mut() {
+                            if let Some(arr) = map.get(&item.topic_id).and_then(|x| x.as_array()) {
+                                if arr.len() >= 8 {
+                                    let new_sd = arr[1].as_u64().unwrap_or(item.seeds as u64) as u32;
+                                    if new_sd != item.seeds { item.seeds = new_sd; changed += 1; }
+                                    item.size_bytes = arr[3].as_u64().unwrap_or(item.size_bytes);
+                                    item.size_text = fmt_size_bytes(item.size_bytes);
+                                    if let Some(h) = arr[7].as_str() {
+                                        if h.len() == 40 { item.info_hash = h.to_ascii_uppercase(); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -338,13 +465,52 @@ pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
         }
     }
 
+    // Merge delta entries into in-memory index store
     if !delta.is_empty() {
-        let _ = std::fs::create_dir_all(cache_dir);
-        if let Ok(js) = serde_json::to_string(&delta) {
-            let _ = std::fs::write(cache_dir.join("rutracker_ps4_delta.json"), js);
+        if let Ok(mut w) = index_store().write() {
+            let mut by_id: HashMap<String, usize> = w.iter().enumerate().map(|(i, x)| (x.topic_id.clone(), i)).collect();
+            for item in &delta {
+                if let Some(&idx) = by_id.get(&item.topic_id) {
+                    if !item.title.is_empty() && item.title != w[idx].title {
+                        w[idx].title = item.title.clone();
+                        let (hr, lg) = detect_topic_language(&w[idx].title, &w[idx].title_id);
+                        w[idx].has_rus = hr;
+                        w[idx].language = lg;
+                        changed += 1;
+                    }
+                    if item.seeds > w[idx].seeds {
+                        w[idx].seeds = item.seeds;
+                        changed += 1;
+                    }
+                    if !item.info_hash.is_empty() && item.info_hash != w[idx].info_hash {
+                        w[idx].info_hash = item.info_hash.clone();
+                        changed += 1;
+                    }
+                } else {
+                    by_id.insert(item.topic_id.clone(), w.len());
+                    w.push(item.clone());
+                    changed += 1;
+                }
+            }
         }
     }
-    Ok(cached_offline_index_len())
+
+    if changed > 0 && !delta.is_empty() {
+        let _ = std::fs::create_dir_all(cache_dir);
+        let dst = cache_dir.join("rutracker_ps4_delta.json");
+        let tmp = cache_dir.join("rutracker_ps4_delta.json.tmp");
+        if let Ok(js) = serde_json::to_string(&delta) {
+            if std::fs::write(&tmp, js).is_ok() {
+                let _ = std::fs::rename(&tmp, &dst);
+            }
+        }
+    }
+    Ok((changed, cached_offline_index_len()))
+}
+
+/// Refreshes newest PS4 topics via live Atom feed + PVC stats through Cloudflare TLS-Record-SNI-Split.
+pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
+    refresh_ps4_index_incremental(cache_dir, true).await.map(|(_, tot)| tot)
 }
 
 fn cookie_header_value(cookie: &str, cf_clearance: &str) -> String {
@@ -528,12 +694,15 @@ fn parse_rutracker_forum_html(html: &str, base: &str) -> Vec<RuTrackerPs4Topic> 
         let seeds = seed_re.captures(&cap[0]).and_then(|c| c[1].parse().ok()).unwrap_or(0u32);
         let size_bytes = sz_re.captures(&cap[0]).and_then(|c| c[1].parse().ok()).unwrap_or(0u64);
         let info_hash = lookup_info_hash(&tid);
+        let tid_code = extract_cusa(&title);
+        let (has_rus, language) = detect_topic_language(&title, &tid_code);
         out.push(RuTrackerPs4Topic {
             url: format!("{base}/forum/viewtopic.php?t={tid}"),
             download_url: format!("{base}/forum/dl.php?t={tid}"),
             topic_id: tid,
-            has_rus: has_rus_hint(&title),
-            title_id: extract_cusa(&title),
+            has_rus,
+            language,
+            title_id: tid_code,
             firmware: extract_fw(&title),
             size_text: fmt_size_bytes(size_bytes),
             size_bytes,
@@ -733,11 +902,9 @@ fn is_ps4_downloadable_name(name: &str) -> bool {
     ) {
         return true;
     }
-    if low.len() >= 4 {
-        let suf = &low[low.len() - 4..];
-        if suf.starts_with('.') && suf[1..].bytes().all(|b| b.is_ascii_digit()) {
-            return true;
-        }
+    let lb = low.as_bytes();
+    if lb.len() >= 4 && lb[lb.len() - 4] == b'.' && lb[lb.len() - 3..].iter().all(|b| b.is_ascii_digit()) {
+        return true;
     }
     false
 }

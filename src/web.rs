@@ -302,20 +302,26 @@ async fn handle_img_proxy(State(st): State<WebState>, Query(q): Query<ImgProxyQu
         _ => "",
     };
     let ua = cf_bypass::DEFAULT_UA;
-    let mut headers = reqwest::header::HeaderMap::new();
-    if let Ok(v) = ua.parse() { headers.insert(reqwest::header::USER_AGENT, v); }
-    if !referer.is_empty() {
-        if let Ok(v) = referer.parse() { headers.insert(reqwest::header::REFERER, v); }
-    }
-    if !cookie.trim().is_empty() {
-        if let Ok(v) = cookie.trim().parse() { headers.insert(reqwest::header::COOKIE, v); }
-    }
-    if let Ok(client) = reqwest::Client::builder()
-        .default_headers(headers)
-        .timeout(std::time::Duration::from_secs(6))
-        .build()
+    static IMG_PROXY_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let client = IMG_PROXY_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(std::time::Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .connect_timeout(std::time::Duration::from_secs(4))
+            .timeout(std::time::Duration::from_secs(6))
+            .build()
+            .unwrap_or_default()
+    });
     {
-        if let Ok(resp) = client.get(u).send().await {
+        let mut req = client.get(u).header(reqwest::header::USER_AGENT, ua);
+        if !referer.is_empty() {
+            req = req.header(reqwest::header::REFERER, referer);
+        }
+        if !cookie.trim().is_empty() {
+            req = req.header(reqwest::header::COOKIE, cookie.trim());
+        }
+        if let Ok(resp) = req.send().await {
             if resp.status().is_success() {
                 if let Ok(bytes) = resp.bytes().await {
                     if let Some(ct) = detect_image_mime(&bytes) {
