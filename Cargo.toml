@@ -1,6 +1,6 @@
 [package]
 name = "storm_ps4_pkg_sender"
-version = "2.3.4"
+version = "2.4.0"
 edition = "2021"
 description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, and saves manager"
 
@@ -53,9 +53,8 @@ rustls-pki-types = "1"
 # SQLite reader for PS4 savedata.db and app.db
 rusqlite = { version = "0.32", features = ["bundled"] }
 
-# Media & QR
+# Media
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
-qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 
 # Ultra-fast multi-threaded compression & archive engine (adapted from STORM ARCHIVATOR)
 libdeflater = "1.22"
@@ -66,15 +65,12 @@ sevenz-rust2 = { version = "0.19", features = ["aes256", "bzip2", "deflate", "zs
 tar = "0.4"
 zstd = { version = "0.13", features = ["zstdmt"] }
 lz4_flex = "0.11"
-brotli = "7"
 bzip2 = "0.5"
 xz2 = "0.1"
 
 # Hashes
-blake3 = "1.5"
 sha2 = "0.10"
 sha1 = "0.10"
-md-5 = "0.10"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tao = "0.38"

@@ -9,6 +9,8 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -18,6 +20,8 @@ namespace StormPs4PkgSender.Installer
     public sealed class VolumetricButton : Button
     {
         public Color PrimaryColor { get; set; } = Color.FromArgb(139, 92, 246);
+        public Color PrimaryButtonTop { get; set; } = Color.FromArgb(124, 58, 237);
+        public Color PrimaryButtonBot { get; set; } = Color.FromArgb(109, 40, 217);
         public Color SecondaryColor { get; set; } = Color.FromArgb(6, 182, 212);
         public bool IsPrimary { get; set; } = false;
         public bool IsDayTheme { get; set; } = false;
@@ -62,14 +66,11 @@ namespace StormPs4PkgSender.Installer
             Color borderCol;
             if (IsPrimary)
             {
-                c1 = PrimaryColor;
-                c2 = Color.FromArgb(
-                    Math.Max(0, (int)(PrimaryColor.R * 0.78)),
-                    Math.Max(0, (int)(PrimaryColor.G * 0.78)),
-                    Math.Max(0, (int)(PrimaryColor.B * 0.85)));
-                double lum = 0.299 * PrimaryColor.R + 0.587 * PrimaryColor.G + 0.114 * PrimaryColor.B;
-                textFg = lum > 175 ? Color.FromArgb(15, 23, 42) : Color.White;
-                borderCol = Color.FromArgb(_hover ? 175 : 105, 255, 255, 255);
+                c1 = PrimaryButtonTop;
+                c2 = PrimaryButtonBot;
+                // STORM HYPER VELVET 2.0.0: harmonized jewel buttons strictly use uniform white text (#ffffff, >=4.5:1)
+                textFg = Color.White;
+                borderCol = Color.FromArgb(_hover ? 165 : 92, 255, 255, 255);
             }
             else if (IsDayTheme)
             {
@@ -83,14 +84,14 @@ namespace StormPs4PkgSender.Installer
                 c1 = Color.FromArgb(_hover ? 52 : 38, _hover ? 42 : 31, _hover ? 90 : 68);
                 c2 = Color.FromArgb(23, 19, 43);
                 textFg = ForeColor;
-                borderCol = Color.FromArgb(_hover ? 140 : 88, 255, 255, 255);
+                borderCol = Color.FromArgb(_hover ? 135 : 77, 218, 206, 255);
             }
 
             using (var grad = new LinearGradientBrush(rect, c1, c2, 135f))
             {
                 g.FillPath(grad, path);
             }
-            using (var topPen = new Pen(borderCol, 1.2f))
+            using (var topPen = new Pen(borderCol, 1.0f))
             {
                 g.DrawPath(topPen, path);
             }
@@ -335,20 +336,20 @@ namespace StormPs4PkgSender.Installer
 
             if (_focused)
             {
-                using var glowPen = new Pen(Color.FromArgb(65, AccentColor), 2.4f);
+                using var glowPen = new Pen(Color.FromArgb(56, AccentColor), 2.0f);
                 g.DrawPath(glowPen, path);
-                using var borderPen = new Pen(AccentColor, 1.4f);
+                using var borderPen = new Pen(AccentColor, 1.0f);
                 g.DrawPath(borderPen, path);
             }
             else if (_hover)
             {
-                using var borderPen = new Pen(Color.FromArgb(185, AccentColor), 1.3f);
+                using var borderPen = new Pen(Color.FromArgb(185, AccentColor), 1.0f);
                 g.DrawPath(borderPen, path);
             }
             else
             {
-                Color borderCol = IsDayTheme ? Color.FromArgb(148, 163, 184) : Color.FromArgb(88, 76, 134);
-                using var borderPen = new Pen(borderCol, 1.2f);
+                Color borderCol = IsDayTheme ? Color.FromArgb(148, 163, 184) : Color.FromArgb(77, 218, 206, 255);
+                using var borderPen = new Pen(borderCol, 1.0f);
                 g.DrawPath(borderPen, path);
             }
         }
@@ -1298,7 +1299,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM PS4 PKG SENDER";
-        private const string AppVersion = "2.3.4";
+        private const string AppVersion = "2.4.0";
         private const string AppFolderName = "STORM PS4 PKG SENDER";
         private const string ExeName = "STORM PS4 PKG SENDER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1836,30 +1837,172 @@ namespace StormPs4PkgSender.Installer
             ApplyFont("Century Gothic", isPreview: false);
             ApplyTheme("MIDNIGHT", isPreview: false);
             ApplyAccent(0, isPreview: false);
+            ApplyEcosystemProfileDefaults();
         }
+
+        private static readonly string[] CanonicalAccentHex =
+        {
+            "#8b5cf6", "#06b6d4", "#3b82f6", "#6366f1", "#14b8a6", "#10b981", "#84cc16",
+            "#f59e0b", "#f97316", "#ef4444", "#f43f5e", "#ec4899", "#e2e8f0"
+        };
 
         private static readonly Color[] AccentPalette =
         {
             Color.FromArgb(139, 92, 246), Color.FromArgb(6, 182, 212), Color.FromArgb(59, 130, 246),
             Color.FromArgb(99, 102, 241), Color.FromArgb(20, 184, 166), Color.FromArgb(16, 185, 129),
-            Color.FromArgb(0, 255, 102), Color.FromArgb(132, 204, 22), Color.FromArgb(245, 158, 11),
-            Color.FromArgb(249, 115, 22), Color.FromArgb(239, 68, 68), Color.FromArgb(244, 63, 94),
-            Color.FromArgb(236, 72, 153), Color.FromArgb(226, 232, 240)
+            Color.FromArgb(132, 204, 22), Color.FromArgb(245, 158, 11), Color.FromArgb(249, 115, 22),
+            Color.FromArgb(239, 68, 68), Color.FromArgb(244, 63, 94), Color.FromArgb(236, 72, 153),
+            Color.FromArgb(226, 232, 240)
+        };
+
+        private static readonly (Color Top, Color Bot)[] AccentButtonGradients =
+        {
+            (Color.FromArgb(124, 58, 237), Color.FromArgb(109, 40, 217)), // Violet
+            (Color.FromArgb(14, 116, 144), Color.FromArgb(21, 94, 117)),  // Cyan
+            (Color.FromArgb(37, 99, 235), Color.FromArgb(29, 78, 216)),   // Blue
+            (Color.FromArgb(79, 70, 229), Color.FromArgb(67, 56, 202)),   // Indigo
+            (Color.FromArgb(15, 118, 110), Color.FromArgb(17, 94, 89)),   // Teal
+            (Color.FromArgb(4, 120, 87), Color.FromArgb(6, 95, 70)),      // Emerald
+            (Color.FromArgb(77, 124, 15), Color.FromArgb(63, 98, 18)),    // Lime
+            (Color.FromArgb(180, 83, 9), Color.FromArgb(146, 64, 14)),    // Amber
+            (Color.FromArgb(194, 65, 12), Color.FromArgb(154, 52, 18)),   // Orange
+            (Color.FromArgb(220, 38, 38), Color.FromArgb(185, 28, 28)),   // Crimson
+            (Color.FromArgb(225, 29, 72), Color.FromArgb(190, 18, 60)),   // Rose
+            (Color.FromArgb(219, 39, 119), Color.FromArgb(190, 24, 93)),  // Pink
+            (Color.FromArgb(71, 85, 105), Color.FromArgb(51, 65, 85))     // Platinum
         };
 
         private static readonly Color[] ThemeSwatches =
         {
             Color.FromArgb(13, 11, 24),   // MIDNIGHT
             Color.FromArgb(4, 5, 8),      // NIGHT
-            Color.FromArgb(26, 29, 36),   // DARK
-            Color.FromArgb(241, 245, 249),// DAY
-            Color.FromArgb(0, 255, 102),  // MATRIX
-            Color.FromArgb(45, 36, 78),   // FANTASY
-            Color.FromArgb(252, 238, 9),  // CYBERPUNK
-            Color.FromArgb(146, 114, 72), // WARHAMMER 40K
-            Color.FromArgb(25, 92, 112),  // ELEMENTAL
-            Color.FromArgb(26, 62, 138)   // STORM
+            Color.FromArgb(17, 19, 24),   // DARK
+            Color.FromArgb(244, 246, 251),// DAY
+            Color.FromArgb(14, 19, 36),   // FANTASY
+            Color.FromArgb(11, 10, 16),   // CYBERPUNK
+            Color.FromArgb(12, 10, 8),    // WARHAMMER 40K
+            Color.FromArgb(9, 19, 24),    // ELEMENTAL
+            Color.FromArgb(7, 11, 26)     // STORM
         };
+
+        private static string GetEcosystemProfilePath()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            return Path.Combine(appData, "STORM", "ecosystem_profile.json");
+        }
+
+        private void ApplyEcosystemProfileDefaults()
+        {
+            try
+            {
+                string path = GetEcosystemProfilePath();
+                if (!File.Exists(path)) return;
+                var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+                if (node == null) return;
+
+                string? lang = node["language"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(lang) && !lang.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    int li = Array.FindIndex(Languages, l => l.Code.Equals(lang, StringComparison.OrdinalIgnoreCase));
+                    if (li >= 0)
+                    {
+                        _committedLangIndex = li;
+                        cmbLang.SetCommittedIndex(li);
+                        ApplyLanguage(Languages[li], isPreview: false);
+                    }
+                }
+
+                string? themeRaw = node["theme"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(themeRaw))
+                {
+                    string mapped = themeRaw.Trim().ToLowerInvariant() switch
+                    {
+                        "midnight" => "MIDNIGHT",
+                        "night" => "NIGHT",
+                        "dark" => "DARK",
+                        "day" => "DAY",
+                        "fantasy" => "FANTASY",
+                        "cyberpunk" => "CYBERPUNK",
+                        "warhammer" or "warhammer 40k" => "WARHAMMER 40K",
+                        "elemental" => "ELEMENTAL",
+                        "storm" or "matrix" => "STORM",
+                        _ => "MIDNIGHT"
+                    };
+                    int ti = cmbTheme.Items.IndexOf(mapped);
+                    if (ti >= 0)
+                    {
+                        cmbTheme.SetCommittedIndex(ti);
+                        ApplyTheme(mapped, isPreview: false);
+                    }
+                }
+
+                string? accentRaw = node["accent"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(accentRaw))
+                {
+                    string norm = accentRaw.Trim().ToLowerInvariant();
+                    if (norm == "#00ff66") norm = "#10b981";
+                    int ai = Array.FindIndex(CanonicalAccentHex, h => h.Equals(norm, StringComparison.OrdinalIgnoreCase));
+                    if (ai >= 0)
+                    {
+                        cmbAccent.SetCommittedIndex(ai);
+                        ApplyAccent(ai, isPreview: false);
+                    }
+                }
+
+                string? fontRaw = node["font"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(fontRaw))
+                {
+                    string mappedFont = fontRaw.Trim() switch
+                    {
+                        "Rajdhani" => "Orbitron",
+                        "Cascadia Code" => "Fira Code",
+                        var f => f
+                    };
+                    int fi = Array.FindIndex(CanonicalFonts, f => f.Equals(mappedFont, StringComparison.OrdinalIgnoreCase));
+                    if (fi >= 0)
+                    {
+                        cmbFont.SetCommittedIndex(fi);
+                        ApplyFont(CanonicalFonts[fi], isPreview: false);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void SaveEcosystemProfileNonClobbering()
+        {
+            try
+            {
+                string path = GetEcosystemProfilePath();
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                JsonObject obj = new();
+                if (File.Exists(path))
+                {
+                    try
+                    {
+                        if (JsonNode.Parse(File.ReadAllText(path)) is JsonObject existing)
+                            obj = existing;
+                    }
+                    catch { }
+                }
+                string themeId = _committedTheme.Trim().ToUpperInvariant() switch
+                {
+                    "WARHAMMER 40K" => "warhammer",
+                    var t => t.ToLowerInvariant()
+                };
+                obj["theme"] = themeId;
+                obj["accent"] = CanonicalAccentHex[Math.Clamp(_committedAccentIndex, 0, CanonicalAccentHex.Length - 1)].ToUpperInvariant();
+                obj["font"] = _committedFont;
+                obj["language"] = currentPack.Code;
+                obj["designSystem"] = "STORM HYPER VELVET 2.0.0";
+                obj["updatedBy"] = AppDisplayName;
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, path, overwrite: true);
+            }
+            catch { }
+        }
 
         private Font? GetDropdownItemFont(int index)
         {
@@ -1887,7 +2030,7 @@ namespace StormPs4PkgSender.Installer
         private static readonly string[] CanonicalFonts =
         {
             "Century Gothic", "Inter Variable", "Plus Jakarta Sans", "Geist Sans", "Manrope",
-            "Outfit", "Montserrat", "Rubik", "Rajdhani", "JetBrains Mono", "Cascadia Code"
+            "Outfit", "Montserrat", "Rubik", "Orbitron", "JetBrains Mono", "Fira Code"
         };
 
         private static readonly HashSet<string> InstalledFontNames = BuildInstalledFontSet();
@@ -1926,9 +2069,9 @@ namespace StormPs4PkgSender.Installer
                 "Outfit" => (null, ResolveSystemFont("Candara", "Georgia", "Segoe UI")),
                 "Montserrat" => (EmbeddedFonts.TryGet("Montserrat"), ResolveSystemFont("Montserrat", "Trebuchet MS", "Segoe UI")),
                 "Rubik" => (EmbeddedFonts.TryGet("Rubik"), ResolveSystemFont("Rubik", "Verdana", "Segoe UI")),
-                "Rajdhani" => (null, ResolveSystemFont("Franklin Gothic Medium", "Impact", "Segoe UI")),
+                "Orbitron" => (EmbeddedFonts.TryGet("Orbitron"), ResolveSystemFont("Orbitron", "Franklin Gothic Medium", "Segoe UI")),
                 "JetBrains Mono" => (EmbeddedFonts.TryGet("JetBrains Mono"), ResolveSystemFont("JetBrains Mono", "Consolas", "Courier New")),
-                "Cascadia Code" => (null, ResolveSystemFont("Cascadia Code", "Cascadia Mono", "Courier New")),
+                "Fira Code" => (EmbeddedFonts.TryGet("Fira Code"), ResolveSystemFont("Fira Code", "Cascadia Mono", "Consolas", "Courier New")),
                 _ => (null, ResolveSystemFont("Century Gothic", "Segoe UI"))
             };
         }
@@ -2277,7 +2420,7 @@ namespace StormPs4PkgSender.Installer
                 ForeColor = Color.White,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
-            cmbTheme.Items.AddRange(new object[] { "MIDNIGHT", "NIGHT", "DARK", "DAY", "MATRIX", "FANTASY", "CYBERPUNK", "WARHAMMER 40K", "ELEMENTAL", "STORM" });
+            cmbTheme.Items.AddRange(new object[] { "MIDNIGHT", "NIGHT", "DARK", "DAY", "FANTASY", "CYBERPUNK", "WARHAMMER 40K", "ELEMENTAL", "STORM" });
             cmbTheme.SetCommittedIndex(0);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
@@ -2302,7 +2445,7 @@ namespace StormPs4PkgSender.Installer
             cmbAccent.Items.AddRange(new object[]
             {
                 "Violet (#8B5CF6)", "Cyan (#06B6D4)", "Electric Blue (#3B82F6)", "Royal Indigo (#6366F1)",
-                "Teal Mint (#14B8A6)", "Emerald Green (#10B981)", "Matrix Green (#00FF66)", "Neon Lime (#84CC16)",
+                "Teal Mint (#14B8A6)", "Emerald Green (#10B981)", "Neon Lime (#84CC16)",
                 "Amber Gold (#F59E0B)", "Solar Orange (#F97316)", "Crimson Red (#EF4444)", "Rose Pink (#F43F5E)",
                 "Magenta Fuchsia (#EC4899)", "Platinum Silver (#E2E8F0)"
             });
@@ -2520,16 +2663,15 @@ namespace StormPs4PkgSender.Installer
             isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
             (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
             {
-                "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.White, Color.FromArgb(16, 20, 30)),
-                "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(24, 28, 36), Color.White, Color.FromArgb(30, 35, 45)),
-                "DAY" => (Color.FromArgb(241, 245, 249), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42), Color.White),
-                "MATRIX" => (Color.FromArgb(4, 13, 8), Color.FromArgb(7, 25, 16), Color.FromArgb(236, 253, 245), Color.FromArgb(10, 31, 20)),
-                "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(22, 30, 56), Color.FromArgb(254, 249, 195), Color.FromArgb(22, 30, 56)),
-                "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(22, 16, 34), Color.FromArgb(252, 238, 9), Color.FromArgb(24, 18, 38)),
-                "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(26, 19, 15), Color.FromArgb(254, 240, 138), Color.FromArgb(26, 19, 15)),
-                "ELEMENTAL" => (Color.FromArgb(9, 19, 24), Color.FromArgb(14, 30, 38), Color.White, Color.FromArgb(14, 30, 38)),
-                "STORM" => (Color.FromArgb(7, 11, 26), Color.FromArgb(16, 25, 54), Color.White, Color.FromArgb(16, 27, 56)),
-                _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.White, Color.FromArgb(24, 20, 44))
+                "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.FromArgb(238, 242, 250), Color.FromArgb(16, 20, 30)),
+                "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(25, 28, 34), Color.FromArgb(244, 244, 246), Color.FromArgb(29, 32, 40)),
+                "DAY" => (Color.FromArgb(244, 246, 251), Color.FromArgb(233, 238, 247), Color.FromArgb(15, 23, 42), Color.White),
+                "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(26, 21, 48), Color.FromArgb(254, 249, 195), Color.FromArgb(28, 24, 54)),
+                "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(21, 16, 38), Color.FromArgb(248, 250, 252), Color.FromArgb(24, 15, 44)),
+                "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(25, 20, 16), Color.FromArgb(254, 243, 199), Color.FromArgb(33, 26, 22)),
+                "ELEMENTAL" => (Color.FromArgb(9, 19, 24), Color.FromArgb(16, 32, 40), Color.FromArgb(239, 250, 253), Color.FromArgb(17, 36, 45)),
+                "STORM" => (Color.FromArgb(7, 11, 26), Color.FromArgb(16, 25, 54), Color.FromArgb(241, 245, 255), Color.FromArgb(17, 30, 64)),
+                _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.FromArgb(248, 250, 252), Color.FromArgb(25, 19, 48))
             };
             this.BackColor = bg;
             headerPanel.BackColor = hdr;
@@ -2671,7 +2813,10 @@ namespace StormPs4PkgSender.Installer
             int clamped = Math.Clamp(index, 0, AccentPalette.Length - 1);
             if (!isPreview) _committedAccentIndex = clamped;
             currentAccent = AccentPalette[clamped];
+            var grad = AccentButtonGradients[clamped];
             btnInstall.PrimaryColor = currentAccent;
+            btnInstall.PrimaryButtonTop = grad.Top;
+            btnInstall.PrimaryButtonBot = grad.Bot;
             btnBrowse.PrimaryColor = currentAccent;
             btnCancel.PrimaryColor = currentAccent;
             txtInstallPath.AccentColor = currentAccent;
@@ -2793,6 +2938,7 @@ namespace StormPs4PkgSender.Installer
                 }, ct), ct);
 
                 string targetExe = Path.Combine(targetDir, ExeName);
+                SaveEcosystemProfileNonClobbering();
                 progressBar.IsCompleted = true;
                 await progressBar.WaitForSmoothReachAsync(100, 360);
                 lblPercent.Text = "100%";

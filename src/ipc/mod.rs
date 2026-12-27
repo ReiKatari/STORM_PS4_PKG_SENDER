@@ -520,11 +520,12 @@ impl AppController {
             "save_settings" => {
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(v) = payload.get("language").and_then(|x| x.as_str()) { g.settings.language = storage::normalize_setting_lang(v); }
-                if let Some(v) = payload.get("theme").and_then(|x| x.as_str()) { g.settings.theme = v.to_string(); }
-                if let Some(v) = payload.get("accent").and_then(|x| x.as_str()) { g.settings.accent = v.to_string(); }
+                if let Some(v) = payload.get("theme").and_then(|x| x.as_str()) { g.settings.theme = storage::normalize_theme_id(v); }
+                if let Some(v) = payload.get("accent").and_then(|x| x.as_str()) { g.settings.accent = storage::normalize_accent_hex(v); }
                 if let Some(v) = payload.get("font").and_then(|x| x.as_str()) { g.settings.font = v.to_string(); }
                 if let Some(v) = payload.get("uiScale").and_then(|x| x.as_u64()) { g.settings.ui_scale = (v as u32).clamp(75, 200); }
                 if let Some(v) = payload.get("uiScaleMode").and_then(|x| x.as_str()) { g.settings.ui_scale_mode = if v == "manual" { "manual".into() } else { "auto".into() }; }
+                if let Some(v) = payload.get("ecosystemSync").and_then(|x| x.as_bool()) { g.settings.ecosystem_sync = v; }
                 if let Some(v) = payload.get("postQueueAction").and_then(|x| x.as_str()) { g.settings.post_queue_action = v.to_string(); }
                 if let Some(v) = payload.get("fanThresholdC").and_then(|x| x.as_u64()) { g.settings.fan_threshold_c = (v as u8).clamp(60, 79); }
                 if let Some(arr) = payload.get("fpkgiFeedUrls").and_then(|x| x.as_array()) {

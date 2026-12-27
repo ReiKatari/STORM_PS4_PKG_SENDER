@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
@@ -47,10 +47,10 @@
       <!-- 1. PKG SENDER -->
       <section class="page active" id="page-sender">
         <div class="stats-grid">
-          <div class="card stat-card"><div class="stat-val" id="statQueueCount">0</div><div class="stat-lbl" data-i18n="stat_pkgs"></div></div>
-          <div class="card stat-card"><div class="stat-val" id="statQueueSize">0 GB</div><div class="stat-lbl" data-i18n="stat_total_size"></div></div>
-          <div class="card stat-card"><div class="stat-val" id="statSpeed">0 MB/s</div><div class="stat-lbl" data-i18n="stat_lan_speed"></div></div>
-          <div class="card stat-card"><div class="stat-val" id="statConsolePort">Auto</div><div class="stat-lbl" data-i18n="stat_active_port"></div></div>
+          <div class="card stat-card hv-facet-field"><div class="stat-val" id="statQueueCount">0</div><div class="stat-lbl hv-field-label" data-i18n="stat_pkgs"></div></div>
+          <div class="card stat-card hv-facet-field"><div class="stat-val" id="statQueueSize">0 GB</div><div class="stat-lbl hv-field-label" data-i18n="stat_total_size"></div></div>
+          <div class="card stat-card hv-facet-field"><div class="stat-val" id="statSpeed">0 MB/s</div><div class="stat-lbl hv-field-label" data-i18n="stat_lan_speed"></div></div>
+          <div class="card stat-card hv-facet-field"><div class="stat-val" id="statConsolePort">Auto</div><div class="stat-lbl hv-field-label" data-i18n="stat_active_port"></div></div>
         </div>
         <div class="chart-box"><canvas id="speedChart"></canvas><span class="chart-empty-hint" id="chartEmptyHint" data-i18n="chart_idle"></span></div>
 
@@ -587,10 +587,6 @@
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" fill="var(--ico-teal)" fill-opacity="0.20"/><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.30"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/></svg>
             <span data-i18n="stab_downloads"></span>
           </button>
-          <button class="sub-tab" data-stab="logs">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" fill="var(--ico-amber)" fill-opacity="0.18" stroke="var(--ico-amber)"/><polyline points="7 9 10 12 7 15" stroke="var(--ico-orange)"/><line x1="12" y1="15" x2="17" y2="15" stroke="var(--ico-amber)"/></svg>
-            <span data-i18n="logs_title"></span>
-          </button>
           <button class="sub-tab" data-stab="about">
             <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-indigo)" stroke-width="2.4"/><circle cx="12" cy="8" r="1.2" fill="var(--ico-cyan)" stroke="none"/></svg>
             <span data-i18n="stab_about"></span>
@@ -668,7 +664,7 @@
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M19 3v4" stroke="var(--ico-violet)"/><path d="M21 5h-4" stroke="var(--ico-sky)"/></svg>
                   <span data-i18n="theme_lbl"></span>
                 </span>
-                <div class="theme-chips" id="themeChips"></div>
+                <div class="hv-icon-grid" id="themeChips"></div>
               </div>
             </div>
 
@@ -685,7 +681,7 @@
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7" stroke="var(--ico-orange)"/><line x1="9" y1="20" x2="15" y2="20" stroke="var(--ico-rose)"/><line x1="12" y1="4" x2="12" y2="20" stroke="var(--ico-amber)"/></svg>
                   <span data-i18n="font_lbl"></span>
                 </span>
-                <div class="font-pills" id="fontPills"></div>
+                <div class="hv-icon-grid" id="fontPills"></div>
               </div>
             </div>
           </div>
@@ -702,10 +698,11 @@
               <div style="display:flex;flex-wrap:wrap;gap:14px">
                 <label class="chk-pill"><input type="checkbox" id="chkCloseToTray"/><span data-i18n="tray_lbl"></span></label>
                 <label class="chk-pill"><input type="checkbox" id="chkAutoCheckUpdates"/><span data-i18n="setting_auto_updates"></span></label>
+                <label class="chk-pill"><input type="checkbox" id="chkEcosystemSync"/><span data-i18n="ecosystem_sync_lbl"></span></label>
               </div>
               <div class="sys-btn-row">
                 <button class="btn sm primary" id="btnSetCheckUpd">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
                   <span data-i18n="check_updates"></span>
                 </button>
                 <button class="btn sm" id="btnOpenDataDir">
@@ -717,7 +714,7 @@
                   <span data-i18n="start_tour"></span>
                 </button>
                 <button class="btn sm" id="btnOpenRefGuide">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><path d="M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z" fill="var(--ico-indigo)" fill-opacity="0.18" stroke="var(--ico-indigo)"/></svg>
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-indigo)" fill-opacity="0.20" stroke="var(--ico-indigo)"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" stroke="var(--ico-sky)"/><circle cx="12" cy="17" r="0.8" fill="var(--ico-cyan)" stroke="none"/></svg>
                   <span data-i18n="btn_guide_ref"></span>
                 </button>
               </div>
@@ -743,6 +740,16 @@
                 <label class="chk-pill"><input type="checkbox" id="chkSetOverwrite"/><span data-i18n="overwrite_lbl"></span></label>
                 <button class="btn primary sm" id="btnSaveNetSettings" data-i18n="save"></button>
               </div>
+            </div>
+
+            <div class="settings-section-card" style="display:flex;flex-direction:column;gap:8px">
+              <div class="settings-section-head">
+                <span class="settings-section-title">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" fill="var(--ico-amber)" fill-opacity="0.18" stroke="var(--ico-amber)"/><polyline points="7 9 10 12 7 15" stroke="var(--ico-orange)"/><line x1="12" y1="15" x2="17" y2="15" stroke="var(--ico-amber)"/></svg>
+                  <span data-i18n="logs_title"></span>
+                </span>
+              </div>
+              <pre id="logsPre" class="mono muted" style="font-size:11px;max-height:220px;overflow:auto"></pre>
             </div>
           </div>
 
@@ -803,23 +810,17 @@
             </div>
           </div>
 
-          <!-- Logs -->
-          <div class="card stab-pane hidden" id="stab-logs" style="display:flex;flex-direction:column;gap:8px">
-            <b data-i18n="logs_title"></b>
-            <pre id="logsPre" class="mono muted" style="font-size:11px;max-height:420px;overflow:auto"></pre>
-          </div>
-
-          <!-- About (exact 3 STORM LIMITS blocks) -->
+          <!-- About (exact 3 STORM LIMITS blocks, Law 66 3x2 KPI grid) -->
           <div class="stab-pane hidden" id="stab-about" style="display:flex;flex-direction:column;gap:11px">
             <div class="about-header">
               <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER" width="64" height="64"/>
               <div class="about-header-copy">
                 <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
-                <div class="about-version-line" id="aboutVer">2.3.3</div>
+                <div class="about-version-line" id="aboutVer">2.4.0</div>
                 <p class="about-desc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
                   <button class="btn primary sm" id="btnCheckUpdates">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
                     <span data-i18n="check_updates"></span>
                   </button>
                   <button class="btn sm" id="btnOpenSgw">
@@ -878,6 +879,7 @@
 
   <div class="toast-wrap" id="toastWrap"></div>
 
+  <script src="/storm_uniform_icon_grid.js"></script>
   <script src="/i18n.js"></script>
   <script src="/guide.js"></script>
   <script src="/app.js"></script>

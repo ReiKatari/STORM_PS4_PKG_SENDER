@@ -291,6 +291,103 @@ pub fn resolve_effective_lang(raw: &str) -> String {
     }
 }
 
+pub fn normalize_theme_id(raw: &str) -> String {
+    let k = raw.trim().to_ascii_lowercase();
+    match k.as_str() {
+        "midnight" | "night" | "dark" | "day" | "fantasy" | "cyberpunk" | "warhammer" | "elemental" | "storm" => k,
+        "matrix" => "storm".to_string(),
+        _ => "midnight".to_string(),
+    }
+}
+
+pub fn normalize_accent_hex(raw: &str) -> String {
+    let k = raw.trim().to_ascii_uppercase();
+    if k == "#00FF66" {
+        return "#10B981".to_string();
+    }
+    const CANON: &[&str] = &[
+        "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
+        "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
+    ];
+    if CANON.contains(&k.as_str()) { k } else { "#8B5CF6".to_string() }
+}
+
+pub fn ecosystem_profile_path(paths: &StoragePaths) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(ad) = std::env::var("APPDATA") {
+            if !ad.trim().is_empty() {
+                return PathBuf::from(ad).join("STORM").join("ecosystem_profile.json");
+            }
+        }
+    }
+    paths
+        .root_dir
+        .parent()
+        .map(|p| p.join("STORM").join("ecosystem_profile.json"))
+        .unwrap_or_else(|| paths.root_dir.join("ecosystem_profile.json"))
+}
+
+pub fn apply_ecosystem_profile(paths: &StoragePaths, s: &mut AppSettings) {
+    if !s.ecosystem_sync {
+        return;
+    }
+    let p = ecosystem_profile_path(paths);
+    let Ok(txt) = fs::read_to_string(&p) else { return; };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')) else { return; };
+    let Some(obj) = val.as_object() else { return; };
+    if let Some(th) = obj.get("theme").and_then(|x| x.as_str()) {
+        if !th.trim().is_empty() {
+            s.theme = normalize_theme_id(th);
+        }
+    }
+    if let Some(acc) = obj.get("accent").and_then(|x| x.as_str()) {
+        if !acc.trim().is_empty() {
+            s.accent = normalize_accent_hex(acc);
+        }
+    }
+    if let Some(f) = obj.get("font").and_then(|x| x.as_str()) {
+        if !f.trim().is_empty() {
+            s.font = f.trim().to_string();
+        }
+    }
+    if let Some(lang) = obj.get("language").and_then(|x| x.as_str()) {
+        if !lang.trim().is_empty() {
+            s.language = normalize_setting_lang(lang);
+        }
+    }
+    if let Some(sc) = obj.get("uiScale").and_then(|x| x.as_u64()) {
+        s.ui_scale = (sc as u32).clamp(75, 200);
+    }
+    if let Some(sm) = obj.get("uiScaleMode").and_then(|x| x.as_str()) {
+        s.ui_scale_mode = if sm == "manual" { "manual".to_string() } else { "auto".to_string() };
+    }
+}
+
+pub fn sync_ecosystem_profile(paths: &StoragePaths, s: &AppSettings) {
+    if !s.ecosystem_sync {
+        return;
+    }
+    let p = ecosystem_profile_path(paths);
+    let mut map: serde_json::Map<String, serde_json::Value> = fs::read_to_string(&p)
+        .ok()
+        .and_then(|txt| serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    map.insert("schema".into(), serde_json::Value::String("storm.ecosystem.profile/1".into()));
+    map.insert("designSystem".into(), serde_json::Value::String("STORM HYPER VELVET 2.0.0".into()));
+    map.insert("theme".into(), serde_json::Value::String(normalize_theme_id(&s.theme)));
+    map.insert("accent".into(), serde_json::Value::String(normalize_accent_hex(&s.accent)));
+    map.insert("font".into(), serde_json::Value::String(s.font.clone()));
+    map.insert("language".into(), serde_json::Value::String(normalize_setting_lang(&s.language)));
+    map.insert("uiScale".into(), serde_json::Value::from(s.ui_scale.clamp(75, 200)));
+    map.insert("uiScaleMode".into(), serde_json::Value::String(s.ui_scale_mode.clone()));
+    map.insert("updatedBy".into(), serde_json::Value::String(crate::models::APP_NAME.into()));
+    if let Ok(bytes) = serde_json::to_vec_pretty(&serde_json::Value::Object(map)) {
+        let _ = atomic_write(&p, &bytes);
+    }
+}
+
 pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSettings {
     for cand in [&paths.settings_file, &paths.settings_bak] {
         if let Ok(txt) = fs::read_to_string(cand) {
@@ -299,6 +396,8 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
                 let prev_ver = s.version.clone();
                 s.version = crate::models::APP_VERSION.to_string();
                 s.language = normalize_setting_lang(&s.language);
+                s.theme = normalize_theme_id(&s.theme);
+                s.accent = normalize_accent_hex(&s.accent);
                 let is_legacy_ver = prev_ver.is_empty()
                     || prev_ver.starts_with("1.")
                     || prev_ver.starts_with("2.0")
@@ -320,23 +419,27 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
                 if s.save_backup_dir.is_empty() {
                     s.save_backup_dir = paths.saves_dir.to_string_lossy().to_string();
                 }
+                apply_ecosystem_profile(paths, &mut s);
                 return s;
             }
         }
     }
     let _ = fallback_lang;
-    AppSettings::default_with(
+    let mut s = AppSettings::default_with(
         "auto",
         paths.downloads_dir.to_string_lossy().to_string(),
         paths.extracted_dir.to_string_lossy().to_string(),
         paths.saves_dir.to_string_lossy().to_string(),
-    )
+    );
+    apply_ecosystem_profile(paths, &mut s);
+    s
 }
 
 pub fn save_settings(paths: &StoragePaths, settings: &AppSettings) -> Result<()> {
     let data = serde_json::to_vec_pretty(settings)?;
     atomic_write(&paths.settings_file, &data)?;
     let _ = atomic_write(&paths.settings_bak, &data);
+    sync_ecosystem_profile(paths, settings);
     Ok(())
 }
 

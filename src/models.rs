@@ -100,6 +100,7 @@ fn default_ftp_port() -> u16 { 2121 }
 fn default_payload_port() -> u16 { 9090 }
 fn default_true() -> bool { true }
 fn default_http_port() -> u16 { 8899 }
+fn default_language() -> String { "auto".to_string() }
 fn default_theme() -> String { "midnight".to_string() }
 fn default_accent() -> String { "#8B5CF6".to_string() }
 fn default_font() -> String { "Century Gothic".to_string() }
@@ -121,7 +122,9 @@ fn default_my_backport_fws() -> Vec<String> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
+    #[serde(default)]
     pub version: String,
+    #[serde(default = "default_language")]
     pub language: String,
     #[serde(default = "default_theme")]
     pub theme: String,
@@ -133,6 +136,18 @@ pub struct AppSettings {
     pub ui_scale: u32,
     #[serde(default = "default_scale_mode")]
     pub ui_scale_mode: String,
+    #[serde(default = "default_true")]
+    pub ecosystem_sync: bool,
+    #[serde(default)]
+    pub window_x: Option<i32>,
+    #[serde(default)]
+    pub window_y: Option<i32>,
+    #[serde(default)]
+    pub window_w: u32,
+    #[serde(default)]
+    pub window_h: u32,
+    #[serde(default)]
+    pub window_maximized: bool,
     #[serde(default = "default_post_queue")]
     pub post_queue_action: String, // "none", "notify_tv", "ps4_rest", "pc_sleep"
     #[serde(default = "default_fan_threshold")]
@@ -278,6 +293,12 @@ impl AppSettings {
             font: "Century Gothic".to_string(),
             ui_scale: 100,
             ui_scale_mode: "auto".to_string(),
+            ecosystem_sync: true,
+            window_x: None,
+            window_y: None,
+            window_w: 1280,
+            window_h: 800,
+            window_maximized: false,
             post_queue_action: "none".to_string(),
             fan_threshold_c: 70,
             fpkgi_feed_urls: Vec::new(),

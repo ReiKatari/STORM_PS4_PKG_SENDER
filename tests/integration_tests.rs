@@ -1576,6 +1576,42 @@ fn test_234_storage_secret_roundtrip_and_atomic_write() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+#[test]
+fn test_240_hyper_velvet_normalization_and_window_settings() {
+    use storm_ps4_sender_core::models::AppSettings;
+    use storm_ps4_sender_core::storage::{normalize_accent_hex, normalize_theme_id};
+
+    // 9 canonical themes + legacy migration (matrix -> storm)
+    assert_eq!(normalize_theme_id("matrix"), "storm");
+    assert_eq!(normalize_theme_id("MATRIX"), "storm");
+    assert_eq!(normalize_theme_id("warhammer"), "warhammer");
+    assert_eq!(normalize_theme_id("unknown_theme"), "midnight");
+
+    // 13 canonical accents + legacy migration (#00FF66 -> #10B981)
+    assert_eq!(normalize_accent_hex("#00ff66"), "#10B981");
+    assert_eq!(normalize_accent_hex("#8b5cf6"), "#8B5CF6");
+    assert_eq!(normalize_accent_hex("#123456"), "#8B5CF6");
+
+    // Law 70 window placement fields + ecosystem_sync default cleanly on legacy JSON
+    let legacy_json = r##"{"theme":"matrix","accent":"#00FF66","font":"Century Gothic"}"##;
+    let mut cfg: AppSettings = serde_json::from_str(legacy_json).expect("deserialize legacy settings");
+    assert!(cfg.ecosystem_sync);
+    assert_eq!(cfg.window_x, None);
+    assert_eq!(cfg.window_y, None);
+    assert!(!cfg.window_maximized);
+    cfg.window_x = Some(120);
+    cfg.window_y = Some(80);
+    cfg.window_w = 1440;
+    cfg.window_h = 900;
+    cfg.window_maximized = true;
+    let roundtrip: AppSettings = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(roundtrip.window_x, Some(120));
+    assert_eq!(roundtrip.window_y, Some(80));
+    assert_eq!(roundtrip.window_w, 1440);
+    assert_eq!(roundtrip.window_h, 900);
+    assert!(roundtrip.window_maximized);
+}
+
 #[tokio::test]
 #[ignore = "Maintenance tool: rebuilds assets/rutracker_ps4_index.json.gz from live api.rutracker.cc f=973"]
 async fn tool_rebuild_rutracker_ps4_index() {

@@ -25,6 +25,7 @@ use crate::services::{cf_bypass, pkg, portals};
 
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
+const UI_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
@@ -282,6 +283,7 @@ pub fn start_server(
             .route("/styles.css", get(|| async { bytes_resp("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()) }))
             .route("/fonts.css", get(|| async { bytes_resp("text/css; charset=utf-8", embedded_fonts::UI_FONTS_CSS.as_bytes().to_vec()) }))
             .route("/fonts/{name}", get(serve_font))
+            .route("/storm_uniform_icon_grid.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_ICON_GRID_JS.as_bytes().to_vec()) }))
             .route("/i18n.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_I18N_JS.as_bytes().to_vec()) }))
             .route("/guide.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_GUIDE_JS.as_bytes().to_vec()) }))
             .route("/app.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_APP_JS.as_bytes().to_vec()) }))
@@ -356,7 +358,15 @@ async fn handle_events(State(st): State<WebState>, hdrs: HeaderMap, Query(q): Qu
     Sse::new(stream).keep_alive(KeepAlive::default()).into_response()
 }
 
-async fn handle_pkg_icon(State(st): State<WebState>, AxPath(id): AxPath<String>) -> Response {
+async fn handle_pkg_icon(
+    State(st): State<WebState>,
+    hdrs: HeaderMap,
+    Query(q): Query<TokenQuery>,
+    AxPath(id): AxPath<String>,
+) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
     let ctrl_opt = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(ctrl) = ctrl_opt {
         if let Some(bytes) = ctrl.get_pkg_icon_or_cached(&id) {
@@ -553,7 +563,15 @@ async fn handle_title_cover(State(st): State<WebState>, hdrs: HeaderMap, Query(q
     bytes_resp("image/png", ICON_128_PNG.to_vec())
 }
 
-async fn handle_save_icon(State(st): State<WebState>, AxPath(tid): AxPath<String>) -> Response {
+async fn handle_save_icon(
+    State(st): State<WebState>,
+    hdrs: HeaderMap,
+    Query(q): Query<TokenQuery>,
+    AxPath(tid): AxPath<String>,
+) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
     let ctrl_opt = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(ctrl) = ctrl_opt {
         if let Some(bytes) = ctrl.get_save_icon(&tid) {

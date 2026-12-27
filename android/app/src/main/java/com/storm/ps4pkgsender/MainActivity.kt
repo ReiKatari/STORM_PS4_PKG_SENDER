@@ -114,7 +114,7 @@ class MainActivity : Activity() {
         ws.databaseEnabled = true
         ws.allowFileAccess = false
         ws.allowContentAccess = false
-        ws.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         ws.useWideViewPort = true
         ws.loadWithOverviewMode = true
 
@@ -146,8 +146,12 @@ class MainActivity : Activity() {
         webView.loadUrl("http://127.0.0.1:$serverPort/?token=$sessionToken")
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
-            runCatching {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            val prefs = getSharedPreferences("storm_prefs", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("asked_all_files_once", false)) {
+                prefs.edit().putBoolean("asked_all_files_once", true).apply()
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                }
             }
         }
     }
@@ -222,27 +226,50 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isAllowedAuthHost(site: String, rawUrl: String?): Boolean {
+        val host = runCatching { Uri.parse(rawUrl ?: "").host?.lowercase() }.getOrNull() ?: return false
+        val allowed = when (site.lowercase()) {
+            "pshome" -> listOf("pshome.org")
+            "rutracker" -> listOf("rutracker.org", "rutracker.net", "rutracker.nl")
+            "dlpsgame" -> listOf("dlpsgame.com", "dlpsgame.org")
+            "catorrent" -> listOf("catorrent.net")
+            "ps4torrent" -> listOf("ps4torrent.net")
+            "torfiles" -> listOf("torfiles.ru")
+            else -> emptyList()
+        }
+        return allowed.any { d -> host == d || host.endsWith(".$d") }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun showAuthBrowserDialog(site: String, url: String) {
+        if (!isAllowedAuthHost(site, url)) {
+            Toast.makeText(this, "Blocked untrusted auth URL", Toast.LENGTH_SHORT).show()
+            return
+        }
         val wv = WebView(this)
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.databaseEnabled = true
+        wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         var captured = false
 
         val saveCookies = { curUrl: String?, force: Boolean ->
             val target = curUrl ?: url
-            val cookies = CookieManager.getInstance().getCookie(target) ?: ""
-            val hasAuth = cookies.contains("dle_user_id=") ||
-                cookies.contains("cf_clearance=") ||
-                cookies.contains("bb_session=") ||
-                cookies.contains("PHPSESSID=")
-            if (!captured && (force || (site != "pshome" && cookies.contains("cf_clearance=")) || (site == "pshome" && cookies.contains("dle_user_id=")))) {
-                if (cookies.isNotEmpty() && (force || hasAuth)) {
-                    captured = true
-                    RustCore.onAuthCookies(site, cookies, wv.settings.userAgentString ?: "")
-                    Toast.makeText(this@MainActivity, "Session saved: $site", Toast.LENGTH_SHORT).show()
+            if (!isAllowedAuthHost(site, target)) {
+                // Never harvest cookies from unrelated redirect or OAuth origins
+            } else {
+                val cookies = CookieManager.getInstance().getCookie(target) ?: ""
+                val hasAuth = cookies.contains("dle_user_id=") ||
+                    cookies.contains("cf_clearance=") ||
+                    cookies.contains("bb_session=") ||
+                    cookies.contains("PHPSESSID=")
+                if (!captured && (force || (site != "pshome" && cookies.contains("cf_clearance=")) || (site == "pshome" && cookies.contains("dle_user_id=")))) {
+                    if (cookies.isNotEmpty() && (force || hasAuth)) {
+                        captured = true
+                        RustCore.onAuthCookies(site, cookies, wv.settings.userAgentString ?: "")
+                        Toast.makeText(this@MainActivity, "Session saved: $site", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }

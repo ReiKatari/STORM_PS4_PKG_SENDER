@@ -1,18 +1,18 @@
-// STORM PS4 PKG SENDER 2.3.4 - Unified Frontend Controller (STORM LIMITS 1-to-1, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.4.0 - Unified Frontend Controller (STORM HYPER VELVET 2.0.0, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.3.4",
+    version: "2.4.0",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
-    resolvedLanguage: "ru",
+    resolvedLanguage: "en",
     rutrackerIndexCount: 0,
     patchesCache: {},
     settings: {
       language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Century Gothic",
-      uiScale: 100, uiScaleMode: "auto", postQueueAction: "none", fanThresholdC: 70,
+      uiScale: 100, uiScaleMode: "auto", ecosystemSync: true, postQueueAction: "none", fanThresholdC: 70,
       myFirmware: "9.00", manualPort: 0, manualFtpPort: 2121,
       manualPayloadPort: 9090, overwriteInstalled: false, hidePinned: false,
       concurrentInstalls: 1, sidebarCollapsed: false, autoBackportSmall: true,
@@ -78,11 +78,10 @@
   let modalDownOnBackdrop = false;
 
   const THEMES = [
-    ["midnight", "MIDNIGHT", { bg: "#0d0b18", bg2: "#141026", surface: "#191330", surface2: "rgba(38, 30, 70, 0.78)", text: "#f8fafc", muted: "#b5a9d8", border: "rgba(139, 92, 246, 0.30)" }],
+    ["midnight", "MIDNIGHT", { bg: "#0d0b18", bg2: "#141026", surface: "#191330", surface2: "rgba(38, 30, 70, 0.76)", text: "#f8fafc", muted: "#b5a9d8", border: "rgba(139, 92, 246, 0.30)" }],
     ["night", "NIGHT", { bg: "#040508", bg2: "#0a0d14", surface: "#101520", surface2: "rgba(26, 33, 50, 0.80)", text: "#eef2fa", muted: "#9aa7c2", border: "rgba(100, 116, 139, 0.32)" }],
     ["dark", "DARK", { bg: "#111318", bg2: "#191c22", surface: "#1d2028", surface2: "rgba(38, 42, 52, 0.80)", text: "#f4f4f6", muted: "#a1a7b3", border: "rgba(148, 163, 184, 0.28)" }],
-    ["day", "DAY", { bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", surface2: "rgba(238, 243, 252, 0.92)", text: "#111827", muted: "#4b5565", border: "rgba(100, 116, 139, 0.28)" }],
-    ["matrix", "MATRIX", { bg: "#040d08", bg2: "#071910", surface: "#0a1f14", surface2: "rgba(15, 43, 28, 0.82)", text: "#ecfdf5", muted: "#6ee7b7", border: "rgba(0, 255, 102, 0.34)" }],
+    ["day", "DAY", { bg: "#f4f6fb", bg2: "#e9eef7", surface: "#ffffff", surface2: "rgba(244, 247, 253, 0.96)", text: "#0f172a", muted: "#334155", border: "rgba(51, 65, 85, 0.26)" }],
     ["fantasy", "FANTASY", { bg: "#0e1324", bg2: "#1a1530", surface: "#1c1836", surface2: "rgba(45, 36, 78, 0.80)", text: "#fef9c3", muted: "#cbb8de", border: "rgba(212, 175, 55, 0.32)" }],
     ["cyberpunk", "CYBERPUNK", { bg: "#0b0a10", bg2: "#151026", surface: "#180f2c", surface2: "rgba(36, 20, 62, 0.82)", text: "#f8fafc", muted: "#7dd3fc", border: "rgba(0, 240, 255, 0.34)" }],
     ["warhammer", "WARHAMMER 40K", { bg: "#0c0a08", bg2: "#191410", surface: "#211a16", surface2: "rgba(48, 39, 32, 0.82)", text: "#fef3c7", muted: "#bda98c", border: "rgba(202, 138, 4, 0.32)" }],
@@ -90,28 +89,56 @@
     ["storm", "STORM", { bg: "#070b1a", bg2: "#101936", surface: "#111e40", surface2: "rgba(26, 42, 82, 0.78)", text: "#f1f5ff", muted: "#9eb4e4", border: "rgba(56, 189, 248, 0.36)" }],
   ];
   const ACCENTS = [
-    "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#00FF66", "#84CC16",
+    "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
+  // Canonical STORM HYPER VELVET 2.0.0 WCAG AA (>=4.5:1) deep jewel button gradients with uniform #ffffff text
+  const ACCENT_BTN_GRADIENTS = {
+    "#8B5CF6": ["#7c3aed", "#6d28d9"],
+    "#06B6D4": ["#0e7490", "#155e75"],
+    "#3B82F6": ["#2563eb", "#1d4ed8"],
+    "#6366F1": ["#4f46e5", "#4338ca"],
+    "#14B8A6": ["#0f766e", "#115e59"],
+    "#10B981": ["#047857", "#065f46"],
+    "#84CC16": ["#4d7c0f", "#3f6212"],
+    "#F59E0B": ["#b45309", "#92400e"],
+    "#F97316": ["#c2410c", "#9a3412"],
+    "#EF4444": ["#dc2626", "#b91c1c"],
+    "#F43F5E": ["#e11d48", "#be123c"],
+    "#EC4899": ["#db2777", "#be185d"],
+    "#E2E8F0": ["#475569", "#334155"],
+  };
+  const accentBtnPair = hex => ACCENT_BTN_GRADIENTS[String(hex || "").trim().toUpperCase()] || ["#7c3aed", "#6d28d9"];
+  const normalizeTheme = th => {
+    const k = String(th || "").trim().toLowerCase();
+    if (k === "matrix") return "storm";
+    return THEMES.some(x => x[0] === k) ? k : "midnight";
+  };
+  const normalizeAccent = acc => {
+    const k = String(acc || "").trim().toUpperCase();
+    if (k === "#00FF66") return "#10B981";
+    return ACCENTS.includes(k) ? k : "#8B5CF6";
+  };
   const FONTS = [
     { id: "Century Gothic", label: "Century Gothic", family: '"Century Gothic", "Trebuchet MS", sans-serif' },
-    { id: "Inter", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
+    { id: "Inter Variable", label: "Inter Variable", family: '"Inter", "Segoe UI", system-ui, sans-serif' },
     { id: "Plus Jakarta Sans", label: "Plus Jakarta Sans", family: '"Plus Jakarta Sans", "Bahnschrift", "Segoe UI", sans-serif' },
-    { id: "Geist", label: "Geist Sans", family: '"Geist", "Calibri", "Segoe UI", sans-serif' },
+    { id: "Geist Sans", label: "Geist Sans", family: '"Geist", "Calibri", "Segoe UI", sans-serif' },
     { id: "Manrope", label: "Manrope", family: '"Manrope", "Corbel", "Segoe UI", sans-serif' },
     { id: "Outfit", label: "Outfit", family: '"Outfit", "Candara", "Segoe UI", sans-serif' },
     { id: "Montserrat", label: "Montserrat", family: '"Montserrat", "Trebuchet MS", "Segoe UI", sans-serif' },
     { id: "Rubik", label: "Rubik", family: '"Rubik", "Verdana", "Segoe UI", sans-serif' },
-    { id: "Rajdhani", label: "Rajdhani", family: '"Rajdhani", "Franklin Gothic Medium", "Segoe UI", sans-serif' },
+    { id: "Orbitron", label: "Orbitron", family: '"Orbitron", "Rajdhani", "Franklin Gothic Medium", "Segoe UI", sans-serif' },
     { id: "JetBrains Mono", label: "JetBrains Mono", family: '"JetBrains Mono", "Consolas", monospace' },
-    { id: "Cascadia Code", label: "Cascadia Code", family: '"Cascadia Code", "Cascadia Mono", "Courier New", monospace' },
+    { id: "Fira Code", label: "Fira Code", family: '"Fira Code", "Cascadia Code", "JetBrains Mono", monospace' },
   ];
   const normalizeFont = f => {
     const raw = String(f || "").trim();
     if (!raw) return "Century Gothic";
-    if (raw === "Inter Variable") return "Inter";
-    if (raw === "Geist Sans") return "Geist";
-    if (raw === "Orbitron") return "Rajdhani";
+    if (raw === "Inter") return "Inter Variable";
+    if (raw === "Geist") return "Geist Sans";
+    if (raw === "Rajdhani") return "Orbitron";
+    if (raw === "Cascadia Code") return "Fira Code";
     return FONTS.some(x => x.id === raw) ? raw : "Century Gothic";
   };
   const fontEntry = f => FONTS.find(x => x.id === normalizeFont(f)) || FONTS[0];
@@ -165,17 +192,8 @@
   const fmtDt = raw => window.StormI18n.fmtDateTime(lang(), raw);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = id => document.getElementById(id);
-  const accentFgFor = hex => {
-    const clean = String(hex || "").trim().replace(/^#/, "");
-    if (clean.length !== 6) return "#ffffff";
-    const r = parseInt(clean.slice(0, 2), 16) / 255;
-    const g = parseInt(clean.slice(2, 4), 16) / 255;
-    const b = parseInt(clean.slice(4, 6), 16) / 255;
-    if (isNaN(r) || isNaN(g) || isNaN(b)) return "#ffffff";
-    const lin = c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
-    const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-    return lum > 0.40 ? "#0f172a" : "#ffffff";
-  };
+  // STORM HYPER VELVET 2.0.0: All harmonized semantic/primary jewel buttons strictly use #ffffff text (WCAG AA >= 4.5:1)
+  const accentFgFor = () => "#ffffff";
   const tempCls = c => c > 80 ? "temp-hot" : c >= 75 ? "temp-warn" : "temp-ok";
   const themeDef = id => THEMES.find(x => x[0] === id) || THEMES[0];
 
@@ -484,15 +502,16 @@
     if (jumpIn) jumpIn.onkeydown = ev => { if (ev.key === "Enter") doJump(); };
   }
 
-  // Live Appearance Preview updater (STORM LIMITS 1-to-1)
+  // Live Appearance Preview updater (STORM HYPER VELVET 2.0.0)
   function updateAppearancePreview(overrides = null) {
     const el = $("appearancePreview");
     const badge = $("previewStateBadge");
     const sample = $("previewFontSample");
     if (!el) return;
     const s = state.settings;
-    const tId = (overrides && overrides.theme) || s.theme || "midnight";
-    const acc = (overrides && overrides.accent) || s.accent || "#8B5CF6";
+    const tId = normalizeTheme((overrides && overrides.theme) || s.theme || "midnight");
+    const acc = normalizeAccent((overrides && overrides.accent) || s.accent || "#8B5CF6");
+    const [btnTop, btnBot] = accentBtnPair(acc);
     const fObj = fontEntry((overrides && overrides.font) || s.font || "Century Gothic");
     const td = themeDef(tId);
     const pal = td[2];
@@ -506,7 +525,9 @@
     el.style.setProperty("--prev-border", pal.border || `rgba(${hexToRgb(acc)}, 0.30)`);
     el.style.setProperty("--prev-accent", acc);
     el.style.setProperty("--prev-accent-rgb", hexToRgb(acc));
-    el.style.setProperty("--prev-accent-fg", accentFgFor(acc));
+    el.style.setProperty("--prev-accent-fg", "#ffffff");
+    el.style.setProperty("--prev-btn-top", btnTop);
+    el.style.setProperty("--prev-btn-bot", btnBot);
     el.style.setProperty("--prev-font", fObj.family);
     if (sample) sample.textContent = fObj.label;
     if (badge) {
@@ -519,13 +540,19 @@
   function applyThemeSettings() {
     const s = state.settings;
     const activeLang = lang();
-    const acc = s.accent || "#8B5CF6";
+    const normTheme = normalizeTheme(s.theme);
+    const acc = normalizeAccent(s.accent);
+    const [btnTop, btnBot] = accentBtnPair(acc);
     const fObj = fontEntry(s.font);
+    s.theme = normTheme;
+    s.accent = acc;
     s.font = fObj.id;
-    document.body.className = `theme-${s.theme || "midnight"}${s.sidebarCollapsed ? " sidebar-collapsed" : ""}`;
+    document.body.className = `theme-${normTheme}${s.sidebarCollapsed ? " sidebar-collapsed" : ""}`;
     document.documentElement.style.setProperty("--accent", acc);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
-    document.documentElement.style.setProperty("--accent-fg", accentFgFor(acc));
+    document.documentElement.style.setProperty("--accent-fg", "#ffffff");
+    document.documentElement.style.setProperty("--s-btn-top", btnTop);
+    document.documentElement.style.setProperty("--s-btn-bot", btnBot);
     document.documentElement.style.setProperty("--font-family", fObj.family);
     const effectiveScale = s.uiScaleMode === "auto" ? 100 : Number(s.uiScale || 100);
     document.documentElement.style.setProperty("--ui-scale", String(effectiveScale / 100));
@@ -2199,25 +2226,20 @@
     $("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
   }
 
-  // ---------- Canonical Settings & About (STORM LIMITS 1-to-1) ----------
+  // ---------- Canonical Settings & About (STORM HYPER VELVET 2.0.0 - Law 66 3x2 KPI Grid) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.3.4";
+    const ver = state.version || "2.4.0";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
-    const dataDir = state.dataDir || state.settings.downloadDir || "";
     $("aboutVer").textContent = ver;
     $("aboutSysGrid").innerHTML = [
-      [t("about_version"), ver, true, false],
-      [t("about_platform"), isAndroid ? "Android" : "Windows x64", false, false],
-      [t("about_engine"), isAndroid ? "Rust + Android WebView" : "Rust + WebView2", false, false],
-      [t("about_mode"), modeLabel, false, false],
-      [t("about_security"), isAndroid ? "Android Sandbox + .bak" : "Windows DPAPI + .bak", false, false],
-      [t("ft_http"), String(state.httpServerPort || telemetry.httpServerPort || 0), true, false],
-      [t("ft_ram"), telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-", true, false],
-      [t("ft_threads"), String(telemetry.cpuThreads || "-"), true, false],
-      [t("rt_status_index"), String(state.rutrackerIndexCount || 0), true, false],
-      [t("about_data_dir"), dataDir || "-", true, true],
-    ].map(([k, v, mono, span2]) => `<div class="about-sys-row${span2 ? " span-2" : ""}"><span class="about-sys-lbl">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
+      [t("about_version"), ver, true],
+      [t("about_platform"), isAndroid ? "Android" : "Windows x64", false],
+      [t("about_engine"), isAndroid ? "Rust + Android WebView" : "Rust + WebView2", false],
+      [t("about_mode"), modeLabel, false],
+      [t("about_security"), isAndroid ? "Android Sandbox + .bak" : "Windows DPAPI + .bak", false],
+      [t("ft_http"), `${state.httpServerPort || telemetry.httpServerPort || 0} (${telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-"})`, true],
+    ].map(([k, v, mono]) => `<div class="about-sys-row hv-facet-field"><span class="about-sys-lbl hv-field-label">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
   }
 
   function renderSettingsControls() {
@@ -2247,9 +2269,10 @@
       ipc("save_settings", { uiScaleMode: s.uiScaleMode, uiScale: s.uiScale });
     });
 
-    // 9 canonical non-translatable ALL CAPS theme chips with live hover/focus preview
+    // 9 canonical non-translatable ALL CAPS theme tiles (Uniform 3-Line Auto-Sizing Grid)
     const tc = $("themeChips");
-    tc.innerHTML = THEMES.map(([id, label, pal]) => `<button type="button" class="theme-chip ${s.theme === id ? "active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span>${label}</span></button>`).join("");
+    const curTheme = normalizeTheme(s.theme);
+    tc.innerHTML = THEMES.map(([id, label, pal]) => `<button type="button" class="hv-facet-field hv-icon-tile theme-chip ${curTheme === id ? "selected active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span class="hv-icon-label-slot"><span class="hv-icon-label">${label}</span></span></button>`).join("");
     tc.querySelectorAll("[data-theme]").forEach(b => {
       b.onclick = () => { s.theme = b.dataset.theme; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { theme: s.theme }); };
       b.onpointerenter = () => updateAppearancePreview({ theme: b.dataset.theme });
@@ -2257,10 +2280,15 @@
       b.onpointerleave = () => updateAppearancePreview(null);
       b.onblur = () => updateAppearancePreview(null);
     });
+    if (window.StormUniformIconGrid) {
+      window.StormUniformIconGrid.sync(tc, { maxLines: 3, minContentWidth: 88 });
+      if (!tc._hvObserved) { tc._hvObserved = true; window.StormUniformIconGrid.observe(tc, { maxLines: 3, minContentWidth: 88 }); }
+    }
 
     // 13 circular accent dots with live preview
     const ad = $("accentDots");
-    ad.innerHTML = ACCENTS.map(c => `<button type="button" class="accent-dot ${String(s.accent || "").toUpperCase() === c ? "active" : ""}" style="background:${c}" data-acc="${c}" title="${c}"></button>`).join("");
+    const curAcc = normalizeAccent(s.accent);
+    ad.innerHTML = ACCENTS.map(c => `<button type="button" class="accent-dot ${curAcc === c ? "active" : ""}" style="background:${c}" data-acc="${c}" title="${c}"></button>`).join("");
     ad.querySelectorAll("[data-acc]").forEach(el => {
       el.onclick = () => { s.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: s.accent }); };
       el.onpointerenter = () => updateAppearancePreview({ accent: el.dataset.acc });
@@ -2269,10 +2297,10 @@
       el.onblur = () => updateAppearancePreview(null);
     });
 
-    // 11 canonical font pills with live preview
+    // 11 canonical font tiles (Uniform 3-Line Auto-Sizing Grid)
     const fp = $("fontPills");
     const activeFontId = normalizeFont(s.font);
-    fp.innerHTML = FONTS.map(f => `<button type="button" class="font-pill ${activeFontId === f.id ? "active" : ""}" style="font-family:${esc(f.family)}" data-font="${esc(f.id)}">${esc(f.label)}</button>`).join("");
+    fp.innerHTML = FONTS.map(f => `<button type="button" class="hv-facet-field hv-icon-tile font-pill ${activeFontId === f.id ? "selected active" : ""}" style="font-family:${esc(f.family)}" data-font="${esc(f.id)}"><span class="hv-icon-label-slot"><span class="hv-icon-label" style="font-family:${esc(f.family)}">${esc(f.label)}</span></span></button>`).join("");
     fp.querySelectorAll("[data-font]").forEach(b => {
       b.onclick = () => { s.font = b.dataset.font; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { font: s.font }); };
       b.onpointerenter = () => updateAppearancePreview({ font: b.dataset.font });
@@ -2280,6 +2308,10 @@
       b.onpointerleave = () => updateAppearancePreview(null);
       b.onblur = () => updateAppearancePreview(null);
     });
+    if (window.StormUniformIconGrid) {
+      window.StormUniformIconGrid.sync(fp, { maxLines: 3, minContentWidth: 96 });
+      if (!fp._hvObserved) { fp._hvObserved = true; window.StormUniformIconGrid.observe(fp, { maxLines: 3, minContentWidth: 96 }); }
+    }
 
     renderDropdown("ddTransportWrap", [
       { value: "auto", label: t("auto_transport") },
@@ -2356,6 +2388,7 @@
     setValSafe("setPayloadPort", String(s.manualPayloadPort || 9090));
     $("chkCloseToTray").checked = s.closeToTray !== false;
     if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").checked = s.autoCheckUpdates !== false;
+    if ($("chkEcosystemSync")) $("chkEcosystemSync").checked = s.ecosystemSync !== false;
     if ($("sysDataDirLine")) {
       const dd = state.dataDir || s.downloadDir || "";
       const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
@@ -2991,6 +3024,23 @@
   $("rngConcurrent").oninput = e => { updateRangePct(e.target); $("lblConcurrentVal").textContent = e.target.value; };
   $("chkCloseToTray").onchange = e => ipc("save_settings", { closeToTray: e.target.checked });
   if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").onchange = e => ipc("save_settings", { autoCheckUpdates: e.target.checked });
+  if ($("chkEcosystemSync")) $("chkEcosystemSync").onchange = e => ipc("save_settings", { ecosystemSync: e.target.checked });
+  // GPU Radial Energy Ripple on velvet buttons (respects prefers-reduced-motion)
+  document.addEventListener("pointerdown", e => {
+    const btn = e.target && e.target.closest ? e.target.closest(".btn, .hv-btn") : null;
+    if (!btn || btn.disabled) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const rect = btn.getBoundingClientRect();
+    const d = Math.max(rect.width, rect.height);
+    const rip = document.createElement("span");
+    rip.className = "hv-ripple";
+    rip.style.width = `${d}px`;
+    rip.style.height = `${d}px`;
+    rip.style.left = `${e.clientX - rect.left - d / 2}px`;
+    rip.style.top = `${e.clientY - rect.top - d / 2}px`;
+    btn.appendChild(rip);
+    setTimeout(() => rip.remove(), 440);
+  });
   if ($("btnSetCheckUpd")) $("btnSetCheckUpd").onclick = () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" });
   if ($("btnOpenDataDir")) $("btnOpenDataDir").onclick = () => ipc("show_in_folder", { path: state.dataDir || state.settings.downloadDir || "" });
   if ($("btnProbeStormTorrent")) $("btnProbeStormTorrent").onclick = async () => {
@@ -3081,6 +3131,9 @@
       } else if (msg.event === "open_about") {
         switchPage("settings");
         switchSettingsTab("about");
+      } else if (msg.event === "picked" && String(msg.payload).startsWith("open_tab:")) {
+        const targetTab = String(msg.payload).slice("open_tab:".length).trim();
+        if (targetTab) switchPage(targetTab);
       } else if (msg.event === "goldhen_updated") {
         loadGoldhenReleases();
       } else if (msg.event === "catalog_sync" && msg.payload) {

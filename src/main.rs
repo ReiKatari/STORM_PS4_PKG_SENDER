@@ -3,6 +3,7 @@
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::ptr;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
@@ -20,9 +21,12 @@ use tokio::sync::broadcast;
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM,
-    WAIT_OBJECT_0,
+    LRESULT, RECT, WAIT_OBJECT_0, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, MonitorFromWindow,
+};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
 };
@@ -32,12 +36,16 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows_sys::Win32::UI::HiDpi::{
-    SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, ChangeWindowMessageFilterEx, EnumWindows, GetWindowTextW, IsIconic,
-    MSGFLT_ALLOW, SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow,
+    AllowSetForegroundWindow, CallWindowProcW, ChangeWindowMessageFilterEx, EnumWindows,
+    GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW, GWL_STYLE, GWLP_WNDPROC,
+    HTMAXBUTTON, IsIconic, IsZoomed, MSGFLT_ALLOW, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WINDOWPLACEMENT, WM_NCHITTEST, WM_NCLBUTTONDOWN, WNDPROC,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
 };
 use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
@@ -46,6 +54,7 @@ const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 const ASFW_ANY: u32 = u32::MAX;
 const SINGLE_INSTANCE_MUTEX: &str = "Local\\STORM_PS4_PKG_SENDER_SingleInstanceMutex";
 const SINGLE_INSTANCE_WAKE_EVENT: &str = "Local\\STORM_PS4_PKG_SENDER_WakeEvent";
+static PREV_WNDPROC: AtomicIsize = AtomicIsize::new(0);
 
 fn wide(s: &str) -> Vec<u16> {
     OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
@@ -77,6 +86,133 @@ unsafe fn bring_window_to_front(hwnd: HWND) {
         ShowWindow(hwnd, SW_RESTORE);
     }
     SetForegroundWindow(hwnd);
+}
+
+unsafe fn clamp_window_to_monitor(x: i32, y: i32, w: i32, h: i32) -> (i32, i32, i32, i32) {
+    let rc = RECT { left: x, top: y, right: x + w.max(800), bottom: y + h.max(500) };
+    let hmon = MonitorFromRect(&rc, MONITOR_DEFAULTTONEAREST);
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    if !hmon.is_null() && GetMonitorInfoW(hmon, &mut mi) != 0 {
+        let work = mi.rcWork;
+        let work_w = (work.right - work.left).max(800);
+        let work_h = (work.bottom - work.top).max(500);
+        let cw = w.clamp(1140.min(work_w), work_w);
+        let ch = h.clamp(680.min(work_h), work_h);
+        let cx = x.clamp(work.left, (work.right - cw).max(work.left));
+        let cy = y.clamp(work.top, (work.bottom - ch).max(work.top));
+        return (cx, cy, cw, ch);
+    }
+    (x, y, w.max(1140), h.max(680))
+}
+
+unsafe fn save_window_placement(hwnd: HWND, ctrl: &AppController, persist_disk: bool) {
+    if IsIconic(hwnd) != 0 {
+        return;
+    }
+    let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+    wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    if GetWindowPlacement(hwnd, &mut wp) == 0 {
+        return;
+    }
+    let maximized = IsZoomed(hwnd) != 0 || wp.showCmd == SW_SHOWMAXIMIZED as u32;
+    let mut rc = wp.rcNormalPosition;
+    if !maximized {
+        let mut live_rc: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut live_rc) != 0 {
+            rc = live_rc;
+        }
+    }
+    let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    if !hmon.is_null() && GetMonitorInfoW(hmon, &mut mi) != 0 {
+        let _ = mi.rcWork;
+    }
+    let w = (rc.right - rc.left).max(1140);
+    let h = (rc.bottom - rc.top).max(680);
+    let (cx, cy, cw, ch) = clamp_window_to_monitor(rc.left, rc.top, w, h);
+    let mut g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
+    g.settings.window_x = Some(cx);
+    g.settings.window_y = Some(cy);
+    g.settings.window_w = cw as u32;
+    g.settings.window_h = ch as u32;
+    g.settings.window_maximized = maximized;
+    if persist_disk {
+        let _ = storage::save_settings(&g.paths, &g.settings);
+    }
+}
+
+unsafe extern "system" fn storm_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        let sx = (lparam as i32 & 0xFFFF) as i16 as i32;
+        let sy = ((lparam as i32 >> 16) & 0xFFFF) as i16 as i32;
+        let mut rc: RECT = std::mem::zeroed();
+        if GetWindowRect(hwnd, &mut rc) != 0 {
+            let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+            let bar_h = (42.0 * dpi).round() as i32;
+            let btn_w = (34.0 * dpi).round() as i32;
+            let pad_r = (10.0 * dpi).round() as i32;
+            let gap = (8.0 * dpi).round() as i32;
+            let max_right = rc.right - pad_r - btn_w - gap;
+            let max_left = max_right - btn_w;
+            if sy >= rc.top && sy <= rc.top + bar_h && sx >= max_left && sx <= max_right {
+                return HTMAXBUTTON as LRESULT;
+            }
+        }
+    } else if msg == WM_NCLBUTTONDOWN && wparam == HTMAXBUTTON as usize {
+        if IsZoomed(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+        }
+        return 0;
+    }
+    let prev = PREV_WNDPROC.load(Ordering::Relaxed);
+    if prev != 0 {
+        let proc_fn: WNDPROC = std::mem::transmute(prev);
+        return CallWindowProcW(proc_fn, hwnd, msg, wparam, lparam);
+    }
+    0
+}
+
+fn handle_cli_or_uri_args(ctrl: &AppController, args: Vec<String>) {
+    let mut local_paths = Vec::new();
+    for raw in args {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.to_ascii_lowercase().starts_with("storm://") {
+            if let Ok(parsed) = url::Url::parse(trimmed) {
+                for (k, v) in parsed.query_pairs() {
+                    if k.eq_ignore_ascii_case("path") || k.eq_ignore_ascii_case("pkg") {
+                        let p = v.trim();
+                        if !p.is_empty() {
+                            local_paths.push(p.to_string());
+                        }
+                    } else if k.eq_ignore_ascii_case("tab") {
+                        let t = v.trim();
+                        if t.eq_ignore_ascii_case("about") {
+                            ctrl.host.emit_event(UserEvent::ExternalArg("open_about".to_string()));
+                        } else if !t.is_empty() {
+                            ctrl.host.emit_event(UserEvent::ExternalArg(format!("open_tab:{t}")));
+                        }
+                    }
+                }
+            }
+        } else {
+            local_paths.push(trimmed.to_string());
+        }
+    }
+    if !local_paths.is_empty() {
+        ctrl.add_paths_to_queue(local_paths);
+    }
 }
 
 unsafe fn fallback_activate_existing_window() {
@@ -336,26 +472,32 @@ fn main() {
     let ctrl = AppController::new(paths.clone(), None, host, rt.clone());
     *web_state.ctrl.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctrl.clone());
 
-    // Add CLI arguments (e.g. double-clicked .pkg file)
+    // Add CLI arguments (e.g. double-clicked .pkg file or storm:// URI)
     let cli_args: Vec<String> = std::env::args().skip(1).filter(|a| !a.starts_with('-')).collect();
     if !cli_args.is_empty() {
-        ctrl.add_paths_to_queue(cli_args);
+        handle_cli_or_uri_args(&ctrl, cli_args);
     }
 
-    let (init_lang, init_theme, init_accent) = {
+    let (init_lang, init_theme, init_accent, saved_win_x, saved_win_y, saved_win_w, saved_win_h, saved_win_max) = {
         let g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
         (
             storage::resolve_effective_lang(&g.settings.language),
             g.settings.theme.clone(),
             g.settings.accent.clone(),
+            g.settings.window_x,
+            g.settings.window_y,
+            g.settings.window_w,
+            g.settings.window_h,
+            g.settings.window_maximized,
         )
     };
-    let tray_handle = tray::TrayHandle::spawn(proxy.clone(), init_lang, init_theme, init_accent);
+    let tray_handle = tray::TrayHandle::spawn(proxy.clone(), init_lang, init_theme.clone(), init_accent);
     let taskbar_ctrl = taskbar::TaskbarController::new();
 
     let window = WindowBuilder::new()
         .with_title(APP_NAME)
         .with_decorations(false)
+        .with_resizable(true)
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(LogicalSize::new(1140.0, 680.0))
         .with_window_icon(load_icon())
@@ -364,11 +506,38 @@ fn main() {
 
     let hwnd = window.hwnd() as isize;
     unsafe {
-        let dark: i32 = 1;
+        let dark: i32 = if init_theme.eq_ignore_ascii_case("day") { 0 } else { 1 };
         DwmSetWindowAttribute(hwnd as HWND, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         ChangeWindowMessageFilterEx(hwnd as HWND, 0x0233, MSGFLT_ALLOW, ptr::null_mut()); // WM_DROPFILES
         ChangeWindowMessageFilterEx(hwnd as HWND, 0x004A, MSGFLT_ALLOW, ptr::null_mut()); // WM_COPYDATA
         ChangeWindowMessageFilterEx(hwnd as HWND, 0x0049, MSGFLT_ALLOW, ptr::null_mut()); // WM_COPYGLOBALDATA
+
+        // Law 70: ensure native Win11 Snap styles and HTMAXBUTTON Snap Layouts hit-test
+        let cur_style = GetWindowLongPtrW(hwnd as HWND, GWL_STYLE) as u32;
+        let snap_style = cur_style | WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+        if snap_style != cur_style {
+            SetWindowLongPtrW(hwnd as HWND, GWL_STYLE, snap_style as isize);
+        }
+        let prev = SetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC, storm_wnd_proc as *const () as isize);
+        if prev != 0 {
+            PREV_WNDPROC.store(prev, Ordering::Relaxed);
+        }
+
+        // Law 70: restore saved window placement clamped to active monitor work area (rcWork)
+        if saved_win_w >= 800 && saved_win_h >= 500 {
+            let sw = saved_win_w as i32;
+            let sh = saved_win_h as i32;
+            if let (Some(sx), Some(sy)) = (saved_win_x, saved_win_y) {
+                let (cx, cy, cw, ch) = clamp_window_to_monitor(sx, sy, sw, sh);
+                SetWindowPos(hwnd as HWND, ptr::null_mut(), cx, cy, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
+            } else {
+                let (_, _, cw, ch) = clamp_window_to_monitor(0, 0, sw, sh);
+                SetWindowPos(hwnd as HWND, ptr::null_mut(), 0, 0, cw, ch, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+        if saved_win_max {
+            window.set_maximized(true);
+        }
     }
     taskbar_ctrl.set_tooltip(hwnd, APP_NAME);
 
@@ -444,6 +613,11 @@ fn main() {
         let _keep_mutex = single_instance_mutex_raw;
         *flow = ControlFlow::Wait;
         match event {
+            Event::WindowEvent { window_id, event: WindowEvent::Moved(_) | WindowEvent::Resized(_), .. } => {
+                if window_id == main_window_id {
+                    unsafe { save_window_placement(hwnd as HWND, &ctrl, false); }
+                }
+            }
             Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
                 if let Some((ref pw, _)) = kofi_popup {
                     if window_id == pw.id() {
@@ -454,6 +628,7 @@ fn main() {
                 if window_id != main_window_id {
                     return;
                 }
+                unsafe { save_window_placement(hwnd as HWND, &ctrl, true); }
                 let is_quit = *quitting.lock().unwrap_or_else(|e| e.into_inner());
                 let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
                 if is_quit || !to_tray {
@@ -472,7 +647,7 @@ fn main() {
                 UserEvent::TrayOpen => {
                     let handed_off = take_cli_handoff_args();
                     if !handed_off.is_empty() {
-                        ctrl.add_paths_to_queue(handed_off);
+                        handle_cli_or_uri_args(&ctrl, handed_off);
                     }
                     window.set_visible(true);
                     window.set_minimized(false);
@@ -490,6 +665,7 @@ fn main() {
                     });
                 }
                 UserEvent::TrayExit => {
+                    unsafe { save_window_placement(hwnd as HWND, &ctrl, true); }
                     *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
                     if wake_event_raw != 0 {
                         unsafe { SetEvent(wake_event_raw as HANDLE); }
@@ -501,6 +677,7 @@ fn main() {
                     "minimize" => window.set_minimized(true),
                     "maximize" => window.set_maximized(!window.is_maximized()),
                     "close" => {
+                        unsafe { save_window_placement(hwnd as HWND, &ctrl, true); }
                         let to_tray = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.close_to_tray;
                         if to_tray {
                             window.set_visible(false);
@@ -515,6 +692,7 @@ fn main() {
                         }
                     }
                     "force_quit" => {
+                        unsafe { save_window_placement(hwnd as HWND, &ctrl, true); }
                         *quitting.lock().unwrap_or_else(|e| e.into_inner()) = true;
                         if wake_event_raw != 0 {
                             unsafe { SetEvent(wake_event_raw as HANDLE); }

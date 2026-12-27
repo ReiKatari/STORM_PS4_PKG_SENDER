@@ -82,8 +82,7 @@ fn theme_palette(theme: &str, accent_hex: &str) -> (u32, u32, u32, u32, u32) {
     match theme {
         "night" => (hex_to_colorref("#0A0D14", 0), hex_to_colorref("#1E283E", 0), border, hex_to_colorref("#232838", 0), 0x00FA_F2EE),
         "dark" => (hex_to_colorref("#191C22", 0), hex_to_colorref("#2B303C", 0), border, hex_to_colorref("#343A46", 0), 0x00F6_F4F4),
-        "day" => (hex_to_colorref("#FFFFFF", 0), hex_to_colorref("#E3E9F5", 0), border, hex_to_colorref("#CBD5E1", 0), hex_to_colorref("#111827", 0)),
-        "matrix" => (hex_to_colorref("#06140D", 0), hex_to_colorref("#0D2E1C", 0), border, hex_to_colorref("#144229", 0), hex_to_colorref("#D1FAE5", 0)),
+        "day" => (hex_to_colorref("#FFFFFF", 0), hex_to_colorref("#E3E9F5", 0), border, hex_to_colorref("#CBD5E1", 0), hex_to_colorref("#0F172A", 0)),
         "fantasy" => (hex_to_colorref("#1A1530", 0), hex_to_colorref("#35295C", 0), border, hex_to_colorref("#43356E", 0), hex_to_colorref("#FEF9C3", 0)),
         "cyberpunk" => (hex_to_colorref("#151026", 0), hex_to_colorref("#2A1847", 0), border, hex_to_colorref("#3A225D", 0), 0x00FC_FAF8),
         "warhammer" => (hex_to_colorref("#191410", 0), hex_to_colorref("#382C24", 0), border, hex_to_colorref("#4D3E32", 0), hex_to_colorref("#FEF3C7", 0)),
@@ -398,8 +397,8 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
                 let ctx = &*ptr;
                 if let Ok(g) = ctx.style.lock() {
                     (g.lang.clone(), g.theme.clone(), g.accent.clone())
-                } else { ("ru".into(), "midnight".into(), "#8B5CF6".into()) }
-            } else { ("ru".into(), "midnight".into(), "#8B5CF6".into()) };
+                } else { ("en".into(), "midnight".into(), "#8B5CF6".into()) }
+            } else { ("en".into(), "midnight".into(), "#8B5CF6".into()) };
 
             let (bg_c, hov_c, border_c, sep_c, text_c) = theme_palette(&theme_s, &accent_s);
             let bg = CreateSolidBrush(bg_c);

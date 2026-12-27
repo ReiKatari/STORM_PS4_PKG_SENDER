@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-8B5CF6?style=for-the-badge" alt="Platform" />
   <img src="https://img.shields.io/badge/Core-Rust%20%2B%20Tokio%20%2B%20Axum-06B6D4?style=for-the-badge" alt="Rust" />
-  <img src="https://img.shields.io/badge/UI-STORM%20AURORA%20FLUID-10B981?style=for-the-badge" alt="UI" />
+  <img src="https://img.shields.io/badge/UI-STORM%20HYPER%20VELVET-10B981?style=for-the-badge" alt="UI" />
   <img src="https://img.shields.io/badge/Target-PlayStation%204-3B82F6?style=for-the-badge" alt="PS4" />
   <img src="https://img.shields.io/badge/Locales-16%20Languages-F59E0B?style=for-the-badge" alt="Languages" />
 </p>
@@ -20,13 +20,13 @@
 
 ## **Происхождение и архитектура**
 
-Оригинальная высокопроизводительная разработка экосистемы **STORM SOFT**, созданная на базе асинхронного ядра Rust и графической оболочки **STORM AURORA FLUID** (WebView2 на Windows и нативный Android WebView + JNI). Объединяет поддержку протоколов Remote Package Installer, PackageFlowService, DirectPackageInstaller Payload, встроенного FTP-клиента для GoldHEN, TCP-потока `klog` и многопоточного распаковщика архивов.
+Оригинальная высокопроизводительная разработка экосистемы **STORM SOFT**, созданная на базе асинхронного ядра Rust и утвержденного дизайна **STORM HYPER VELVET** (WebView2 на Windows и нативный Android WebView + JNI). Объединяет поддержку протоколов Remote Package Installer, PackageFlowService, DirectPackageInstaller Payload, встроенного FTP-клиента для GoldHEN, TCP-потока `klog` и многопоточного распаковщика архивов.
 
 ## **Технологический стек**
 
-- **Ядро и сеть**: Rust, Tokio, Axum с заголовками безопасности, `TCP_NODELAY`, HTTP Range Streaming (до 4 МБ на буфер), виртуальные источники (`Split PKG`, `ZIP Store`, `Proxy URL`), эндпоинт `/api/catalog`, UDP-обнаружение консоли и чистый Rust FTP-клиент.
+- **Ядро и сеть**: Rust, Tokio, Axum с заголовками безопасности, `TCP_NODELAY`, HTTP Range Streaming (до 4 МБ на буфер), виртуальные источники (`Split PKG`, `ZIP Store`, `Proxy URL`), эндпоинт `/api/catalog`, UDP-обнаружение консоли, URI-обработчик `storm://` и чистый Rust FTP-клиент.
 - **Архивы и скорость**: Memmap2, Rayon, Libdeflater (SIMD), Sevenz-rust2, Zip, Tar, Zstd, LZ4, Bzip2, XZ и Unrar (`RAR` на Windows).
-- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF), оформление в едином стиле экосистемы **STORM SOFT**, живой предпросмотр, 10 тем (включая `STORM MATRIX`), 14 акцентов, 11 встроенных шрифтов (по умолчанию `Century Gothic`), многоцветные векторные иконки и 16 языков (включая RTL и режим автоопределения).
+- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows с памятью позиции и размеров окна и нативной поддержкой Windows 11 Snap Layouts), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF), дизайн-система **STORM HYPER VELVET** (плотность `HYPER COMPACT PRO`, бархатное выделение `VELVET NEUMORPH`, тонкая 1px огранка полей, жирные названия полей и столбцов, гармоничные кнопки с белым текстом `#ffffff`, плитки иконок до 3 строк с автоподстройкой размера, единая синхронизация оформления `%AppData%\STORM\ecosystem_profile.json`, 9 тем, 13 акцентов, 11 встроенных шрифтов с `Century Gothic` по умолчанию, цветные векторные иконки с палитрой `DAY` по WCAG AA и 16 языков с поддержкой RTL).
 - **Данные и метаданные**: Бинарный парсер Sony Orbis PKG (строгий `is_fpkg`, `PRO`, `HDR`, `VR`, `keystone`), интерактивный редактор `param.sfo` без полной пересборки, `playgo-chunk.dat`, `PUBTOOLINFO`, Rusqlite (`app.db`), HMAC-SHA256 проверка официальных обновлений Sony с `changeinfo.xml`, встроенный оффлайн-индекс RuTracker PS4, обход блокировок DoH и TLS SNI Split и SHA-256 контроль сборок GoldHEN.
 
 ## **Ключевые возможности**
@@ -40,7 +40,7 @@
 - **RuTracker PS4, 5 порталов и FPKGi JSON**: Мгновенный поиск по встроенному оффлайн-индексу RuTracker PS4, режим обложек (`Обложки / Список`) и адаптивная пагинация под размер окна с закрепленной нижней панелью навигации, живое обновление с обходом Cloudflare (DoH и TLS SNI Split), разделы только PlayStation 4 на `dlpsgame.com`, `catorrent.net`, `ps4torrent.net`, `torfiles.ru` (с фильтрацией инструкций) и `pshome.org` (с авторизацией и подкатегориями), группировка нескольких источников/зеркал и пакетная загрузка/распаковка многотомных архивов и нескольких PKG из одного источника, а также загрузчик JSON-лент `FPKGi` с прямой потоковой постановкой в очередь и адаптивной пагинацией.
 - **Сохранения, трофеи и перенос**: Отображение наличия `keystone`, опциональное включение трофеев в ZIP-копии, одиночный и массовый бэкап, восстановление и перенос на другую консоль с Apollo Save Tool и проверкой риска `CE-33116-4`.
 - **Двухпанельный FTP-проводник**: ПК слева и PlayStation 4 справа, диски (включая USB OTG на Android), быстрые пути, рекурсивный поиск, предпросмотр изображений и отправка PKG в очередь.
-- **Интерактивное руководство и канонические настройки**: Встроенный раздел «Инструкция» с главами, полноразмерными скриншотами без обрезки, калиброванной подсветкой и живым 10-шаговым туром, локализованное контекстное меню трея, живой предпросмотр оформления (10 тем включая `STORM MATRIX`, 14 акцентов, 11 встроенных шрифтов с `Century Gothic` по умолчанию), 16 языков с автоопределением, масштаб 75%-200% и двойное зеркало обновлений (GitHub и STORM GAMES WORLD) с проверкой SHA-256 и цифровой подписи Authenticode.
+- **Интерактивное руководство и канонические настройки**: Встроенный раздел «Инструкция» с главами, полноразмерными скриншотами без обрезки, калиброванной подсветкой и живым 10-шаговым туром, локализованное контекстное меню трея, 4 канонические вкладки настроек с живым предпросмотром оформления (9 тем, 13 акцентов, 11 встроенных шрифтов с `Century Gothic` по умолчанию, автосинхронизация `%AppData%\STORM\ecosystem_profile.json`), 16 языков с автоопределением, масштаб 75%-200%, память позиции окна и Windows 11 Snap Layouts, а также двойное зеркало обновлений (GitHub и STORM GAMES WORLD) с проверкой SHA-256 и цифровой подписи Authenticode.
 
 ## **Скриншоты интерфейса**
 
@@ -61,7 +61,7 @@
 </p>
 <p align="center">
   <img src="assets/screenshots/saves.png" alt="Менеджер сохранений PS4 с проверкой keystone" width="49%" />
-  <img src="assets/screenshots/settings.png" alt="Настройки оформления с темой STORM MATRIX и шрифтом Century Gothic" width="49%" />
+  <img src="assets/screenshots/settings.png" alt="Настройки оформления STORM HYPER VELVET с 9 темами и 11 шрифтами" width="49%" />
 </p>
 
 </details>
@@ -109,4 +109,4 @@
 - **Tao**, **Wry**, **Microsoft WebView2**, **Android NDK**, **Kotlin** и **Gradle** за кроссплатформенный интерфейс Windows и Android.
 - **SiSTR0** и команда **GoldHEN** за официальный homebrew-энэблер (Ko-fi и GitHub), репозитории патчей, читов и плагинов, FTP-сервер, `klog` и BinLoader для PlayStation 4.
 - **flatz** (Remote Package Installer), **PackageFlow**, **Apollo Save Tool**, **FPKGi**, **gengp4**, **unfself** и **OpenOrbis** за открытые протоколы и экосистему PlayStation 4.
-- **STORM TEAM** за дизайн-систему **STORM AURORA FLUID**, интеграцию со **STORM TORRENT**, инфраструктуру сборки и единые стандарты качества.
+- **STORM TEAM** за дизайн-систему **STORM HYPER VELVET**, интеграцию со **STORM TORRENT**, инфраструктуру сборки и единые стандарты качества.
