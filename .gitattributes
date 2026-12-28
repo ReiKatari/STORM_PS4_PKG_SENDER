@@ -1,0 +1,8 @@
+# Binary asset handling policy (STORM Clean Git / Law 41)
+*.so binary
+*.dll binary
+*.exe binary
+*.ttf binary
+*.otf binary
+*.png binary
+*.webp binary
