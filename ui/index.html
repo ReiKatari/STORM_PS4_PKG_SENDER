@@ -4,6 +4,7 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>STORM PS4 PKG SENDER</title>
+  <link rel="icon" type="image/png" href="/assets/icon_128.png"/>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
 </head>
@@ -21,7 +22,7 @@
   <header class="titlebar">
     <div class="titlebar-left">
       <button class="tb-icon-btn" id="btnToggleSidebar" data-i18n-title="toggle_sidebar" title="Menu">
-        <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6" stroke="var(--ico-violet)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="3" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/></svg>
       </button>
       <div class="tb-brand">
         <img class="tb-logo" src="/assets/icon_128.png" alt="Logo"/>
@@ -31,18 +32,19 @@
     </div>
     <div class="tb-drag" id="tbDrag"></div>
     <button class="tb-win" id="btnMin" data-i18n-title="win_min">
-      <svg viewBox="0 0 16 16"><line x1="3" y1="8.5" x2="13" y2="8.5"/></svg>
+      <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="8.5" x2="13" y2="8.5" stroke="var(--ico-sky)"/></svg>
     </button>
     <button class="tb-win" id="btnMax" data-i18n-title="win_max">
-      <svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="1.5"/></svg>
+      <svg viewBox="0 0 16 16" fill="none" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.14" stroke="var(--ico-cyan)"/></svg>
     </button>
     <button class="tb-win close" id="btnClose" data-i18n-title="close">
-      <svg viewBox="0 0 16 16"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5"/></svg>
+      <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="var(--ico-rose)"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="var(--ico-rose)"/></svg>
     </button>
   </header>
 
   <div class="app-shell">
     <nav class="sidebar" id="sidebar"></nav>
+    <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" data-sidebar-resizer="1"></div>
     <main class="main-view">
       <!-- 1. PKG SENDER -->
       <section class="page active" id="page-sender">
@@ -128,17 +130,16 @@
           <label class="chk-pill"><input type="checkbox" id="chkRtRusOnly"/><span>RUS</span></label>
           <div class="view-switch" id="rtViewSwitch">
             <button type="button" class="vs-btn active" id="btnRtViewGrid" data-i18n-title="rt_view_grid">
-              <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/></svg>
               <span data-i18n="rt_view_grid"></span>
             </button>
             <button type="button" class="vs-btn" id="btnRtViewTable" data-i18n-title="rt_view_table">
-              <svg viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-cyan)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-emerald)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-cyan)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-indigo)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-emerald)" stroke="none"/></svg>
               <span data-i18n="rt_view_table"></span>
             </button>
           </div>
           <button class="btn sm" id="btnRtRefreshIndex" data-i18n="rt_refresh_btn"></button>
           <button class="btn sm" id="btnRtLogin" data-i18n="login_btn"></button>
-          <button class="btn sm" id="btnRtAuth" data-i18n="btn_auth_cf"></button>
           <label class="chk-pill"><input type="checkbox" id="chkRtDeleteAfter"/><span data-i18n="delete_after"></span></label>
           <span class="badge xs cyan" id="rtStatusBadge">-</span>
         </div>
@@ -369,9 +370,9 @@
               <button class="btn sm" id="btnGhKindCheat" data-i18n="gh_kind_cheat"></button>
               <button class="btn sm primary" id="btnGhRepoLoad" data-i18n="refresh"></button>
             </div>
-            <div class="table-wrap" style="max-height:240px">
+            <div class="table-wrap" style="min-height:170px;max-height:290px">
               <table class="data-table">
-                <thead><tr><th style="width:74px" data-i18n="col_cat"></th><th data-i18n="col_game"></th><th style="width:100px" data-i18n="col_tid_only"></th><th style="width:76px" data-i18n="col_ver"></th><th style="width:110px" data-i18n="col_status"></th><th style="width:100px" data-i18n="col_actions"></th></tr></thead>
+                <thead><tr><th style="width:74px" data-i18n="col_cat"></th><th style="min-width:220px" data-i18n="col_game"></th><th style="width:100px" data-i18n="col_tid_only"></th><th style="width:76px" data-i18n="col_ver"></th><th style="width:110px" data-i18n="col_status"></th><th style="width:100px" data-i18n="col_actions"></th></tr></thead>
                 <tbody id="ghRepoTbody"></tbody>
               </table>
             </div>
@@ -425,6 +426,159 @@
               <button class="btn warn" id="btnDbRestore" data-i18n="db_restore_btn"></button>
             </div>
             <div id="dbStatus" class="mono muted" style="font-size:11.6px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6B. PS4 / PS4 PRO REMOTE PLAY & STREAMING -->
+      <section class="page" id="page-remoteplay">
+        <div class="toolbar-card rp-toolbar">
+          <div class="tb-group">
+            <button class="btn sm" id="btnRpDiscover" data-i18n="rp_btn_discover"></button>
+            <input class="input mono" id="rpHostInput" data-i18n-ph="ip_ph" style="width:142px"/>
+            <div id="ddRpQualityWrap"></div>
+            <div id="ddRpFpsWrap"></div>
+            <div class="rp-bitrate-wrap">
+              <span class="hv-field-label" style="font-size:10.8px" data-i18n="rp_bitrate_lbl"></span>
+              <input type="range" id="rngRpBitrate" min="2000" max="30000" step="1000" value="12000" style="width:82px"/>
+              <b class="mono" id="lblRpBitrateVal" style="font-size:11px">12</b>
+            </div>
+          </div>
+          <div class="grow"></div>
+          <div class="tb-group">
+            <span class="badge xs" id="rpStatusBadge" data-i18n="rp_state_idle"></span>
+            <button class="btn sm primary" id="btnRpConnect" data-i18n="rp_btn_connect"></button>
+            <button class="btn sm" id="btnRpPair" data-i18n="rp_btn_pair"></button>
+            <button class="btn sm" id="btnRpTouchToggle" data-i18n="rp_btn_touch"></button>
+            <button class="btn sm" id="btnRpFullscreen" data-i18n="rp_btn_fullscreen"></button>
+            <button class="btn sm" id="btnRpControlsHelp" data-i18n="rp_btn_controls"></button>
+          </div>
+        </div>
+
+        <div class="rp-profiles-bar" id="rpProfilesBar"></div>
+
+        <!-- Standard PS4 PIN Registration Panel -->
+        <div class="card hv-facet-field rp-pairing-panel hidden" id="rpPairingPanel">
+          <div class="toolbar" style="justify-content:space-between">
+            <b data-i18n="rp_pair_title"></b>
+            <span class="muted" style="font-size:11.2px" data-i18n="rp_pair_steps"></span>
+          </div>
+          <div class="settings-grid">
+            <div class="set-field">
+              <span class="hv-field-label" data-i18n="rp_account_id_lbl"></span>
+              <input class="input mono" id="rpAccountIdInput" data-i18n-ph="rp_account_id_ph"/>
+            </div>
+            <div class="set-field">
+              <span class="hv-field-label" data-i18n="rp_pin_lbl"></span>
+              <input class="input mono tabular" id="rpPinInput" maxlength="8" data-i18n-ph="rp_pin_ph"/>
+            </div>
+          </div>
+          <input type="hidden" id="rpPairSysVer"/>
+          <input type="hidden" id="rpPairHostType"/>
+          <div class="toolbar" style="justify-content:flex-end">
+            <button class="btn sm" id="btnRpPairCancel" data-i18n="cancel"></button>
+            <button class="btn sm primary" id="btnRpPairSubmit" data-i18n="rp_pair_submit"></button>
+          </div>
+        </div>
+
+        <!-- 16:9 Streaming Stage + Live Telemetry HUD + Mobile DualShock 4 Touch Overlay -->
+        <div class="rp-stage-wrap hv-facet-field" id="rpStageWrap">
+          <div class="rp-aspect-box">
+            <canvas id="rpVideoCanvas" width="1280" height="720"></canvas>
+          </div>
+
+          <div class="rp-telemetry-hud hidden" id="rpTelemetryHud"></div>
+
+          <div class="rp-idle-overlay" id="rpIdleOverlay">
+            <div class="card hv-facet-field rp-idle-card">
+              <svg class="storm-ico rp-idle-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="13" rx="2.5" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-sky)"/>
+                <path d="M8 21h8" stroke="var(--ico-cyan)"/>
+                <path d="M12 16v5" stroke="var(--ico-cyan)"/>
+                <path d="M7.5 9.5h3M9 8v3" stroke="var(--ico-emerald)"/>
+                <circle cx="15.5" cy="8.5" r="0.9" fill="var(--ico-pink)" stroke="none"/>
+                <circle cx="17.2" cy="10.2" r="0.9" fill="var(--ico-amber)" stroke="none"/>
+              </svg>
+              <b style="font-size:15px" data-i18n="rp_idle_title"></b>
+              <p class="muted" id="rpIdleMsg" style="font-size:12px;text-align:center;max-width:440px" data-i18n="rp_idle_desc"></p>
+              <div class="tb-group">
+                <button class="btn primary" id="btnRpIdleConnect" data-i18n="rp_btn_connect"></button>
+                <button class="btn" id="btnRpIdlePair" data-i18n="rp_btn_pair"></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- DualShock 4 Multi-Touch Overlay (strictly LTR physical pad layout) -->
+          <div class="rp-touch-overlay hidden" id="rpTouchOverlay" dir="ltr">
+            <div class="rp-touch-top">
+              <div class="rp-shoulder-group">
+                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="L2">L2</button>
+                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="L1">L1</button>
+              </div>
+              <div class="rp-center-group">
+                <button type="button" class="rp-tbtn rp-pill-btn" data-ds4-btn="SHARE">SHARE</button>
+                <div class="rp-touchpad-box" id="rpTouchpadSurface">TOUCHPAD</div>
+                <button type="button" class="rp-tbtn rp-pill-btn" data-ds4-btn="OPTIONS">OPTIONS</button>
+              </div>
+              <div class="rp-shoulder-group">
+                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="R1">R1</button>
+                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="R2">R2</button>
+              </div>
+            </div>
+
+            <div class="rp-touch-bottom">
+              <div class="rp-left-cluster">
+                <div class="rp-dpad">
+                  <button type="button" class="rp-tbtn rp-dpad-btn up" data-ds4-btn="DPAD_UP">&#9650;</button>
+                  <button type="button" class="rp-tbtn rp-dpad-btn left" data-ds4-btn="DPAD_LEFT">&#9664;</button>
+                  <button type="button" class="rp-tbtn rp-dpad-btn right" data-ds4-btn="DPAD_RIGHT">&#9654;</button>
+                  <button type="button" class="rp-tbtn rp-dpad-btn down" data-ds4-btn="DPAD_DOWN">&#9660;</button>
+                </div>
+                <div class="rp-stick-row">
+                  <div class="rp-stick-zone" data-ds4-stick="left"><div class="rp-stick-knob">L</div></div>
+                  <button type="button" class="rp-tbtn rp-mini-btn" data-ds4-btn="L3">L3</button>
+                </div>
+              </div>
+
+              <div class="rp-ps-center">
+                <button type="button" class="rp-tbtn rp-ps-btn" data-ds4-btn="PS">PS</button>
+              </div>
+
+              <div class="rp-right-cluster">
+                <div class="rp-face-diamond">
+                  <button type="button" class="rp-tbtn rp-face tri" data-ds4-btn="TRIANGLE">&#9651;</button>
+                  <button type="button" class="rp-tbtn rp-face sq" data-ds4-btn="SQUARE">&#9633;</button>
+                  <button type="button" class="rp-tbtn rp-face cir" data-ds4-btn="CIRCLE">&#9711;</button>
+                  <button type="button" class="rp-tbtn rp-face crs" data-ds4-btn="CROSS">&times;</button>
+                </div>
+                <div class="rp-stick-row">
+                  <button type="button" class="rp-tbtn rp-mini-btn" data-ds4-btn="R3">R3</button>
+                  <div class="rp-stick-zone" data-ds4-stick="right"><div class="rp-stick-knob">R</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar-card rp-bottom-bar">
+          <div class="tb-group">
+            <button class="btn xs" id="btnRpMute" data-i18n="rp_mute_btn"></button>
+            <input type="range" id="rngRpVolume" min="0" max="100" value="85" style="width:78px"/>
+            <div class="tb-div"></div>
+            <span class="badge xs" id="rpGamepadBadge" data-i18n="rp_gamepad_none"></span>
+            <label class="chk-pill"><input type="checkbox" id="chkRpShowHud" checked/><span data-i18n="rp_show_hud"></span></label>
+          </div>
+          <div class="grow"></div>
+          <div class="tb-group">
+            <span class="hv-field-label" style="font-size:10.6px" data-i18n="rp_touch_opacity"></span>
+            <input type="range" id="rngRpTouchOpacity" min="20" max="95" value="72" style="width:68px"/>
+            <span class="hv-field-label" style="font-size:10.6px" data-i18n="rp_touch_scale"></span>
+            <input type="range" id="rngRpTouchScale" min="70" max="130" value="100" style="width:68px"/>
+            <div class="tb-div"></div>
+            <button class="btn xs" id="btnRpPsHome" data-i18n="rp_btn_ps_home"></button>
+            <button class="btn xs" id="btnRpIdr" data-i18n="rp_btn_keyframe"></button>
+            <button class="btn xs" id="btnRpScreenshot" data-i18n="rp_btn_screenshot"></button>
+            <button class="btn xs warn" id="btnRpRestMode" data-i18n="power_rest"></button>
           </div>
         </div>
       </section>
@@ -816,7 +970,7 @@
               <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER" width="64" height="64"/>
               <div class="about-header-copy">
                 <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
-                <div class="about-version-line" id="aboutVer">2.4.0</div>
+                <div class="about-version-line" id="aboutVer">2.5.0</div>
                 <p class="about-desc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
                   <button class="btn primary sm" id="btnCheckUpdates">
@@ -882,6 +1036,7 @@
   <script src="/storm_uniform_icon_grid.js"></script>
   <script src="/i18n.js"></script>
   <script src="/guide.js"></script>
+  <script src="/remote_play.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

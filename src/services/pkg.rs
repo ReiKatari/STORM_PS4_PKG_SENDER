@@ -1072,6 +1072,129 @@ pub fn extract_pkg_icon_png(path: &Path) -> Option<Vec<u8>> {
     best.map(|b| b.to_vec())
 }
 
+const SONY_TMDB_HMAC_KEY_HEX: &str = "F5DE66D2680E255B2DF79E74F890EBF349262F618BCAE2A9ACCDEE5156CE8DF2CDF2D48C71173CDC2594465B87405D197CF1AED3B7E9671EEB56CA6753C2E6B0";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SonyTmdbInfo {
+    pub title_id: String,
+    pub name: String,
+    pub icon_url: String,
+}
+
+fn decode_hex_bytes(hex_s: &str) -> Vec<u8> {
+    let bytes = hex_s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let mut i = 0;
+    while i + 1 < bytes.len() {
+        let hi = (bytes[i] as char).to_digit(16);
+        let lo = (bytes[i + 1] as char).to_digit(16);
+        if let (Some(h), Some(l)) = (hi, lo) {
+            out.push(((h << 4) | l) as u8);
+        }
+        i += 2;
+    }
+    out
+}
+
+/// Build the official Sony PS4 TMDB2 metadata JSON URL for a given `CUSAxxxxx` Title ID.
+pub fn build_sony_tmdb_url(title_id: &str) -> Option<String> {
+    use hmac::{Hmac, Mac};
+    type HmacSha1 = Hmac<sha1::Sha1>;
+
+    let tid = title_id.trim().to_ascii_uppercase();
+    if tid.len() != 9 || !tid.starts_with("CUSA") || !tid[4..].chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let np_id = format!("{tid}_00");
+    let key = decode_hex_bytes(SONY_TMDB_HMAC_KEY_HEX);
+    let mut mac = HmacSha1::new_from_slice(&key).ok()?;
+    mac.update(np_id.as_bytes());
+    let sig = mac.finalize().into_bytes();
+    let mut hash = String::with_capacity(40);
+    for b in sig {
+        use std::fmt::Write;
+        let _ = write!(&mut hash, "{:02X}", b);
+    }
+    Some(format!("https://tmdb.np.dl.playstation.net/tmdb2/{np_id}_{hash}/{np_id}.json"))
+}
+
+/// Fetch official Sony PS4 TMDB2 game title and 512x512 icon URL for a `CUSAxxxxx` Title ID.
+/// Cached in memory and under `{cache_dir}/tmdb_meta/{TID}.json`.
+pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> Option<SonyTmdbInfo> {
+    use std::collections::HashMap;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::Duration;
+
+    static TMDB_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static TMDB_MEM: OnceLock<RwLock<HashMap<String, Option<SonyTmdbInfo>>>> = OnceLock::new();
+
+    let tid = title_id.trim().to_ascii_uppercase();
+    let url = build_sony_tmdb_url(&tid)?;
+    let mem = TMDB_MEM.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(g) = mem.read() {
+        if let Some(hit) = g.get(&tid) {
+            return hit.clone();
+        }
+    }
+    let disk_path = cache_dir.map(|d| d.join("tmdb_meta").join(format!("{tid}.json")));
+    if let Some(ref dp) = disk_path {
+        if let Ok(raw) = std::fs::read_to_string(dp) {
+            if let Ok(info) = serde_json::from_str::<SonyTmdbInfo>(&raw) {
+                if !info.name.is_empty() {
+                    if let Ok(mut w) = mem.write() { w.insert(tid.clone(), Some(info.clone())); }
+                    return Some(info);
+                }
+            }
+        }
+    }
+    let client = TMDB_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (PlayStation 4)")
+            .pool_max_idle_per_host(12)
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(3))
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap_or_default()
+    });
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        if let Ok(mut w) = mem.write() { w.insert(tid, None); }
+        return None;
+    }
+    let val: serde_json::Value = resp.json().await.ok()?;
+    let names = val.get("names").and_then(|v| v.as_array());
+    let name = names
+        .and_then(|arr| {
+            arr.iter()
+                .find(|x| x.get("lang").and_then(|l| l.as_str()) == Some("en"))
+                .or_else(|| arr.first())
+                .and_then(|x| x.get("name").and_then(|n| n.as_str()))
+        })
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let icon_url = val
+        .get("icons")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|x| x.get("icon").and_then(|u| u.as_str()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if name.is_empty() && icon_url.is_empty() {
+        if let Ok(mut w) = mem.write() { w.insert(tid, None); }
+        return None;
+    }
+    let info = SonyTmdbInfo { title_id: tid.clone(), name, icon_url };
+    if let Some(ref dp) = disk_path {
+        if let Some(par) = dp.parent() { let _ = std::fs::create_dir_all(par); }
+        if let Ok(s) = serde_json::to_string(&info) { let _ = std::fs::write(dp, s); }
+    }
+    if let Ok(mut w) = mem.write() { w.insert(tid, Some(info.clone())); }
+    Some(info)
+}
+
 pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<Vec<u8>> {
     use std::collections::HashMap;
     use std::sync::{OnceLock, RwLock};

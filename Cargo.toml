@@ -1,8 +1,8 @@
 [package]
 name = "storm_ps4_pkg_sender"
-version = "2.4.0"
+version = "2.5.0"
 edition = "2021"
-description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, and saves manager"
+description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, saves manager, and PS4 Remote Play"
 
 [lib]
 name = "storm_ps4_sender_core"
@@ -20,9 +20,9 @@ codegen-units = 1
 strip = true
 
 [dependencies]
-# Core async runtime & local WebUI server
+# Core async runtime & local WebUI server (with binary WebSocket for Remote Play)
 tokio = { version = "1.45", features = ["full"] }
-axum = { version = "0.8", features = ["multipart"] }
+axum = { version = "0.8", features = ["multipart", "ws"] }
 tower-http = { version = "0.6", features = ["cors"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -68,9 +68,14 @@ lz4_flex = "0.11"
 bzip2 = "0.5"
 xz2 = "0.1"
 
-# Hashes
+# Cryptography (PS4 Remote Play RP-Crypt/Takion AES-128/GMAC/ECDH secp256k1 & Sony TMDB2 HMAC-SHA1)
 sha2 = "0.10"
 sha1 = "0.10"
+hmac = "0.12"
+aes = "0.8"
+cfb-mode = "0.8"
+ghash = "0.5"
+k256 = { version = "0.13", features = ["ecdh", "arithmetic"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tao = "0.38"

@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -17,7 +18,10 @@ import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -28,6 +32,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,6 +53,9 @@ class MainActivity : Activity() {
     private var sessionToken: String = ""
     private var pendingFolderTarget: String = "downloads"
     private var pendingPickMode: String = "pkg"
+    private var remotePlayActive: Boolean = false
+    private var customFullscreenView: View? = null
+    private var customFullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
     private val stormRoot: File
         get() = File(Environment.getExternalStorageDirectory(), "STORM PS4 PKG SENDER")
@@ -114,13 +122,37 @@ class MainActivity : Activity() {
         ws.databaseEnabled = true
         ws.allowFileAccess = false
         ws.allowContentAccess = false
+        ws.mediaPlaybackRequiresUserGesture = false
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         ws.useWideViewPort = true
         ws.loadWithOverviewMode = true
 
         CookieManager.getInstance().setAcceptCookie(true)
         val originPrefix = "http://127.0.0.1:$serverPort/"
-        webView.webChromeClient = WebChromeClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) return
+                customFullscreenView?.let { (window.decorView as? ViewGroup)?.removeView(it) }
+                customFullscreenView = view
+                customFullscreenCallback = callback
+                (window.decorView as? ViewGroup)?.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                applyImmersiveFullscreen()
+            }
+
+            override fun onHideCustomView() {
+                customFullscreenView?.let { (window.decorView as? ViewGroup)?.removeView(it) }
+                customFullscreenView = null
+                customFullscreenCallback?.onCustomViewHidden()
+                customFullscreenCallback = null
+                applyImmersiveFullscreen()
+            }
+        }
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
@@ -202,6 +234,21 @@ class MainActivity : Activity() {
                     "exitApp" -> {
                         runCatching { stopService(Intent(this@MainActivity, StormBackgroundService::class.java)) }
                         finishAndRemoveTask()
+                    }
+                    "setRemotePlayMode" -> {
+                        val active = obj.optBoolean("active", false)
+                        val landscape = obj.optBoolean("landscape", active)
+                        remotePlayActive = active
+                        if (active) {
+                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            if (landscape) {
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        } else {
+                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        }
+                        applyImmersiveFullscreen()
                     }
                     "installApk" -> {
                         val path = obj.optString("path")
@@ -497,8 +544,23 @@ class MainActivity : Activity() {
         applyImmersiveFullscreen()
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (remotePlayActive) {
+            val isGamepad = (event.source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            if (isGamepad && (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK)) {
+                return webView.dispatchKeyEvent(event)
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        if (customFullscreenView != null) {
+            customFullscreenCallback?.onCustomViewHidden()
+            return
+        }
         webView.evaluateJavascript("window.__stormBack && window.__stormBack()", null)
     }
 }

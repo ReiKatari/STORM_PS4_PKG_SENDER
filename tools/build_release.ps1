@@ -68,7 +68,7 @@ if (-not $SkipQa) {
     }
 
     if (Get-Command node -ErrorAction SilentlyContinue) {
-        foreach ($jsf in @("ui\app.js", "ui\i18n.js", "ui\guide.js", "ui\storm_uniform_icon_grid.js")) {
+        foreach ($jsf in @("ui\app.js", "ui\i18n.js", "ui\guide.js", "ui\remote_play.js", "ui\storm_uniform_icon_grid.js")) {
             & node --check (Join-Path $baseDir $jsf)
             if ($LASTEXITCODE -ne 0) { throw "JS syntax check failed for $jsf" }
         }
@@ -96,7 +96,7 @@ console.log('i18n parity OK: ' + langs.length + ' languages x ' + baseKeys.lengt
 
     Push-Location $baseDir
     $env:STORM_QA_SILENT_BG = "1"
-    cargo test --config 'build.rustc-wrapper=\"\"' --jobs 3
+    cargo test --offline --locked --config 'build.rustc-wrapper=\"\"' --jobs 3
     $testRc = $LASTEXITCODE
     Pop-Location
     if ($testRc -ne 0) { throw "Pre-flight cargo test failed (exit $testRc)" }
@@ -142,7 +142,7 @@ try {
     # Step 1: Build Windows Rust release binary
     Write-Host "[1/5] Building Windows STORM PS4 PKG SENDER.exe (Rust Release)..." -ForegroundColor Yellow
     Push-Location $baseDir
-    cargo build --release --bin storm_ps4_pkg_sender --config 'build.rustc-wrapper=\"\"' --jobs 3
+    cargo build --release --offline --locked --bin storm_ps4_pkg_sender --config 'build.rustc-wrapper=\"\"' --jobs 3
     $buildRc = $LASTEXITCODE
     Pop-Location
     if ($buildRc -ne 0) { throw "cargo build --release failed (exit $buildRc)" }
@@ -218,9 +218,9 @@ try {
     $env:AR_x86_64_linux_android = "$ndkBin\llvm-ar.exe"
 
     Push-Location $baseDir
-    cargo build --release --lib --target aarch64-linux-android --config 'build.rustc-wrapper=\"\"' --jobs 3
+    cargo build --release --offline --locked --lib --target aarch64-linux-android --config 'build.rustc-wrapper=\"\"' --jobs 3
     if ($LASTEXITCODE -ne 0) { Pop-Location; throw "Android arm64 Rust build failed" }
-    cargo build --release --lib --target x86_64-linux-android --config 'build.rustc-wrapper=\"\"' --jobs 3
+    cargo build --release --offline --locked --lib --target x86_64-linux-android --config 'build.rustc-wrapper=\"\"' --jobs 3
     $x64Rc = $LASTEXITCODE
     Pop-Location
     if ($x64Rc -ne 0) { throw "Android x86_64 Rust build failed" }

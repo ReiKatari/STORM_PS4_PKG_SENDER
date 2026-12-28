@@ -1,6 +1,7 @@
 # Build artifacts & release outputs
 target/
 Files/
+WORK/
 installer/StormInstaller/bin/
 installer/StormInstaller/obj/
 installer/StormInstaller/payload.zip

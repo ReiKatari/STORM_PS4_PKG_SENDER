@@ -3,6 +3,7 @@ mod ftp_saves;
 mod goldhen_tools;
 mod portals;
 mod queue;
+mod remote_play;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -78,6 +79,7 @@ pub struct AppInner {
     pub sync_in_progress: Arc<AtomicBool>,
     pub logs: Vec<String>,
     pub http_server: Option<Arc<HttpPkgServer>>,
+    pub remote_play: Arc<crate::services::remote_play::RemotePlayManager>,
 }
 
 #[derive(Clone)]
@@ -116,6 +118,7 @@ impl AppController {
                 sync_in_progress: Arc::new(AtomicBool::new(false)),
                 logs: Vec::new(),
                 http_server,
+                remote_play: Arc::new(crate::services::remote_play::RemotePlayManager::new()),
             })),
             host,
             rt,
@@ -374,6 +377,11 @@ impl AppController {
         safe_settings.rutracker_cookie = String::new();
         safe_settings.rutracker_cf_clearance = String::new();
         safe_settings.dlps_cookie = String::new();
+        for rp in &mut safe_settings.remote_play_profiles {
+            rp.paired = !rp.regist_key.trim().is_empty() && !rp.morning_b64.trim().is_empty();
+            rp.regist_key = if rp.regist_key.is_empty() { String::new() } else { "********".into() };
+            rp.morning_b64 = if rp.morning_b64.is_empty() { String::new() } else { "********".into() };
+        }
         let installed_list: Vec<InstalledAppInfo> = g.installed_apps.values().cloned().collect();
         let is_portable = g.paths.is_portable;
         let data_dir = g.paths.root_dir.to_string_lossy().to_string();
@@ -456,6 +464,10 @@ impl AppController {
 
     pub fn icons_cache_dir(&self) -> PathBuf {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone()
+    }
+
+    pub fn remote_play(&self) -> Arc<crate::services::remote_play::RemotePlayManager> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).remote_play.clone()
     }
 
     pub fn get_site_cookie(&self, site: &str) -> String {
@@ -696,6 +708,7 @@ impl AppController {
                 if let Some(r) = self.handle_portals_cmd(cmd, &payload).await { return r; }
                 if let Some(r) = self.handle_goldhen_tools_cmd(cmd, &payload).await { return r; }
                 if let Some(r) = self.handle_ftp_saves_cmd(cmd, &payload).await { return r; }
+                if let Some(r) = self.handle_remote_play_cmd(cmd, &payload).await { return r; }
                 IpcResponse::err(format!("Unknown command: {cmd}"))
             }
         }

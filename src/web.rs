@@ -4,6 +4,7 @@ use std::convert::Infallible;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
+use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as AxPath, Query, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode};
@@ -13,6 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::stream::unfold;
+use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
@@ -28,6 +30,7 @@ const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
 const UI_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
+const UI_REMOTE_PLAY_JS: &str = include_str!("../ui/remote_play.js");
 const UI_APP_JS: &str = include_str!("../ui/app.js");
 const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 const ICON_128_PNG: &[u8] = include_bytes!("../assets/icon_128.png");
@@ -252,7 +255,7 @@ async fn security_headers_mw(req: Request<axum::body::Body>, next: Next) -> Resp
     h.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     h.insert(
         "content-security-policy",
-        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' http://localhost:* http://127.0.0.1:* data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'"),
+        HeaderValue::from_static("default-src 'self' data: blob:; img-src 'self' http://localhost:* http://127.0.0.1:* data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; media-src 'self' blob:"),
     );
     resp
 }
@@ -286,9 +289,11 @@ pub fn start_server(
             .route("/storm_uniform_icon_grid.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_ICON_GRID_JS.as_bytes().to_vec()) }))
             .route("/i18n.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_I18N_JS.as_bytes().to_vec()) }))
             .route("/guide.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_GUIDE_JS.as_bytes().to_vec()) }))
+            .route("/remote_play.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_REMOTE_PLAY_JS.as_bytes().to_vec()) }))
             .route("/app.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_APP_JS.as_bytes().to_vec()) }))
             .route("/assets/icon.png", get(|| async { bytes_resp("image/png", ICON_PNG.to_vec()) }))
             .route("/assets/icon_128.png", get(|| async { bytes_resp("image/png", ICON_128_PNG.to_vec()) }))
+            .route("/favicon.ico", get(|| async { bytes_resp("image/png", ICON_128_PNG.to_vec()) }))
             .route("/logo.png", get(|| async { bytes_resp("image/png", LOGO_PNG.to_vec()) }))
             .route("/assets/screenshots/sender.png", get(|| async { bytes_resp("image/png", SHOT_SENDER.to_vec()) }))
             .route("/assets/screenshots/portals.png", get(|| async { bytes_resp("image/png", SHOT_PORTALS.to_vec()) }))
@@ -299,6 +304,7 @@ pub fn start_server(
             .route("/assets/screenshots/tour.png", get(|| async { bytes_resp("image/png", SHOT_TOUR.to_vec()) }))
             .route("/api/cmd", post(handle_cmd))
             .route("/api/events", get(handle_events))
+            .route("/api/remoteplay/ws", get(handle_remoteplay_ws))
             .route("/api/pkg-icon/{id}", get(handle_pkg_icon))
             .route("/api/save-icon/{tid}", get(handle_save_icon))
             .route("/api/img-proxy", get(handle_img_proxy))
@@ -580,4 +586,103 @@ async fn handle_save_icon(
     }
     let _ = json!({});
     bytes_resp("image/png", ICON_128_PNG.to_vec())
+}
+
+async fn handle_remoteplay_ws(
+    State(st): State<WebState>,
+    hdrs: HeaderMap,
+    Query(q): Query<TokenQuery>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !check_auth(&hdrs, &q.token, &st.token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    let ctrl_opt = st.ctrl.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(ctrl) = ctrl_opt else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "Controller not ready").into_response();
+    };
+    let rp = ctrl.remote_play();
+    ws.on_upgrade(move |socket| serve_remoteplay_socket(socket, rp))
+        .into_response()
+}
+
+async fn serve_remoteplay_socket(socket: WebSocket, rp: Arc<crate::services::remote_play::RemotePlayManager>) {
+    let (mut sink, mut stream) = socket.split();
+    let mut rx = rp.subscribe_ws();
+
+    // Send immediate status snapshot + cached SPS/PPS header (and trigger fresh IDR if already streaming)
+    let st = rp.status();
+    let st_msg = crate::services::remote_play::takion::make_ws_json_frame(&json!({
+        "type": "status",
+        "status": st,
+    }));
+    if sink.send(WsMessage::Binary(st_msg.into())).await.is_err() {
+        return;
+    }
+    if st.state == "streaming" {
+        if let Some((w, h, _hdr)) = rp.cached_video_header() {
+            let cfg_msg = crate::services::remote_play::takion::make_ws_json_frame(&json!({
+                "type": "config",
+                "width": w,
+                "height": h,
+                "fps": st.fps,
+                "bitrateKbps": st.bitrate_kbps,
+                "audioRate": 48000,
+                "audioChannels": 2,
+                "serverType": st.server_type,
+            }));
+            let _ = sink.send(WsMessage::Binary(cfg_msg.into())).await;
+        }
+        rp.request_idr();
+    }
+
+    let rp_in = Arc::clone(&rp);
+    let recv_task = tokio::spawn(async move {
+        while let Some(Ok(msg)) = stream.next().await {
+            match msg {
+                WsMessage::Binary(b) => {
+                    if !b.is_empty() {
+                        match b[0] {
+                            0x10 => rp_in.update_ds4_from_ws(&b),
+                            0x11 => {
+                                if let Ok(txt) = std::str::from_utf8(&b[1..]) {
+                                    rp_in.handle_ws_control_json(txt);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                WsMessage::Text(txt) => {
+                    rp_in.handle_ws_control_json(txt.as_str());
+                }
+                WsMessage::Close(_) => break,
+                _ => {}
+            }
+        }
+    });
+
+    let mut need_keyframe = false;
+    loop {
+        match rx.recv().await {
+            Ok(pkt) => {
+                // Backpressure recovery: after a channel lag, drop non-keyframe video deltas until next IDR
+                if need_keyframe && pkt.len() >= 2 && pkt[0] == 0x01 && (pkt[1] & 1) == 0 {
+                    continue;
+                }
+                if need_keyframe && pkt.len() >= 2 && pkt[0] == 0x01 && (pkt[1] & 1) != 0 {
+                    need_keyframe = false;
+                }
+                if sink.send(WsMessage::Binary((*pkt).clone().into())).await.is_err() {
+                    break;
+                }
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                need_keyframe = true;
+                rp.request_idr();
+            }
+            Err(_) => break,
+        }
+    }
+    recv_task.abort();
 }

@@ -79,16 +79,21 @@ fn hex_to_colorref(hex: &str, fallback: u32) -> u32 {
 
 fn theme_palette(theme: &str, accent_hex: &str) -> (u32, u32, u32, u32, u32) {
     let border = hex_to_colorref(accent_hex, 0x00F6_5C8B);
-    match theme {
-        "night" => (hex_to_colorref("#0A0D14", 0), hex_to_colorref("#1E283E", 0), border, hex_to_colorref("#232838", 0), 0x00FA_F2EE),
-        "dark" => (hex_to_colorref("#191C22", 0), hex_to_colorref("#2B303C", 0), border, hex_to_colorref("#343A46", 0), 0x00F6_F4F4),
-        "day" => (hex_to_colorref("#FFFFFF", 0), hex_to_colorref("#E3E9F5", 0), border, hex_to_colorref("#CBD5E1", 0), hex_to_colorref("#0F172A", 0)),
-        "fantasy" => (hex_to_colorref("#1A1530", 0), hex_to_colorref("#35295C", 0), border, hex_to_colorref("#43356E", 0), hex_to_colorref("#FEF9C3", 0)),
-        "cyberpunk" => (hex_to_colorref("#151026", 0), hex_to_colorref("#2A1847", 0), border, hex_to_colorref("#3A225D", 0), 0x00FC_FAF8),
-        "warhammer" => (hex_to_colorref("#191410", 0), hex_to_colorref("#382C24", 0), border, hex_to_colorref("#4D3E32", 0), hex_to_colorref("#FEF3C7", 0)),
-        "elemental" => (hex_to_colorref("#102028", 0), hex_to_colorref("#1B3846", 0), border, hex_to_colorref("#284D5F", 0), 0x00FD_FAEF),
-        "storm" => (hex_to_colorref("#101936", 0), hex_to_colorref("#1D3162", 0), border, hex_to_colorref("#2A427D", 0), 0x00FF_F5F1),
-        _ => (hex_to_colorref("#141026", 0), hex_to_colorref("#2E2652", 0), border, hex_to_colorref("#322D50", 0), 0x00FC_FAF8),
+    let norm = crate::storage::normalize_theme_id(theme);
+    match norm.as_str() {
+        "day" => (hex_to_colorref("#FFFFFF", 0), hex_to_colorref("#E6EDF7", 0), border, hex_to_colorref("#CBD5E1", 0), hex_to_colorref("#000000", 0)),
+        "night" => (hex_to_colorref("#0D1016", 0), hex_to_colorref("#242C3D", 0), border, hex_to_colorref("#334155", 0), hex_to_colorref("#FFFFFF", 0)),
+        "dream" => (hex_to_colorref("#F7EEFF", 0), hex_to_colorref("#E0C8F8", 0), border, hex_to_colorref("#C084FC", 0), hex_to_colorref("#000000", 0)),
+        "elements" => (hex_to_colorref("#FCFBF7", 0), hex_to_colorref("#E3DFD2", 0), border, hex_to_colorref("#A8A29E", 0), hex_to_colorref("#000000", 0)),
+        "gothic" => (hex_to_colorref("#1A1221", 0), hex_to_colorref("#39284A", 0), border, hex_to_colorref("#581C87", 0), hex_to_colorref("#FFFFFF", 0)),
+        "energy" => (hex_to_colorref("#101E30", 0), hex_to_colorref("#26456C", 0), border, hex_to_colorref("#1E3A8A", 0), hex_to_colorref("#FFFFFF", 0)),
+        "blade" => (hex_to_colorref("#181C22", 0), hex_to_colorref("#343E4B", 0), border, hex_to_colorref("#475569", 0), hex_to_colorref("#FFFFFF", 0)),
+        "electro" => (hex_to_colorref("#0B2236", 0), hex_to_colorref("#1F4F78", 0), border, hex_to_colorref("#155E75", 0), hex_to_colorref("#FFFFFF", 0)),
+        "fantasy" => (hex_to_colorref("#1D1636", 0), hex_to_colorref("#3E3070", 0), border, hex_to_colorref("#7E5A1E", 0), hex_to_colorref("#FFFFFF", 0)),
+        "cyberpunk_2077" => (hex_to_colorref("#14080E", 0), hex_to_colorref("#361524", 0), border, hex_to_colorref("#701A75", 0), hex_to_colorref("#FFFFFF", 0)),
+        "warhammer_40k" => (hex_to_colorref("#16100E", 0), hex_to_colorref("#382520", 0), border, hex_to_colorref("#78350F", 0), hex_to_colorref("#FFFFFF", 0)),
+        "city" => (hex_to_colorref("#D3DCE7", 0), hex_to_colorref("#B8C5D6", 0), border, hex_to_colorref("#64748B", 0), hex_to_colorref("#000000", 0)),
+        _ => (hex_to_colorref("#121030", 0), hex_to_colorref("#2D296B", 0), border, hex_to_colorref("#4338CA", 0), hex_to_colorref("#FFFFFF", 0)),
     }
 }
 

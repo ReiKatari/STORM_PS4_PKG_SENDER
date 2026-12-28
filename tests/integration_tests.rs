@@ -1130,13 +1130,13 @@ fn test_231_century_gothic_upgrade_migration() {
     let paths = storage::StoragePaths::resolve(Some(&tmp_root));
 
     // Legacy 2.2.0 with Inter -> MUST migrate to Century Gothic
-    fs::write(&paths.settings_file, r#"{"version":"2.2.0","font":"Inter","language":"ru"}"#).unwrap();
+    fs::write(&paths.settings_file, r#"{"version":"2.2.0","font":"Inter","language":"ru","ecosystemSync":false}"#).unwrap();
     let s1 = storage::load_settings(&paths, None);
     assert_eq!(s1.font, "Century Gothic", "2.2.0 Inter must migrate to Century Gothic");
     assert_eq!(s1.version, env!("CARGO_PKG_VERSION"));
 
     // 2.3.0 with user's custom JetBrains Mono -> MUST be preserved
-    fs::write(&paths.settings_file, r#"{"version":"2.3.0","font":"JetBrains Mono","language":"ru"}"#).unwrap();
+    fs::write(&paths.settings_file, r#"{"version":"2.3.0","font":"JetBrains Mono","language":"ru","ecosystemSync":false}"#).unwrap();
     let s2 = storage::load_settings(&paths, None);
     assert_eq!(s2.font, "JetBrains Mono", "Explicit 2.3.0 custom font choice must be preserved");
 
@@ -1271,8 +1271,11 @@ fn test_232_rutracker_language_detection_accuracy() {
     }
 }
 
+static PORTAL_CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn test_232_portal_disk_cache_and_incremental_merge() {
+    let _portal_guard = PORTAL_CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use storm_ps4_sender_core::models::PortalGame;
     use storm_ps4_sender_core::services::portals::{
         get_cached_portal_catalog, load_portal_disk_cache, merge_portal_catalog,
@@ -1314,6 +1317,7 @@ fn test_232_portal_disk_cache_and_incremental_merge() {
 
 #[test]
 fn test_233_chunked_eof_and_cover_cache_lookup() {
+    let _portal_guard = PORTAL_CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use storm_ps4_sender_core::models::PortalGame;
     use storm_ps4_sender_core::services::cf_bypass::is_chunked_body_complete;
     use storm_ps4_sender_core::services::portals::{lookup_cached_cover_url, merge_portal_catalog};
@@ -1470,6 +1474,7 @@ fn test_234_pkg_table_overflow_protection() {
 
 #[test]
 fn test_234_portals_duplicate_incoming_and_cyrillic_safety() {
+    let _portal_guard = PORTAL_CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use storm_ps4_sender_core::models::PortalGame;
     use storm_ps4_sender_core::services::portals::merge_portal_catalog;
 
@@ -1581,10 +1586,15 @@ fn test_240_hyper_velvet_normalization_and_window_settings() {
     use storm_ps4_sender_core::models::AppSettings;
     use storm_ps4_sender_core::storage::{normalize_accent_hex, normalize_theme_id};
 
-    // 9 canonical themes + legacy migration (matrix -> storm)
-    assert_eq!(normalize_theme_id("matrix"), "storm");
-    assert_eq!(normalize_theme_id("MATRIX"), "storm");
-    assert_eq!(normalize_theme_id("warhammer"), "warhammer");
+    // 13 canonical STORM HYPERION 2026 themes + legacy migration
+    assert_eq!(normalize_theme_id("matrix"), "electro");
+    assert_eq!(normalize_theme_id("MATRIX"), "electro");
+    assert_eq!(normalize_theme_id("storm"), "electro");
+    assert_eq!(normalize_theme_id("warhammer"), "warhammer_40k");
+    assert_eq!(normalize_theme_id("cyberpunk"), "cyberpunk_2077");
+    assert_eq!(normalize_theme_id("elemental"), "elements");
+    assert_eq!(normalize_theme_id("STORM DREAM"), "dream");
+    assert_eq!(normalize_theme_id("city"), "city");
     assert_eq!(normalize_theme_id("unknown_theme"), "midnight");
 
     // 13 canonical accents + legacy migration (#00FF66 -> #10B981)
@@ -1763,4 +1773,233 @@ async fn tool_rebuild_rutracker_ps4_index() {
         gz_bytes.len(),
         idx_path.display()
     );
+}
+
+#[test]
+fn test_250_goldhen_titles_and_sony_tmdb_url() {
+    use storm_ps4_sender_core::services::goldhen_hub::{
+        parse_goldhen_index_lines, parse_goldhen_patch_xml_meta,
+    };
+    use storm_ps4_sender_core::services::pkg::build_sony_tmdb_url;
+
+    // 1. GoldHEN cheat repository index (json.txt / shn.txt)
+    let raw_index = "\
+# comment
+CUSA07412_01.35.json=God of War
+CUSA03173_01.09.shn=Bloodborne: Game of the Year Edition
+sub/CUSA00557_01.11.json=The Last of Us &amp; Left Behind
+";
+    let (by_file, by_tid) = parse_goldhen_index_lines(raw_index);
+    assert_eq!(by_file.get("cusa07412_01.35.json").map(String::as_str), Some("God of War"));
+    assert_eq!(by_tid.get("CUSA07412").map(String::as_str), Some("God of War"));
+    assert_eq!(by_tid.get("CUSA03173").map(String::as_str), Some("Bloodborne: Game of the Year Edition"));
+    assert_eq!(by_tid.get("CUSA00557").map(String::as_str), Some("The Last of Us & Left Behind"));
+
+    // 2. GoldHEN patch XML whose filename lacks CUSA (e.g. Bloodborne-Orbis.xml)
+    let xml = r#"<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <TitleID>
+    <ID>CUSA03173</ID>
+    <ID>CUSA00900</ID>
+  </TitleID>
+  <Metadata Title="Bloodborne &amp; The Old Hunters" Name="60 FPS Patch" AppVer="01.09" Author="illusion"/>
+</Patch>"#;
+    let meta = parse_goldhen_patch_xml_meta(xml, "Bloodborne-Orbis.xml");
+    assert_eq!(meta.title, "Bloodborne & The Old Hunters");
+    assert_eq!(meta.app_ver, "01.09");
+    assert_eq!(meta.title_ids, vec!["CUSA03173".to_string(), "CUSA00900".to_string()]);
+    assert!(meta.has_60fps);
+
+    // 3. Official Sony PS4 TMDB2 URL builder (HMAC-SHA1 deterministic format)
+    let url = build_sony_tmdb_url("cusa07412").expect("valid CUSA URL");
+    assert!(url.starts_with("https://tmdb.np.dl.playstation.net/tmdb2/CUSA07412_00_"));
+    assert!(url.ends_with("/CUSA07412_00.json"));
+    let middle = url
+        .strip_prefix("https://tmdb.np.dl.playstation.net/tmdb2/CUSA07412_00_")
+        .unwrap()
+        .strip_suffix("/CUSA07412_00.json")
+        .unwrap();
+    assert_eq!(middle.len(), 40);
+    assert!(middle.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_lowercase()));
+    assert!(build_sony_tmdb_url("INVALID").is_none());
+}
+
+#[test]
+fn test_250_remote_play_crypto_and_protocol() {
+    use cfb_mode::cipher::{AsyncStreamCipher, KeyIvInit};
+    use storm_ps4_sender_core::services::remote_play::{
+        ctrl::decode_regist_key_pair,
+        discovery::{format_srch_packet, format_wakeup_packet, parse_srch_response, parse_wakeup_credential},
+        gkcrypt::{aes_128_gmac_iv16, counter_add, gen_gmac_key, GkCrypt, KeyPosState},
+        regist::{format_regist_payload, normalize_psn_account_id},
+        rpcrypt::{aes_128_cfb128, RpCrypt, RpTarget},
+        takion::{
+            diff_ds4_history_events, encode_feedback_state_v9, h264_is_keyframe, pb_decode_bang,
+            pb_decode_fields, pb_decode_stream_info, pb_encode_big, pb_write_field_bytes,
+            pb_write_field_varint, Ds4State, TouchPoint, BTN_CROSS, BTN_PS,
+        },
+    };
+    use storm_ps4_sender_core::storage::{protect_secret, unprotect_secret};
+
+    // 1. RP-Crypt: pre10 + PS4_10 roundtrip & cross-check AES-128-CFB-128 against cfb-mode crate
+    let key = [0x11u8; 16];
+    let iv = [0x22u8; 16];
+    let pt = b"STORM PS4 Remote Play AES-128-CFB128 verification payload (unaligned 67B)!";
+    let ct_ours = aes_128_cfb128(&key, &iv, pt, true);
+    let mut ct_ref = pt.to_vec();
+    cfb_mode::Encryptor::<aes::Aes128>::new_from_slices(&key, &iv)
+        .unwrap()
+        .encrypt(&mut ct_ref);
+    assert_eq!(ct_ours, ct_ref, "aes_128_cfb128 must match NIST AES-128-CFB-128 bit-for-bit");
+    assert_eq!(aes_128_cfb128(&key, &iv, &ct_ours, false), pt);
+
+    let nonce = [0x5au8; 16];
+    let morning = [0xa5u8; 16];
+    for target in [RpTarget::Ps4_9, RpTarget::Ps4_10] {
+        let c = RpCrypt::init_auth(target, &nonce, &morning);
+        let enc = c.encrypt(3, pt);
+        assert_ne!(enc.as_slice(), pt);
+        assert_eq!(c.decrypt(3, &enc), pt);
+    }
+    let amb = [0x33u8; 16];
+    assert_ne!(RpCrypt::aeropause_pre10(&amb), amb);
+    assert_ne!(RpCrypt::aeropause_ps4_10(5, &amb), amb);
+
+    // 2. GKCrypt: counter_add carry, unaligned XOR stream roundtrip, 16-byte IV GMAC + key refresh
+    let mut base = [0u8; 16];
+    base[0] = 0xff;
+    base[1] = 0xff;
+    let c1 = counter_add(&base, 2);
+    assert_eq!(c1[0], 0x01);
+    assert_eq!(c1[1], 0x00);
+    assert_eq!(c1[2], 0x01);
+
+    let hs = [0x44u8; 16];
+    let secret = [0x77u8; 32];
+    let gk = GkCrypt::new(3, &hs, &secret);
+    let mut msg = b"Takion encrypted video/control frame payload 1234567890".to_vec();
+    let orig = msg.clone();
+    gk.crypt_in_place(13, &mut msg);
+    assert_ne!(msg, orig);
+    gk.crypt_in_place(13, &mut msg);
+    assert_eq!(msg, orig);
+
+    let tag_a = gk.gmac(100, &orig);
+    let tag_b = gk.gmac(100, &orig);
+    let tag_refresh = gk.gmac(50_000, &orig);
+    assert_eq!(tag_a, tag_b);
+    assert_ne!(tag_a, tag_refresh);
+    assert_eq!(aes_128_gmac_iv16(&gk.key_gmac_base, &gk.iv, &orig).len(), 4);
+    assert_ne!(gen_gmac_key(0, &gk.key_base, &gk.iv), gen_gmac_key(1, &gk.key_base, &gk.iv));
+
+    let mut kp = KeyPosState::default();
+    assert_eq!(kp.request_pos(128, true), 128);
+    assert_eq!(kp.request_pos(256, true), 256);
+
+    // 3. Discovery (UDP 987) & Wakeup
+    assert!(String::from_utf8_lossy(&format_srch_packet()).starts_with("SRCH * HTTP/1.1"));
+    let srch_resp = b"HTTP/1.1 200 Ok\r\nhost-id:AABBCCDDEEFF\r\nhost-type:PS4 Pro\r\nhost-name:PS4-LivingRoom\r\nsystem-version:09000001\r\n";
+    let host = parse_srch_response("192.168.1.50", srch_resp).expect("parse ready host");
+    assert_eq!(host.state, "ready");
+    assert!(host.is_pro_hint);
+    assert_eq!(host.system_version, "09000001");
+    let standby = parse_srch_response("192.168.1.51", b"HTTP/1.1 620 Server Standby\r\nhost-type:PS4\r\n").unwrap();
+    assert_eq!(standby.state, "standby");
+    assert_eq!(parse_wakeup_credential("1a2b3c4d").unwrap(), 0x1a2b3c4d);
+    assert_eq!(parse_wakeup_credential("3161326233633464").unwrap(), 0x1a2b3c4d);
+    assert!(String::from_utf8_lossy(&format_wakeup_packet(0x1a2b3c4d)).contains("user-credential:439041101"));
+
+    // 4. Registration & Account ID normalization + Dual RegistKey decoding
+    let (b1, b64_1) = normalize_psn_account_id("0102030405060708").unwrap();
+    let (b2, b64_2) = normalize_psn_account_id(&b64_1).unwrap();
+    let num_val = u64::from_le_bytes(b1);
+    let (b3, b64_3) = normalize_psn_account_id(&num_val.to_string()).unwrap();
+    assert_eq!(b1, b2);
+    assert_eq!(b2, b3);
+    assert_eq!(b64_1, b64_2);
+    assert_eq!(b64_2, b64_3);
+
+    let (p9, _) = format_regist_payload(RpTarget::Ps4_9, &amb, &b64_1, 12345678);
+    let (p10, _) = format_regist_payload(RpTarget::Ps4_10, &amb, &b64_1, 12345678);
+    assert!(p9.len() > 0x1e0 && p10.len() > 0x1e0);
+
+    let (hx1, raw1) = decode_regist_key_pair("3132333435363738").unwrap();
+    let (hx2, raw2) = decode_regist_key_pair("12345678").unwrap();
+    assert_eq!(hx1, "3132333435363738");
+    assert_eq!(hx2, "3132333435363738");
+    assert_eq!(raw1, raw2);
+    assert_eq!(&raw1[..8], b"12345678");
+
+    // 5. Takion Protobuf, DualShock 4 WS report, FeedbackState v9, FeedbackHistory diff, H.264 IDR
+    let big = pb_encode_big("sess123", "bGF1bmNo", &[4u8; 65], &[9u8; 32]);
+    let big_fields = pb_decode_fields(&big);
+    assert_eq!(big_fields.len(), 2);
+
+    let mut bang_inner = Vec::new();
+    pb_write_field_varint(&mut bang_inner, 3, 1);
+    pb_write_field_varint(&mut bang_inner, 4, 1);
+    pb_write_field_bytes(&mut bang_inner, 8, &[4u8; 65]);
+    pb_write_field_bytes(&mut bang_inner, 9, &[7u8; 32]);
+    let mut bang_msg = Vec::new();
+    pb_write_field_varint(&mut bang_msg, 1, 1);
+    pb_write_field_bytes(&mut bang_msg, 3, &bang_inner);
+    let decoded_bang = pb_decode_bang(&bang_msg).expect("decode BANG");
+    assert!(decoded_bang.version_accepted && decoded_bang.encrypted_key_accepted);
+    assert_eq!(decoded_bang.ecdh_pub_key.len(), 65);
+
+    let mut res_inner = Vec::new();
+    pb_write_field_varint(&mut res_inner, 1, 1920);
+    pb_write_field_varint(&mut res_inner, 2, 1080);
+    pb_write_field_bytes(&mut res_inner, 3, &[0, 0, 0, 1, 0x67, 0x64, 0x00, 0x28]);
+    let mut si_inner = Vec::new();
+    pb_write_field_bytes(&mut si_inner, 1, &res_inner);
+    let mut ah = [0u8; 16];
+    ah[0] = 2;
+    ah[2..6].copy_from_slice(&48000u32.to_be_bytes());
+    ah[6..10].copy_from_slice(&480u32.to_be_bytes());
+    pb_write_field_bytes(&mut si_inner, 2, &ah);
+    let mut si_msg = Vec::new();
+    pb_write_field_varint(&mut si_msg, 1, 13);
+    pb_write_field_bytes(&mut si_msg, 15, &si_inner);
+    let si = pb_decode_stream_info(&si_msg).expect("decode STREAMINFO");
+    assert_eq!(si.resolutions.len(), 1);
+    assert_eq!((si.resolutions[0].width, si.resolutions[0].height), (1920, 1080));
+    assert_eq!((si.audio_channels, si.audio_rate, si.audio_frame_size), (2, 48000, 480));
+
+    let mut ws_rep = [0u8; 27];
+    ws_rep[0] = 0x10;
+    ws_rep[1..5].copy_from_slice(&(BTN_CROSS | BTN_PS).to_le_bytes());
+    ws_rep[5..7].copy_from_slice(&(-12345i16).to_le_bytes());
+    ws_rep[13] = 200;
+    ws_rep[15] = 1;
+    ws_rep[16] = 3;
+    ws_rep[17..19].copy_from_slice(&960u16.to_le_bytes());
+    ws_rep[19..21].copy_from_slice(&470u16.to_le_bytes());
+    let ds4 = Ds4State::from_ws_report(&ws_rep).expect("parse DS4 ws report");
+    assert_eq!(ds4.buttons, BTN_CROSS | BTN_PS);
+    assert_eq!(ds4.lx, -12345);
+    assert_eq!(ds4.l2, 200);
+    assert!(ds4.touches[0].active && ds4.touches[0].x == 960);
+
+    let fb = encode_feedback_state_v9(&ds4);
+    assert_eq!(fb[0], 0xa0);
+    assert_eq!(&fb[17..19], &((-12345i16) as u16).to_be_bytes());
+
+    let prev = Ds4State::default();
+    let mut now = Ds4State { buttons: BTN_CROSS | BTN_PS, l2: 200, ..Default::default() };
+    now.touches[0] = TouchPoint { active: true, id: 1, x: 500, y: 300 };
+    let evs = diff_ds4_history_events(&prev, &now);
+    assert!(evs.len() >= 4);
+
+    assert!(h264_is_keyframe(&[0, 0, 0, 1, 0x67, 0x64, 0, 0, 0, 1, 0x65, 0x88]));
+    assert!(!h264_is_keyframe(&[0, 0, 0, 1, 0x41, 0x9a, 0x01]));
+
+    // 6. Malformed packet safety guards (AppSec P1/P2)
+    let bad_pb = [0x12u8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 0x00];
+    assert!(pb_decode_fields(&bad_pb).is_empty());
+    assert!(parse_wakeup_credential("ключ_не_ascii").is_err());
+
+    // 7. DPAPI secret protection roundtrip (used for RemotePlayProfile regist_key & morning_b64)
+    let protected = protect_secret("3132333435363738");
+    assert_eq!(unprotect_secret(&protected), "3132333435363738");
 }

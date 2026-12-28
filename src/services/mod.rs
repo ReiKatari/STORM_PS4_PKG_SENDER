@@ -10,6 +10,7 @@ pub mod pkg;
 pub mod portals;
 pub mod ps4_client;
 pub mod ps4_tools;
+pub mod remote_play;
 pub mod rutracker;
 pub mod saves;
 pub mod torrent_engine;

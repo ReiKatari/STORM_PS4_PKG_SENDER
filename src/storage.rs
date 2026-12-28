@@ -292,10 +292,29 @@ pub fn resolve_effective_lang(raw: &str) -> String {
 }
 
 pub fn normalize_theme_id(raw: &str) -> String {
-    let k = raw.trim().to_ascii_lowercase();
+    let mut k = raw.trim().to_ascii_lowercase();
+    if let Some(rest) = k.strip_prefix("storm ") {
+        k = rest.to_string();
+    } else if let Some(rest) = k.strip_prefix("storm-") {
+        k = rest.to_string();
+    } else if let Some(rest) = k.strip_prefix("storm_") {
+        k = rest.to_string();
+    }
+    let k = k.replace([' ', '-'], "_");
     match k.as_str() {
-        "midnight" | "night" | "dark" | "day" | "fantasy" | "cyberpunk" | "warhammer" | "elemental" | "storm" => k,
-        "matrix" => "storm".to_string(),
+        "day" | "t01" => "day".to_string(),
+        "night" | "t02" => "night".to_string(),
+        "midnight" | "t03" => "midnight".to_string(),
+        "dream" | "t04" => "dream".to_string(),
+        "elements" | "elemental" | "t05" => "elements".to_string(),
+        "gothic" | "t06" => "gothic".to_string(),
+        "energy" | "t07" => "energy".to_string(),
+        "blade" | "dark" | "t08" => "blade".to_string(),
+        "electro" | "storm" | "matrix" | "t09" => "electro".to_string(),
+        "fantasy" | "t10" => "fantasy".to_string(),
+        "cyberpunk_2077" | "cyberpunk" | "t11" => "cyberpunk_2077".to_string(),
+        "warhammer_40k" | "warhammer" | "warhammer40k" | "t12" => "warhammer_40k".to_string(),
+        "city" | "t13" => "city".to_string(),
         _ => "midnight".to_string(),
     }
 }
@@ -375,7 +394,7 @@ pub fn sync_ecosystem_profile(paths: &StoragePaths, s: &AppSettings) {
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     map.insert("schema".into(), serde_json::Value::String("storm.ecosystem.profile/1".into()));
-    map.insert("designSystem".into(), serde_json::Value::String("STORM HYPER VELVET 2.0.0".into()));
+    map.insert("designSystem".into(), serde_json::Value::String("STORM HYPERION 2026".into()));
     map.insert("theme".into(), serde_json::Value::String(normalize_theme_id(&s.theme)));
     map.insert("accent".into(), serde_json::Value::String(normalize_accent_hex(&s.accent)));
     map.insert("font".into(), serde_json::Value::String(s.font.clone()));

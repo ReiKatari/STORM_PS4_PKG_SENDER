@@ -1,4 +1,4 @@
-> **Релиз 2.4.0** - *Полный переход на утвержденный дизайн экосистемы STORM HYPER VELVET 2.0.0, внедрение Закона 70 (память позиции окна и Windows 11 Snap Layouts), межпроектная синхронизация оформления `%AppData%\STORM\ecosystem_profile.json`, поддержка URI `storm://`, усиление безопасности локального веб-сервера и Android WebView, а также обновление инсталлятора StormInstaller и очистка зависимостей по итогам полного аудита 35-профильного совета STORM TEAM v7.0.*
+> **Релиз 2.5.0** - *Внедрение штатного клиента PS4 и PS4 Pro Remote Play по локальной сети (обнаружение, пробуждение, сопряжение по PIN, аппаратное декодирование H.264/Opus через WebCodecs, геймпад 125 Гц и настраиваемый мобильный сенсорный оверлей DualShock 4), отображение реальных названий игр в разделе GoldHEN Hub, адаптивное заполнение сетки обложек и нижней панели пагинации, устранение дублирующих кнопок и обновление дизайн-системы до STORM HYPERION 2026 (3.0.0) с 13 темами, изменяемым сайдбаром и 16-язычной локализацией.*
 
 ---
 
@@ -7,9 +7,9 @@
 
 ### Wichtige Änderungen und Verbesserungen
 
-- **STORM HYPER VELVET 2.0.0 (0 Drift)**: Einheitliche Dichte `HYPER COMPACT PRO` (204px Seitenleiste, 28px Statusleiste, 30px Steuerelemente), `VELVET NEUMORPH`-Hervorhebung, feine 1px-Facettenrahmen (`--f-width: 1px`), durchgängig fette Feld-/Spalten-/KPI-Beschriftungen, harmonisierte Jewel-Buttons strikt mit weißem Text (`#ffffff`, >= 4.5:1), GPU-Ripple-Effekt, `prefers-reduced-motion`, 9 kanonische Themen, 13 Akzente, 11 Offline-Schriften (`Century Gothic` Standard, inklusive `Orbitron` und `Fira Code`), 11 WCAG-AA-`DAY`-Icon-Farben sowie einheitliche 3-zeilige Icon-Kacheln (`StormUniformIconGrid`) ohne Abkürzungen.
-- **Gesetz 70, Ökosystem-Sync und `storm://`**: Dauerhafte Fensterposition/-größe mit Multi-Monitor-`rcWork`-Clamping, native Windows-11-Snap-Layouts (`WS_THICKFRAME | WS_MAXIMIZEBOX`, `WM_NCHITTEST` `HTMAXBUTTON`), 4 kanonische Einstellungs-Tabs, automatische verlustfreie Synchronisierung über `%AppData%\STORM\ecosystem_profile.json` und `storm://`-URI-Verarbeitung.
-- **Sicherheit, Android und StormInstaller**: Token-Prüfung auf `/api/pkg-icon/{id}` und `/api/save-icon/{tid}`, striktes `MIXED_CONTENT_NEVER_ALLOW` und Host-Validierung im Android-Auth-Browser, einmalige Speicherberechtigungs-Abfrage, 4 ungenutzte Cargo-Crates entfernt sowie `StormInstaller 2.4.0` mit 9 Themen, 13 Akzenten, `#ffffff`-Jewel-Buttons, 1px-Rahmen und `ecosystem_profile.json`-Sync.
+- **PS4 und PS4 Pro Remote Play (LAN)**: Lokale Konsolensuche und Aufwecken aus dem Ruhemodus (`UDP 987`), Standard-PIN-Kopplung mit deiner PSN Account ID (`UDP/TCP 9295`, DPAPI-Schutz und Maskierung in Snapshots), verschlüsselte `Takion v9`-Übertragung (`UDP 9296`, RP-Crypt AES-128-CFB128, GKCrypt AES-128-ECB + 16B-IV AES-128-GMAC, secp256k1 ECDH), WebCodecs `H.264`/`Opus` + `WebAudio`, Live-Telemetrie-HUD, Screenshots, 125-Hz-Gamepad mit Vibration, Tastatursteuerung und konfigurierbares DualShock-4-Touch-Overlay samt Android-Querformat- und Bildschirmschutzmodus.
+- **GoldHEN Hub mit echten Spieltiteln**: Die Spalte für den Spielnamen zeigt nun vollständige Spieletitel statt doppelter Disc-Codes (`CUSA`), geladen aus `json.txt`/`shn.txt`, Patch-XML `<Metadata Title>` (auch ohne `CUSA` im Dateinamen) und dem offiziellen Sony-PS4-TMDB2-Dienst.
+- **UI/UX, Adaptive Raster und Lokalisierung**: Dynamische Berechnung der Cover-Höhe (`--grid-cover-h`), verbesserte 3-Zonen-Paginierungsleiste, entfernte doppelte Anmelde-Schaltfläche (`#btnRtAuth`), einheitliche Abstände `>= 6px` (Gesetz 73), mehrfarbige `--ico-*`-SVG-Icons (Gesetz 61), 61 neue Remote-Play-Keys, ungekürzte Paginierungsbeschriftungen und Upgrade auf `STORM HYPERION 2026 (3.0.0)` mit 13 Themes, größenveränderbarer Seitenleiste und kompakter Mobilansicht.
 
 </details>
 
@@ -18,9 +18,9 @@
 
 ### Key changes and improvements
 
-- **Approved Unified Design `STORM HYPER VELVET 2.0.0` (0 cross-project drift)**: Applied `HYPER COMPACT PRO` density (`204px` sidebar, `28px` statusbar, `30px` controls), `VELVET NEUMORPH` highlights, thin `1px` directional faceted bevels (`--f-width: 1px`, zero glare overlays), bold field/column/KPI/sidebar-status labels (`font-weight: 700`), harmonized jewel semantic buttons strictly using `#ffffff` text (`>= 4.5:1`), GPU Radial Energy Ripple with `prefers-reduced-motion` support, 9 canonical themes (`MIDNIGHT`, `NIGHT`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, `STORM`) with automatic legacy migration, 13 accents, 11 offline fonts (`Century Gothic` default, adding `Orbitron` and `Fira Code`), 11 WCAG AA `DAY` icon tokens, and uniform 3-line full-word auto-sizing tiles (`StormUniformIconGrid`) with zero abbreviations across all 16 languages.
-- **Law 70 Window Placement & Win11 Snap Layouts + Ecosystem Synergy**: Added persistent window position, size, and maximized state restoration clamped to active monitor work area (`rcWork`), native Windows 11 Snap Layouts (`WS_THICKFRAME | WS_MAXIMIZEBOX` + `WM_NCHITTEST` `HTMAXBUTTON`), 4 canonical Settings tabs with Law 66 `3x2` About KPI grid, non-clobbering `%AppData%\STORM\ecosystem_profile.json` appearance sync (desktop + installer), and `storm://` URI argument dispatch.
-- **Security, Android, StormInstaller, and Supply Chain**: Enforced `check_auth` on `/api/pkg-icon/{id}` and `/api/save-icon/{tid}`; hardened Android WebView with `MIXED_CONTENT_NEVER_ALLOW`, auth-browser host allowlist validation, and one-time all-files permission prompt; pruned 4 unused Cargo dependencies (`qrcode`, `brotli`, `blake3`, `md-5`); updated `StormInstaller 2.4.0` to 9 themes, 13 accents, harmonized `#ffffff` jewel buttons, `1px` borders, and ecosystem profile sync.
+- **PS4 and PS4 Pro Remote Play (LAN)**: Added pure-Rust local console discovery and Rest Mode wakeup (`UDP 987`), standard 8-digit PIN pairing with user-supplied PSN Account ID (`UDP/TCP 9295`, DPAPI encrypted storage and masked snapshots), `Takion v9` streaming (`UDP 9296`, `k256` secp256k1 ECDH, RP-Crypt AES-128-CFB128, GKCrypt AES-128-ECB + 16B-IV AES-128-GMAC), authenticated binary WebSocket `/api/remoteplay/ws`, hardware WebCodecs `H.264`/`Opus` + `WebAudio` playback, live HUD (FPS/bitrate/resolution/loss), screenshots, 125 Hz Gamepad API + dual-rumble + keyboard input, and an LTR-locked customizable DualShock 4 multi-touch overlay with Android WebView landscape/keep-screen-on and gamepad-B guards.
+- **Readable Game Titles in GoldHEN Hub**: Replaced repeated `CUSA` IDs with full game titles resolved concurrently via GoldHEN Cheat Repository indices (`json.txt`, `shn.txt`), Patch XML `<Metadata Title>` tags (including filenames without `CUSA`), queue titles, and cached Sony PS4 TMDB2 lookups.
+- **UI/UX, Adaptive Grids, and 16-Language Parity**: Dynamic `--grid-cover-h` cover grid sizing with `ResizeObserver`, upgraded 3-zone `.pagination-bar`, removed duplicate `#btnRtAuth` toolbar button, enforced Law 73 sibling gaps `>= 6px`, upgraded all UI SVGs to multi-color `--ico-*` tokens (Law 61/74), added 61 Remote Play translation keys across all 16 languages (583 keys per pack), and fixed remaining `pg_jump_lbl` abbreviations (`it`, `pt-BR`, `be`, `uk`).
 
 </details>
 
@@ -29,9 +29,9 @@
 
 ### Cambios clave y mejoras
 
-- **STORM HYPER VELVET 2.0.0 (0 desviación)**: Densidad `HYPER COMPACT PRO`, resaltado `VELVET NEUMORPH`, biseles finos de 1px, etiquetas en negrita, botones armonizados con texto `#ffffff` (>= 4.5:1), 9 temas, 13 acentos, 11 fuentes integradas (`Century Gothic` por defecto), iconos WCAG AA para `DAY` y cuadrícula uniforme `StormUniformIconGrid` sin abreviaturas.
-- **Ley 70, sincronización y `storm://`**: Memoria de posición y tamaño con límites `rcWork` multimonitor, soporte nativo Windows 11 Snap Layouts (`HTMAXBUTTON`), 4 pestañas canónicas de ajustes, sincronización `%AppData%\STORM\ecosystem_profile.json` y soporte URI `storm://`.
-- **Seguridad, Android y StormInstaller**: Autenticación en `/api/pkg-icon` y `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` y lista blanca de hosts en Android, limpieza de 4 dependencias Cargo y `StormInstaller 2.4.0` actualizado.
+- **PS4 y PS4 Pro Remote Play (LAN)**: Búsqueda y activación local (`UDP 987`), vinculación estándar por PIN de 8 dígitos con tu PSN Account ID (`UDP/TCP 9295`, cifrado DPAPI), transmisión `Takion v9` (`UDP 9296`), decodificación por hardware `H.264`/`Opus` con `WebCodecs` + `WebAudio`, telemetría en vivo, capturas, mando a 125 Hz con vibración, teclado y panel táctil DualShock 4 configurable con modo horizontal en Android.
+- **GoldHEN Hub con títulos reales**: La columna de juego muestra ahora nombres completos mediante índices de GoldHEN (`json.txt`/`shn.txt`), etiquetas XML `<Metadata Title>` (incluidos parches sin `CUSA` en el nombre) y consultas en caché a Sony PS4 TMDB2.
+- **UI/UX, cuadrícula adaptativa y 16 idiomas**: Altura de carátulas dinámica `--grid-cover-h`, barra de paginación mejorada, eliminación del botón duplicado `#btnRtAuth`, espaciado Ley 73 `>= 6px`, iconos SVG multicolor `--ico-*` y 61 claves nuevas en los 16 idiomas.
 
 </details>
 
@@ -40,9 +40,9 @@
 
 ### Changements clés et améliorations
 
-- **STORM HYPER VELVET 2.0.0 (0 dérive)**: Densité `HYPER COMPACT PRO`, surbrillance `VELVET NEUMORPH`, biseaux fins 1px, libellés en gras, boutons harmonisés à texte `#ffffff` (>= 4.5:1), 9 thèmes, 13 accents, 11 polices hors ligne (`Century Gothic` par défaut), icônes `DAY` WCAG AA et grille uniforme `StormUniformIconGrid` sans abréviations.
-- **Loi 70, synchronisation et `storm://`**: Persistance de la position et taille de fenêtre bornée à `rcWork`, Snap Layouts natif Windows 11 (`HTMAXBUTTON`), 4 onglets canoniques dans Paramètres, synchronisation `%AppData%\STORM\ecosystem_profile.json` et gestion des URI `storm://`.
-- **Sécurité, Android et StormInstaller**: Contrôle de jeton sur `/api/pkg-icon` et `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` et validation des hôtes sur Android, suppression de 4 crates inutilisés et `StormInstaller 2.4.0` aligné.
+- **Lecture à distance PS4 et PS4 Pro (LAN)**: Découverte locale et réveil (`UDP 987`), association standard par code PIN avec votre PSN Account ID (`UDP/TCP 9295`, protection DPAPI), flux `Takion v9` (`UDP 9296`), décodage matériel WebCodecs `H.264`/`Opus` + `WebAudio`, HUD télémétrie, captures d'écran, manette 125 Hz avec vibrations, clavier et superposition tactile DualShock 4 adaptée à Android.
+- **Titres complets dans GoldHEN Hub**: Remplacement des codes `CUSA` répétés par les vrais titres issus de `json.txt`/`shn.txt`, du XML `<Metadata Title>` (y compris les fichiers sans `CUSA`) et de Sony PS4 TMDB2.
+- **Interface, grille adaptative et 16 langues**: Ajustement dynamique `--grid-cover-h`, barre de pagination repensée, suppression du bouton doublon `#btnRtAuth`, espacements Loi 73 `>= 6px`, icônes SVG `--ico-*` multicolores et 61 nouvelles clés sur les 16 langues.
 
 </details>
 
@@ -51,9 +51,9 @@
 
 ### Modifiche principali e miglioramenti
 
-- **STORM HYPER VELVET 2.0.0 (0 drift)**: Densità `HYPER COMPACT PRO`, evidenziazione `VELVET NEUMORPH`, bordi sfaccettati da 1px, etichette in grassetto, pulsanti armonizzati con testo `#ffffff` (>= 4.5:1), 9 temi, 13 accenti, 11 font integrati (`Century Gothic` predefinito), icone `DAY` WCAG AA e griglia uniforme `StormUniformIconGrid` senza abbreviazioni.
-- **Legge 70, sincronizzazione e `storm://`**: Persistenza posizione/dimensione finestra con clamp `rcWork`, Windows 11 Snap Layouts nativo (`HTMAXBUTTON`), 4 schede Impostazioni canoniche, sincronizzazione `%AppData%\STORM\ecosystem_profile.json` e URI `storm://`.
-- **Sicurezza, Android e StormInstaller**: Autenticazione su `/api/pkg-icon` e `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` e controllo host su Android, rimozione di 4 crate inutilizzati e `StormInstaller 2.4.0`.
+- **Riproduzione remota PS4 e PS4 Pro (LAN)**: Ricerca locale e risveglio (`UDP 987`), associazione standard con PIN a 8 cifre e PSN Account ID (`UDP/TCP 9295`, protezione DPAPI), streaming `Takion v9` (`UDP 9296`), decodifica hardware `WebCodecs` `H.264`/`Opus` + `WebAudio`, HUD telemetria, istantanee, controller 125 Hz con vibrazione, tastiera e comandi touch DualShock 4 con orientamento orizzontale su Android.
+- **Titoli completi in GoldHEN Hub**: La colonna del gioco ora mostra i titoli completi tramite `json.txt`/`shn.txt`, `<Metadata Title>` XML e Sony PS4 TMDB2.
+- **UI/UX, griglia adattiva e 16 lingue**: Altezza copertine dinamica `--grid-cover-h`, barra di paginazione aggiornata, rimosso pulsante duplicato `#btnRtAuth`, spaziatura `>= 6px`, icone SVG `--ico-*`, 61 nuove chiavi e rimozione dell'abbreviazione `Pag.` -> `Pagina`.
 
 </details>
 
@@ -62,9 +62,9 @@
 
 ### Principais alterações e melhorias
 
-- **STORM HYPER VELVET 2.0.0 (0 desvio)**: Densidade `HYPER COMPACT PRO`, realce `VELVET NEUMORPH`, bordas finas de 1px, rótulos em negrito, botões harmonizados com texto `#ffffff` (>= 4.5:1), 9 temas, 13 cores de destaque, 11 fontes offline (`Century Gothic` padrão), ícones `DAY` WCAG AA e grade uniforme `StormUniformIconGrid` sem abreviações.
-- **Lei 70, sincronização e `storm://`**: Memória de posição e tamanho da janela com clamp `rcWork`, Windows 11 Snap Layouts nativo (`HTMAXBUTTON`), 4 abas canônicas de Configurações, sincronização `%AppData%\STORM\ecosystem_profile.json` e suporte a URI `storm://`.
-- **Segurança, Android e StormInstaller**: Autenticação em `/api/pkg-icon` e `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` e validação de host no Android, remoção de 4 crates não usados e `StormInstaller 2.4.0`.
+- **Uso remoto PS4 e PS4 Pro (LAN)**: Descoberta e ativação local (`UDP 987`), pareamento padrão por PIN de 8 dígitos com PSN Account ID (`UDP/TCP 9295`, proteção DPAPI), transmissão `Takion v9` (`UDP 9296`), decodificação por hardware `WebCodecs` `H.264`/`Opus` + `WebAudio`, HUD ao vivo, capturas, controle a 125 Hz com vibração, teclado e controles táteis DualShock 4 com suporte paisagem no Android.
+- **Nomes reais no GoldHEN Hub**: A coluna do jogo exibe agora títulos completos via `json.txt`/`shn.txt`, XML `<Metadata Title>` e consulta Sony PS4 TMDB2.
+- **UI/UX, grade adaptativa e 16 idiomas**: Altura dinâmica `--grid-cover-h`, paginação aprimorada, remoção do botão duplicado `#btnRtAuth`, espaçamento `>= 6px`, ícones SVG `--ico-*`, 61 novas chaves e correção de `Pág.` para `Página`.
 
 </details>
 
@@ -73,9 +73,9 @@
 
 ### Thay đổi và cải tiến chính
 
-- **STORM HYPER VELVET 2.0.0 (0 sai lệch)**: Mật độ `HYPER COMPACT PRO`, nổi bật `VELVET NEUMORPH`, viền 1px mảnh, nhãn in đậm, nút hài hòa chữ trắng `#ffffff` (>= 4.5:1), 9 chủ đề, 13 màu nhấn, 11 phông offline (`Century Gothic` mặc định), biểu tượng `DAY` chuẩn WCAG AA và lưới đồng bộ `StormUniformIconGrid` không viết tắt.
-- **Luật 70, đồng bộ hệ sinh thái và `storm://`**: Ghi nhớ vị trí và kích thước cửa sổ theo `rcWork`, hỗ trợ Windows 11 Snap Layouts gốc (`HTMAXBUTTON`), 4 tab Cài đặt chuẩn, đồng bộ `%AppData%\STORM\ecosystem_profile.json` và xử lý URI `storm://`.
-- **Bảo mật, Android và StormInstaller**: Kiểm tra token trên `/api/pkg-icon` và `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` và kiểm tra máy chủ trên Android, gỡ 4 crate thừa và nâng cấp `StormInstaller 2.4.0`.
+- **PS4 và PS4 Pro Remote Play (LAN)**: Tìm kiếm và đánh thức qua mạng nội bộ (`UDP 987`), ghép nối mã PIN tiêu chuẩn với PSN Account ID (`UDP/TCP 9295`, bảo vệ DPAPI), truyền phát `Takion v9` (`UDP 9296`), giải mã phần cứng `WebCodecs` `H.264`/`Opus` + `WebAudio`, HUD thông số, chụp màn hình, tay cầm 125 Hz, bàn phím và phím cảm ứng DualShock 4 cho Android.
+- **Hiển thị tên game thực trong GoldHEN Hub**: Cột tên game dùng tên đầy đủ từ `json.txt`/`shn.txt`, XML `<Metadata Title>` và Sony PS4 TMDB2 thay cho mã `CUSA` lặp lại.
+- **Giao diện, lưới thích ứng và 16 ngôn ngữ**: Tỷ lệ ảnh bìa `--grid-cover-h`, thanh phân trang mới, gỡ nút trùng `#btnRtAuth`, khoảng cách `>= 6px`, biểu tượng SVG đa sắc `--ico-*` và bổ sung 61 khóa dịch trên cả 16 ngôn ngữ.
 
 </details>
 
@@ -84,9 +84,9 @@
 
 ### Ключавыя змены і паляпшэнні
 
-- **STORM HYPER VELVET 2.0.0 (0 разыходжанняў)**: Шчыльнасць `HYPER COMPACT PRO`, вылучэнне `VELVET NEUMORPH`, тонкая 1px агранка, паўтлустыя подпісы палёў і слупкоў, гарманічныя кнопкі з белым тэкстам `#ffffff` (>= 4.5:1), 9 тэм, 13 акцэнтаў, 11 шрыфтоў (`Century Gothic` па змаўчанні), палітра іконак `DAY` па WCAG AA і адзіная сетка плітак `StormUniformIconGrid` без скарачэнняў.
-- **Закон 70, сінхранізацыя і `storm://`**: Памяць пазіцыі і памеру акна з абмежаваннем па `rcWork`, натыўны Windows 11 Snap Layouts (`HTMAXBUTTON`), 4 кананічныя ўкладкі налад, сінхранізацыя `%AppData%\STORM\ecosystem_profile.json` і падтрымка URI `storm://`.
-- **Бяспека, Android і StormInstaller**: Праверка токена на `/api/pkg-icon` і `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` і праверка даменаў на Android, выдаленне 4 лішніх Cargo-крэйтаў і абнаўленне `StormInstaller 2.4.0`.
+- **Дыстанцыйная гульня PS4 і PS4 Pro Remote Play (LAN)**: Пошук і абуджэнне кансолі ў лакальнай сетцы (`UDP 987`), штатнае спалучэнне па 8-значнаму PIN-коду з PSN Account ID (`UDP/TCP 9295`, абарона DPAPI), трансляцыя `Takion v9` (`UDP 9296`), апаратнае дэкадаванне `WebCodecs` `H.264`/`Opus` + `WebAudio`, тэлеметрыя, здымкі экрана, геймпад 125 Гц з вібрацыяй, клавіятура і наладжвальны сэнсарны оверлей DualShock 4.
+- **Назвы гульняў у GoldHEN Hub**: У слупку гульні замест дублявання кода `CUSA` выводзяцца поўныя назвы праз `json.txt`/`shn.txt`, XML `<Metadata Title>` (уключаючы файлы без `CUSA`) і афіцыйны даведнік Sony PS4 TMDB2.
+- **Інтэрфейс, адаптыўная сетка і 16 моў**: Дынамічная вышыня вокладак `--grid-cover-h`, абноўленая пагінацыя, выдалена дублюючая кнопка `#btnRtAuth`, водступы `>= 6px`, шматколерныя SVG-іконкі `--ico-*`, 61 новы ключ і выпраўлена скарачэнне `Стар.` на `Старонка`.
 
 </details>
 
@@ -95,9 +95,16 @@
 
 ### Ключевые изменения и улучшения
 
-- **Утвержденный дизайн экосистемы STORM HYPER VELVET 2.0.0 (`0 DRIFT`)**: Внедрена компактная сетка `HYPER COMPACT PRO` (сайдбар `204px`, статусбар `28px`, элементы `30px`), бархатное выделение `VELVET NEUMORPH`, тонкая 1px направленная огранка полей и карточек (`--f-width: 1px`, без бликовых перекрытий), жирные названия всех полей, столбцов, карточек показателей и нижней карточки консоли (`font-weight: 700`), гармоничные кнопки действий строго с белым текстом `#ffffff` (контраст >= 4.5:1), GPU Radial Energy Ripple с поддержкой `prefers-reduced-motion`, 9 канонических тем (`MIDNIGHT`, `NIGHT`, `DARK`, `DAY`, `FANTASY`, `CYBERPUNK`, `WARHAMMER 40K`, `ELEMENTAL`, `STORM`) с автоматической миграцией старых настроек, 13 акцентов, 11 встроенных шрифтов (`Century Gothic` по умолчанию, добавлены `Orbitron` и `Fira Code`), 11 WCAG AA цветов иконок для светлой темы `DAY`, а также автоматическое выравнивание 3-строчных плиток без сокращений (`StormUniformIconGrid`) на всех 16 языках.
-- **Закон 70 (память окна и Windows 11 Snap Layouts) и синергия экосистемы**: Реализовано сохранение и восстановление координат, размеров и состояния развертывания окна с проверкой рабочей области мониторов (`MonitorFromRect` / `MonitorFromWindow` / `rcWork`), нативная поддержка Windows 11 Snap Layouts (`WS_THICKFRAME | WS_MAXIMIZEBOX`, `WM_NCHITTEST` -> `HTMAXBUTTON`), 4 канонические вкладки настроек с сеткой 3x2 в разделе «О программе» (Закон 66), неразрушающая синхронизация оформления через `%AppData%\STORM\ecosystem_profile.json` (приложение + установщик) и обработка URI `storm://`.
-- **Безопасность, Android, StormInstaller и чистота зависимостей**: Добавлена обязательная проверка токена (`check_auth`) на `/api/pkg-icon/{id}` и `/api/save-icon/{tid}`; в Android WebView включен режим `MIXED_CONTENT_NEVER_ALLOW`, добавлена проверка разрешенных доменов в окне авторизации и одноразовый запрос разрешения на доступ к файлам; удалены 4 неиспользуемые Cargo-зависимости (`qrcode`, `brotli`, `blake3`, `md-5`); установщик `StormInstaller 2.4.0` переведен на 9 тем, 13 акцентов, гармоничные кнопки с `#ffffff` текстом, 1px рамки и синхронизацию `ecosystem_profile.json`.
+- **Штатный клиент PS4 и PS4 Pro Remote Play (локальная сеть)**:
+  - Реализован чистый Rust-стек стандартного протокола PS4 Remote Play: поиск и пробуждение консоли из режима покоя (`UDP 987`), штатное 8-значное сопряжение по PIN-коду с вашим `PSN Account ID` (`UDP/TCP 9295`, автофолбэк `PS4_10 -> PS4_9`), хранение ключей профилей под защитой DPAPI и их маскировка в снимках состояния.
+  - Реализован потоковый движок `Takion v9` (`UDP 9296`) с ECDH `secp256k1` (`k256`), RP-Crypt AES-128-CFB128, GKCrypt AES-128-ECB и 16-байтным IV AES-128-GMAC, сборкой видеопотока H.264 с автовосстановлением кадров (`CORRUPTFRAME` / `IDRREQUEST`) и аудиопотока Opus, а также защищенным бинарным WebSocket `/api/remoteplay/ws`.
+  - В интерфейсе добавлена вкладка **Трансляция PS4** с аппаратным декодированием `WebCodecs` (`VideoDecoder` с `prefer-hardware` и `optimizeForLatency` + `AudioDecoder` через `WebAudio`), живым HUD телеметрии (FPS, битрейт, разрешение, потери), снимками экрана, управлением с геймпада (125 Гц и виброотдача) и клавиатуры, а также настраиваемым мобильным сенсорным оверлеем DualShock 4 (включая тачпад `1920x942`, фиксацию физического LTR-расположения в RTL-языках, удержание экрана и альбомный режим Android).
+- **Читаемые названия игр в GoldHEN Hub**:
+  - В таблице «Патчи, config и плагины» столбец «ИГРА» больше не дублирует код диска `CUSA`: названия игр определяются из индексов `json.txt` и `shn.txt`, тегов `<Metadata Title>` в XML (включая патчи без `CUSA` в имени файла), локальной очереди и кэшируемого справочника Sony PS4 TMDB2.
+- **Общие улучшения интерфейса, адаптивности и дизайна `STORM HYPERION 2026 (3.0.0)`**:
+  - Адаптивное заполнение сетки обложек (`--grid-cover-h`, обновленный `getGridPageSize()` и `ResizeObserver`) и 3-зонная панель пагинации `.pagination-bar` у нижнего края; устранена дублирующая кнопка `#btnRtAuth` на панели инструментов.
+  - Внедрена дизайн-система **STORM HYPERION 2026 (3.0.0)**: 13 канонических тем оформления (`STORM DAY` - `STORM CITY`) с синхронизацией палитры в нативном трее Windows, плавно изменяемая ширина сайдбара (`224-420px`) со сбросом по двойному клику и компактным режимом иконок, мобильные карточные таблицы без горизонтальной прокрутки (`390x844`) и строгие радиусы `<= 6px / <= 8px`.
+  - Закрыты все замечания независимых аудиторов совета STORM TEAM: отступы между соседними элементами приведены к `>= 6px` (Закон 73), все иконки заголовка и интерфейса переведены на многоцветные токены `--ico-*` (Закон 61/74), добавлен 61 ключ локализации во все 16 языков (583 ключа в каждом), исправлены сокращения `pg_jump_lbl` и усилены проверки переполнения парсеров пакетов.
 
 </details>
 
@@ -106,9 +113,9 @@
 
 ### Ключові зміни та покращення
 
-- **STORM HYPER VELVET 2.0.0 (`0 DRIFT`)**: Щільність `HYPER COMPACT PRO`, виділення `VELVET NEUMORPH`, тонка 1px огранка, жирні назви полів і стовпців, гармонійні кнопки з білим текстом `#ffffff` (>= 4.5:1), 9 тем, 13 акцентів, 11 шрифтів (`Century Gothic` за замовчуванням), палітра іконок `DAY` за WCAG AA та сітка плиток `StormUniformIconGrid` без скорочень.
-- **Закон 70, синхронізація та `storm://`**: Пам'ять позиції та розміру вікна з перевіркою `rcWork`, нативний Windows 11 Snap Layouts (`HTMAXBUTTON`), 4 канонічні вкладки налаштувань, синхронізація `%AppData%\STORM\ecosystem_profile.json` і підтримка URI `storm://`.
-- **Безпека, Android та StormInstaller**: Перевірка токена на `/api/pkg-icon` та `/api/save-icon`, `MIXED_CONTENT_NEVER_ALLOW` і перевірка хостів на Android, видалення 4 зайвих Cargo-залежностей та оновлення `StormInstaller 2.4.0`.
+- **Дистанційна гра PS4 та PS4 Pro Remote Play (LAN)**: Пошук і пробудження консолі (`UDP 987`), штатне сполучення за 8-значним PIN-кодом і PSN Account ID (`UDP/TCP 9295`, захист DPAPI), трансляція `Takion v9` (`UDP 9296`), апаратне декодування `WebCodecs` `H.264`/`Opus` + `WebAudio`, живий HUD, знімки екрана, геймпад 125 Гц із вібрацією, клавіатура і мобільний сенсорний оверлей DualShock 4.
+- **Реальні назви ігор у GoldHEN Hub**: У стовпці гри виводяться повні назви замість повторення `CUSA` через `json.txt`/`shn.txt`, XML `<Metadata Title>` і Sony PS4 TMDB2.
+- **Інтерфейс, адаптивна сітка та 16 мов**: Динамічна висота обкладинок `--grid-cover-h`, оновлена пагінація, видалена дублююча кнопка `#btnRtAuth`, відступи `>= 6px`, багатокольорові SVG-іконки `--ico-*`, 61 новий ключ і заміна `Стор.` на `Сторінка`.
 
 </details>
 
@@ -117,9 +124,9 @@
 
 ### اہم تبدیلیاں اور بہتریاں
 
-- **STORM HYPER VELVET 2.0.0**: `HYPER COMPACT PRO` لے آؤٹ، باریک 1px بارڈرز، بولڈ فیلڈ لیبلز، سفید متن `#ffffff` والے بٹن، 9 تھیمز، 13 ایکسنٹس، 11 آف لائن فونٹس اور مخففات کے بغیر `StormUniformIconGrid`۔
-- **قانون 70 اور ایکو سسٹم سنک**: ونڈو پوزیشن/سائز کی بحالی (`rcWork`)، Windows 11 Snap Layouts (`HTMAXBUTTON`)، `%AppData%\STORM\ecosystem_profile.json` سنک اور `storm://` URI سپورٹ۔
-- **سیکیورٹی، اینڈرائیڈ اور انسٹالر**: `/api/pkg-icon` و `/api/save-icon` پر ٹوکن جانچ، اینڈرائیڈ میں `MIXED_CONTENT_NEVER_ALLOW` اور `StormInstaller 2.4.0` اپ ڈیٹ۔
+- **PS4 اور PS4 Pro ریموٹ پلے (مقامی نیٹ ورک)**: `UDP 987` تلاش اور جگانا، 8 ہندسوں کے PIN اور PSN Account ID سے جوڑنا (`UDP/TCP 9295`, DPAPI تحفظ)، `Takion v9` اسٹریمنگ (`UDP 9296`), ہارڈویئر `WebCodecs` `H.264`/`Opus` + `WebAudio`, ٹیلی میٹری، اسکرین شاٹس، گیم پیڈ (125 Hz) اور موبائل DualShock 4 ٹچ کنٹرول۔
+- **GoldHEN Hub میں کھیلوں کے اصل نام**: ڈپلیکیٹ `CUSA` کوڈ کے بجائے `json.txt`/`shn.txt`, XML `<Metadata Title>` اور Sony PS4 TMDB2 سے مکمل نام۔
+- **انٹرفیس اور 16 زبانوں کی مطابقت**: ایڈاپٹیو کور گرڈ، بہتر پیجینیشن، `#btnRtAuth` ڈپلیکیٹ بٹن کا خاتمہ، `>= 6px` فاصلے، `--ico-*` رنگین SVG آئیکنز اور تمام 16 زبانوں میں 61 نئی کلیدیں۔
 
 </details>
 
@@ -128,9 +135,9 @@
 
 ### التغييرات والتحسينات الرئيسية
 
-- **تصميم STORM HYPER VELVET 2.0.0 الموحد**: كثافة `HYPER COMPACT PRO`، حواف دقيقة 1px، عناوين حقول عريضة، أزرار بنص أبيض `#ffffff` (>= 4.5:1)، 9 سمات، 13 لون تمييز، 11 خطا مدمجا، أيقونات `DAY` بمعيار WCAG AA وشبكة `StormUniformIconGrid` بلا اختصارات.
-- **القانون 70 ومزامنة المنظومة و`storm://`**: حفظ واستعادة موضع وحجم النافذة مع حدود `rcWork`، دعم Windows 11 Snap Layouts (`HTMAXBUTTON`)، 4 تبويبات إعدادات، مزامنة `%AppData%\STORM\ecosystem_profile.json` ودعم `storm://`.
-- **الأمان وأندرويد والمثبت**: التحقق من الرمز في `/api/pkg-icon` و`/api/save-icon`، وتفعيل `MIXED_CONTENT_NEVER_ALLOW` والتحقق من النطاقات في أندرويد، وإزالة 4 حزم غير مستخدمة وتحديث `StormInstaller 2.4.0`.
+- **اللعب عن بعد PS4 و PS4 Pro (الشبكة المحلية)**: البحث والإيقاظ (`UDP 987`)، الاقتران القياسي برمز PIN ومعرف PSN Account ID (`UDP/TCP 9295` بحماية DPAPI)، بث `Takion v9` (`UDP 9296`)، فك التشفير العتادي `WebCodecs` `H.264`/`Opus` + `WebAudio`، لوحة القياسات، اللقطات، يد التحكم بتردد 125 هرتز ولوحة لمس DualShock 4 القابلة للتخصيص.
+- **أسماء الألعاب الكاملة في GoldHEN Hub**: عرض أسماء الألعاب الفعلية بدلا من تكرار `CUSA` عبر `json.txt`/`shn.txt` وملفات XML `<Metadata Title>` و Sony PS4 TMDB2.
+- **الواجهة والشبكة المتكيفة و 16 لغة**: ضبط ارتفاع الأغلفة `--grid-cover-h`، تحسين شريط الصفحات، إزالة الزر المكرر `#btnRtAuth`، مسافات `>= 6px`، أيقونات SVG متعددة الألوان `--ico-*` و 61 مفتاح ترجمة عبر جميع اللغات الـ 16.
 
 </details>
 
@@ -139,9 +146,9 @@
 
 ### मुख्य बदलाव और सुधार
 
-- **STORM HYPER VELVET 2.0.0 डिज़ाइन**: `HYPER COMPACT PRO` डेंसिटी, पतले 1px बॉर्डर, बोल्ड फ़ील्ड लेबल, `#ffffff` टेक्स्ट वाले बटन, 9 थीम, 13 एक्सेंट, 11 ऑफ़लाइन फ़ॉन्ट, WCAG AA `DAY` आइकन और बिना संक्षिप्त रूपों के `StormUniformIconGrid`।
-- **नियम 70, इकोसिस्टम सिंक और `storm://`**: मल्टी-मॉनिटर `rcWork` क्लैम्प के साथ विंडो स्थिति/आकार मेमोरी, Windows 11 Snap Layouts (`HTMAXBUTTON`), 4 सेटिंग्स टैब, `%AppData%\STORM\ecosystem_profile.json` सिंक और `storm://` URI सपोर्ट।
-- **सुरक्षा, Android और StormInstaller**: `/api/pkg-icon` व `/api/save-icon` पर टोकन जांच, Android में `MIXED_CONTENT_NEVER_ALLOW` व होस्ट जांच, 4 अनुपयोगी क्रेट हटाए गए और `StormInstaller 2.4.0` अपडेट।
+- **PS4 और PS4 Pro रिमोट प्ले (LAN)**: लोकल नेटवर्क खोज और वेकअप (`UDP 987`), 8-अंकीय PIN और PSN Account ID पेयरिंग (`UDP/TCP 9295`, DPAPI सुरक्षा), `Takion v9` स्ट्रीमिंग (`UDP 9296`), हार्डवेयर `WebCodecs` `H.264`/`Opus` + `WebAudio`, लाइव टेलीमेट्री HUD, स्क्रीनशॉट, 125 Hz गेमपैड और कस्टमाइज़ेबल DualShock 4 टच ओवरले।
+- **GoldHEN Hub में गेम के सही नाम**: `CUSA` दोहराव के बजाय `json.txt`/`shn.txt`, XML `<Metadata Title>` और Sony PS4 TMDB2 से पूरे नाम।
+- **UI/UX और 16 भाषाओं की पूर्णता**: एडाप्टिव `--grid-cover-h` ग्रिड, बेहतर पेजिनेशन, डुप्लिकेट `#btnRtAuth` हटाया गया, `>= 6px` अंतराल, बहु-रंगी `--ico-*` SVG आइकन और सभी 16 भाषाओं में 61 नई कुंजियां।
 
 </details>
 
@@ -150,9 +157,9 @@
 
 ### মূল পরিবর্তন ও উন্নতি
 
-- **STORM HYPER VELVET 2.0.0 ডিজাইন**: `HYPER COMPACT PRO` ডেনসিটি, 1px বর্ডার, বোল্ড ফিল্ড লেবেল, `#ffffff` টেক্সটযুক্ত বাটন, ৯টি থিম, ১৩টি অ্যাকসেন্ট, ১১টি অফলাইন ফন্ট, WCAG AA `DAY` আইকন এবং সংক্ষিপ্ত রূপবিহীন `StormUniformIconGrid`।
-- **আইন ৭০, ইকোসিস্টেম সিঙ্ক ও `storm://`**: `rcWork` ক্ল্যাম্পসহ উইন্ডো পজিশন/সাইজ মেমোরি, Windows 11 Snap Layouts (`HTMAXBUTTON`), ৪টি সেটিংস ট্যাব, `%AppData%\STORM\ecosystem_profile.json` সিঙ্ক ও `storm://` URI সাপোর্ট।
-- **নিরাপত্তা, Android ও StormInstaller**: `/api/pkg-icon` ও `/api/save-icon`-এ টোকেন যাচাই, Android-এ `MIXED_CONTENT_NEVER_ALLOW` ও হোস্ট যাচাই, ৪টি অব্যবহৃত ক্রেট অপসারণ এবং `StormInstaller 2.4.0`।
+- **PS4 এবং PS4 Pro রিমোট প্লে (LAN)**: লোকাল ডিসকভারি ও ওয়েকআপ (`UDP 987`), 8-অঙ্কের PIN ও PSN Account ID পেয়ারিং (`UDP/TCP 9295`, DPAPI সুরক্ষা), `Takion v9` স্ট্রিমিং (`UDP 9296`), হার্ডওয়্যার `WebCodecs` `H.264`/`Opus` + `WebAudio`, টেলিমেট্রি HUD, স্ক্রিনশট, 125 Hz গেমপ্যাড ও মোবাইল DualShock 4 টাচ ওভারলে।
+- **GoldHEN Hub-এ প্রকৃত গেমের নাম**: পুনরাবৃত্ত `CUSA` কোডের বদলে `json.txt`/`shn.txt`, XML `<Metadata Title>` এবং Sony PS4 TMDB2 থেকে সম্পূর্ণ নাম প্রদর্শন।
+- **UI/UX ও 16 ভাষা**: অ্যাডাপ্টিভ `--grid-cover-h` গ্রিড, উন্নত পেজিনেশন, ডুপ্লিকেট `#btnRtAuth` অপসারণ, `>= 6px` ব্যবধান, বহুবর্ণ `--ico-*` SVG এবং সব 16 ভাষায় 61টি নতুন কী।
 
 </details>
 
@@ -161,9 +168,9 @@
 
 ### 主な変更と改善点
 
-- **統一デザイン STORM HYPER VELVET 2.0.0 (ドリフト 0)**: `HYPER COMPACT PRO` 密度 (サイドバー 204px / ステータスバー 28px)、`VELVET NEUMORPH`、1px の繊細なファセット枠、太字の項目・列ラベル、`#ffffff` 統一文字のジュエルボタン、9 テーマ、13 アクセント、11 オフラインフォント (`Century Gothic` 標準・`Orbitron`/`Fira Code` 追加)、`DAY` 向け WCAG AA アイコン色および略語なしの `StormUniformIconGrid` を実装。
-- **Law 70 ウィンドウ記憶・Windows 11 Snap Layouts・エコシステム同期**: マルチモニター `rcWork` クランプ対応のウィンドウ位置/サイズ復元、Windows 11 Snap Layouts (`HTMAXBUTTON`)、4 つの標準設定タブ、`%AppData%\STORM\ecosystem_profile.json` 同期および `storm://` URI 処理を追加。
-- **セキュリティ・Android・StormInstaller**: `/api/pkg-icon` と `/api/save-icon` のトークン検証、Android WebView の `MIXED_CONTENT_NEVER_ALLOW` と認証ホスト検証、未使用クレート 4 件の削除、および `StormInstaller 2.4.0` の全面刷新を実施。
+- **PS4 / PS4 Pro リモートプレイ (LAN)**: ローカル検出と起動 (`UDP 987`)、PSN Account ID と 8 桁 PIN による標準ペアリング (`UDP/TCP 9295`、DPAPI 保護)、`Takion v9` ストリーミング (`UDP 9296`)、`WebCodecs` `H.264`/`Opus` ハードウェアデコード、125 Hz ゲームパッド・振動・キーボード対応および DualShock 4 タッチ操作オーバーレイを搭載。
+- **GoldHEN Hub の正式タイトル表示**: `json.txt`/`shn.txt`、XML `<Metadata Title>`、`Sony PS4 TMDB2` を用いて `CUSA` コード重複を実際のゲーム名へ改善。
+- **UI/UX・レスポンシブ表示・16 言語対応**: 動的 `--grid-cover-h`、ページネーション改善、重複ボタン `#btnRtAuth` の整理、`>= 6px` 余白、`--ico-*` 多色 SVG アイコンおよび 16 言語への 61 キー追加を実施。
 
 </details>
 
@@ -172,9 +179,9 @@
 
 ### 主要更新与改进
 
-- **统一生态设计 STORM HYPER VELVET 2.0.0 (零漂移)**: 全面应用 `HYPER COMPACT PRO` 紧凑密度（侧栏 204px / 状态栏 28px / 控件 30px）、`VELVET NEUMORPH` 丝绒高亮、1px 精致切面边框、全部字段/列名/指标卡粗体标签、统一 `#ffffff` 白色文字的宝石色调按钮、GPU 涟漪与 `prefers-reduced-motion`、9 套规范主题（含旧配置自动迁移）、13 种强调色、11 款离线字体（默认 `Century Gothic`，新增 `Orbitron` 与 `Fira Code`）、`DAY` 浅色主题 WCAG AA 图标色板及无缩写的 `StormUniformIconGrid` 统一图标网格。
-- **第 70 号准则窗口记忆、Windows 11 Snap Layouts 与生态同步**: 实现多屏 `rcWork` 边界裁剪的窗口位置与尺寸记忆、原生 Windows 11 Snap Layouts (`HTMAXBUTTON`)、4 个规范设置标签页、`%AppData%\STORM\ecosystem_profile.json` 非破坏式外观同步以及 `storm://` URI 协议参数分发。
-- **安全加固、Android 与 StormInstaller**: 为 `/api/pkg-icon/{id}` 与 `/api/save-icon/{tid}` 增加强制令牌校验；Android 端启用 `MIXED_CONTENT_NEVER_ALLOW`、登录浏览器域名白名单与一次性存储权限弹窗；清理 4 个未使用的 Cargo 依赖；同步更新 `StormInstaller 2.4.0` 为 9 主题、13 强调色、`#ffffff` 宝石按钮、1px 边框与生态配置同步。
+- **PS4 与 PS4 Pro 远程游玩 (局域网)**: 新增纯 Rust 本地搜索与唤醒 (`UDP 987`)、使用 PSN Account ID 的标准 8 位 PIN 配对 (`UDP/TCP 9295`，DPAPI 加密保护)、`Takion v9` 串流 (`UDP 9296`)、硬件 `WebCodecs` `H.264`/`Opus` 与 `WebAudio` 解码、实时 HUD、截图、125 Hz 手柄与震动、键盘控制以及可调节 DualShock 4 触控界面与 Android 横屏常亮适配。
+- **GoldHEN Hub 显示真实游戏名称**: 游戏列不再重复显示 `CUSA` 编号，而是通过 `json.txt`/`shn.txt`、XML `<Metadata Title>`（支持无 `CUSA` 文件名补丁）与 Sony PS4 TMDB2 缓存解析完整名称。
+- **界面优化与 16 种语言一致**: 动态 `--grid-cover-h` 自适应封面网格、升级底部分页栏、移除重复按钮 `#btnRtAuth`、落实 `>= 6px` 间距与 `--ico-*` 多色 SVG 图标，并补齐 16 种语言的 61 个键位。
 
 </details>
 
@@ -182,9 +189,9 @@
 <summary><b>Файлы и вложения к релизу (нажмите, чтобы развернуть)</b></summary>
 
 - **Прикрепленные файлы**:
-  - `STORM_PS4_PKG_SENDER_2.4.0_Setup.exe` (70.94 МБ) - SHA-256: `e2f745410ce5e9fb860a85784dd0b933d4785d85bf1bf24e3aaf6976215c867b`
-  - `STORM_PS4_PKG_SENDER_2.4.0_Portable.zip` (19.60 МБ) - SHA-256: `35fe9b0821ff1f8835d6ae64166403fb0b4ef7be11ca9fd6978a857287648a04`
-  - `STORM_PS4_PKG_SENDER_2.4.0.apk` (20.10 МБ) - SHA-256: `9af8c79f25fff1d5c804c80fd16fb37639000b250477d1ebd7a3f71b021630d8`
+  - `STORM_PS4_PKG_SENDER_2.5.0_Setup.exe` (71.30 МБ) - SHA-256: `5a7554ed7886f24a6c39acaab54aa4852391c5aabb564238293f38dc38f21d37`
+  - `STORM_PS4_PKG_SENDER_2.5.0_Portable.zip` (19.96 МБ) - SHA-256: `c234c86e5552d589bd6ba0e019c24f9114a6a636e0a2e59e68af4a734a1f3ac1`
+  - `STORM_PS4_PKG_SENDER_2.5.0.apk` (20.72 МБ) - SHA-256: `72dd9d47c753a2125e952e658e2ac61865d82e4a21898ffd7d935c1c0c254ed6`
   - `SHA256SUMS.txt` - сводный файл контрольных сумм для автоматической проверки целостности.
 - **Контроль целостности**: Все исполняемые файлы Windows подписаны сертификатом `CN=STORM TEAM, O=STORM TEAM` с меткой времени DigiCert SHA-256 (`Valid`), Android APK подписан релизным ключом `CN=STORM SERTIFICATE` (`apksigner verify` OK).
 - **Установка**: Скачайте соответствующий файл из списка Assets и выполните стандартную установку или распаковку.

@@ -759,11 +759,23 @@ impl AppController {
             "goldhen_patches_cheats_list" => {
                 let kind = if s("kind").is_empty() { "all".into() } else { s("kind") };
                 let query = s("query");
-                let (installed, q_tids) = {
+                let (installed, q_titles, cache_dir) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    (g.installed_apps.clone(), g.queue.iter().map(|i| i.title_id.clone()).collect::<Vec<_>>())
+                    let mut qt = std::collections::HashMap::new();
+                    for item in &g.queue {
+                        let tid = item.title_id.trim().to_ascii_uppercase();
+                        if !tid.is_empty() && tid.starts_with("CUSA") {
+                            let t = if !item.alias.trim().is_empty() {
+                                item.alias.trim().to_string()
+                            } else {
+                                item.title.trim().to_string()
+                            };
+                            qt.entry(tid).or_insert(t);
+                        }
+                    }
+                    (g.installed_apps.clone(), qt, g.paths.icons_cache_dir.clone())
                 };
-                match goldhen_hub::fetch_patches_and_cheats(&installed, &q_tids, &kind, &query).await {
+                match goldhen_hub::fetch_patches_and_cheats(&installed, &q_titles, Some(&cache_dir), &kind, &query).await {
                     Ok(list) => IpcResponse::ok(json!(list)),
                     Err(e) => IpcResponse::err(e),
                 }

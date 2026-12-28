@@ -1,11 +1,11 @@
 ---
 name: storm-team-ps4-pkg-sender
-description: Проектный AAA-совет STORM TEAM v7.0 для STORM PS4 PKG SENDER (35 Master/Principal/Tier-1 специалистов, Rust-First по подтверждению, утвержденный дизайн STORM HYPER VELVET 2.0.0 + межпроектная сверка audit-design, 3-фазный цикл Audit->Build->Verify).
+description: ALWAYS-ON проектный AAA-совет STORM TEAM v7.0 (G-STORM-TEAM-ALWAYS-ON, G-ZERO-DROPPED-FINDINGS) для STORM PS4 PKG SENDER (35 Master/Principal/Tier-1 специалистов, Rust-First по подтверждению, утвержденный дизайн STORM HYPER VELVET 2.0.0 + межпроектная сверка audit-design, 3-фазный цикл Audit->Build->Verify).
 ---
 
 # STORM TEAM Project Council: STORM PS4 PKG SENDER (35 специалистов, Tier-1)
 
-> **СТАНДАРТ КОМАНДЫ**: Все специалисты во всех 97 отдельных профильных командах (11 дивизионов) соответствуют исключительно высочайшему профессиональному уровню (Master / Principal / Tier-1), обладают безупречной репутацией, глубокой экспертизой, культурой речи и способностью выдавать результат мирового класса.
+> **СТАНДАРТ КОМАНДЫ (`G-STORM-TEAM-ALWAYS-ON` / `G-ZERO-DROPPED-FINDINGS`)**: Все специалисты во всех 97 отдельных профильных командах (11 дивизионов) соответствуют исключительно высочайшему профессиональному уровню (Master / Principal / Tier-1), обладают безупречной репутацией, глубокой экспертизой, культурой речи и способностью выдавать результат мирового класса.
 
 - **Архетип(ы)**: `desktop_app, android_native, unified_ecosystem_design`
 - **Стек**: `.NET / C#, Android / Kotlin, HTML/CSS Web UI, Python, Rust, TypeScript/JavaScript`
@@ -21,6 +21,29 @@ description: Проектный AAA-совет STORM TEAM v7.0 для STORM PS4 
 4. **Синергия программ** (`F:\STORM TEAM\standards\SYNERGY_MATRIX.md`): объединяй смежные сценарии и общие библиотеки/крейты с соседними продуктами STORM вместо дублирования.
 5. **3-фазный AAA-цикл с Separation of Duties**: `Phase 1: Audit & Blueprint` -> `Phase 2: Build & Integrate (AUTHOR)` -> `Phase 3: Verify & Release Gate (VERIFIER + OPS)`. Автор никогда не закрывает свой собственный тикет.
 6. **Тихий фон и лимиты**: `STORM_QA_SILENT_BG=1`, `BelowNormal`, >=1 свободное ядро ЦП, только ASCII `-` (`#2093`).
+
+<!-- STORM_INOCULATION_START -->
+## Активный реестр нулевого повтора ошибок (`G-ZERO-REPEAT-ERRORS`, epoch=15)
+- **Безусловное Always-On подключение (`G-STORM-TEAM-ALWAYS-ON`) и 0 пропущенных находок (`G-ZERO-DROPPED-FINDINGS`)**: совет подключается при КАЖДЫХ изменениях; 100% находок `P0/P1/P2` закрываются и сверяются `verify-ledger --strict`.
+- **Автономный цикл самопроверки (`G-AUTONOMOUS-SELF-VERIFY-LOOP`)**: до показа результата пользователю ОБЯЗАТЕЛЕН цикл `AUTHOR -> независимый VERIFIER -> verify-release --strict -> исправление -> повторная проверка` до `0 P0 / 0 P1 / 0 P2`.
+- **Жесткий предрелизный гейт (`G-PRE-DELIVERY-HARD-GATE`)**: `python "F:\STORM TEAM\tools\storm_team_cli.py" verify-release --project-dir "<PROJECT_DIR>" [--ui-target "<URL_OR_HTML>"] [--test-cmd "<CMD>"] --strict`.
+- **Запрет повтора исторических ошибок (обязательный чек-лист для каждого `AUTHOR` и `VERIFIER`)**:
+  - `DEF-001` (`P0`, Law 71, `DRAG_DROP_PROMPT_WITHOUT_HANDLER`): Dead Drag-and-Drop prompt without working desktop/UIPI drop pipeline - Never display Drag-and-Drop invitation text without an end-to-end verified drop pipeline (standard + elevated UIPI + Leave/Drop overlay cleanup) or replace with honest 'Выберите файл'.
+  - `DEF-002` (`P1`, Law 74 / Law 61, `MONOCHROME_UI_ICONS_VIOLATION`): Dropped P1/P2 specialist findings and monochrome SVG icon blind spot (P1-023 class) - Capture 100% of P0/P1/P2 audit findings via init-ledger, close 100% in Phase 2, require independent VERIFIER sign-off (verified_by != fixed_by), pass verify-ledger --strict, and enforce var(--ico-*) full-color SVGs.
+  - `DEF-003` (`P0`, Law 72, `CHECKBOX_SHAPE_DRIFT_VIOLATION`): Drifted checkboxes, native scrollbars, and unbordered/uncentered tables - Enforce 1-to-1 STORM control parity across checkboxes, switches, radios, selects, sliders, both V+H scrollbars with themed corner, and gridlined tables with centered bold headers.
+  - `DEF-004` (`P0`, Law 73, `BLOCK_OVERLAP_COLLISION`): Overlapping/zero-gap blocks, clipped panels, and corrupted Cyrillic font decode - Maintain >=6-10px inter-block clearance and run silent headless storm_ui_runtime_audit.py (--strict) checking DOM overlaps, zero-gaps, viewport/container clipping, and Cyrillic decode sanity.
+  - `DEF-005` (`P0`, Law 75, `CARD_ERGONOMICS_VIOLATION`): Cramped fixed sidebar and card text-on-badge or button clipping collisions - Require comfortable desktop sidebar (>=224-272px) with bounded drag .sidebar-resizer + dblclick reset and organic card tiers verified live via storm_ui_runtime_audit.py.
+  - `DEF-006` (`P0`, Law 76, `EXTERNAL_CDN_SCRIPT_DEPENDENCY`): Offline external CDN failure, middot leakage, capsule bloat, and indistinct light themes - Guarantee 100% offline self-contained assets (0 failed network requests, 0 console errors), 0 U+00B7 middots, <=8px UI radii, pure #000000/#ffffff Century Gothic contrast, and >=30 RGB separation across DAY/DREAM/CITY.
+  - `DEF-007` (`P0`, Law 76, `COLLAPSED_SIDEBAR_CONTAINMENT_VIOLATION`): Collapsed icon-only sidebar chopped brand, glued label+value, button text bleed, and sidebar scrollbar - Enforce overflow-x:hidden and hide all non-icon brand/theme/status/button labels in collapsed sidebars (<=68px), check Range.getBoundingClientRect() text bleed on every button page-wide, and auto-probe collapsed state in headless Edge.
+  - `DEF-008` (`P0`, Law 76, `UI_MATRIX_EXHAUSTIVE_SWEEP_VIOLATION`): Single-state happy-path QA missing mobile 390px overflow, alternate tab breaks, and ragged button grids - Run storm_ui_runtime_audit.py audit-matrix --strict across Desktop Expanded, Desktop Collapsed, clickable Tabs, Light+Dark Themes, and Mobile 390x844 with 0 console/network/overflow/geometry errors and SHA-256 visual proof screenshots.
+  - `DEF-009` (`P0`, Law 76, `POPOVER_OCCLUDED_BY_FOREIGN_ELEMENT`): Dropdown or popover menu sliced or occluded by sibling toolbar/chip stacking context - Keep sticky header/filter toolbars strictly above sibling workspace shells (z-index >= 900) and open dropdowns/popovers at z-index >= 9500 (or body-portaled), verified live via elementFromPoint grid hit-testing in storm_ui_runtime_audit.py.
+  - `DEF-010` (`P0`, Law 76, `EXCESSIVE_PILL_RADIUS_VIOLATION`): Bright solid selection drowning icons, selection/focus outline clipping, capsule pill radius >6px/>8px, fake web Snap Layouts, duplicate Settings/About, and unrequested gimmicks - Use soft translucent accent tint (color-mix 12% / rgba 0.12) + 1.5px solid var(--accent) + #000000/#ffffff text for all active selections (icons 100% visible, >=3-4px inner buffer so focus/selection borders never clip), enforce <=6px max radius on buttons/badges/chips/filters and <=8px on panels/modals (ban 999px/14px..24px/50% on rectangles), restrict window controls and Windows 11 Snap strictly to native desktop maximize buttons (never websites), keep Big Picture/Eco-Shader/UI Sound/decorative 3D PBR opt-in disabled by default, and never duplicate Settings/About modal triggers.
+  - `DEF-011` (`P0`, Law 76, `HORIZONTAL_PAGE_OVERFLOW`): Mobile 390x844 table horizontal scroll, tabs/KPI edge overflow, text clipping, and bottom-nav overlap on pagination - Enforce 0px horizontal scroll on 390x844 (switch tables to responsive card/stacked layout on narrow screens), contain all tabs/KPI grids within 100% viewport width without text clipping, and add >=64px bottom clearance above mobile bottom navigation so pagination and actions are never overlapped.
+  - `DEF-012` (`P0`, Law 76, `AMBIGUOUS_INLINE_TOGGLE_ROW_VIOLATION`): Chaotic ragged option button rows, unnecessary background canvas shaders, ambiguous inline multi-toggle rows, and redundant website footers - Use equal-column CSS Grids (.hyp-option-grid repeat(N, minmax(0, 1fr))) for all option button groups, remove background canvas shaders / Eco-shader / UI micro-sounds by default, wrap every toggle switch in its own bordered card (.hyp-switch-card with clear title + description + right-aligned switch), and remove redundant web page footers while keeping a clean ergonomic pagination bar.
+  - `DEF-013` (`P0`, Law 76 + Ecosystem Unification Section 5, `ECOSYSTEM_PROFILE_EXPLICIT_USER_ONLY_AND_PURE_STORM_HUB`): Silent background ecosystem_profile.json theme hijack and non-STORM apps inside STORM Ecosystem Hub - Write ecosystem_profile.json ONLY on explicit user appearance changes stamped with change_source=user_appearance and monotonic appearance_rev; ignore non-user/background overwrites in startup and live watchers; restrict STORM Ecosystem Hub strictly to STORM apps with version-stripped titles and unique multicolor var(--ico-*) SVG icons
+  - `DEF-014` (`P0`, Law 11 + Law 70 + Law 76, `WINDOW_CONTROLS_SNAP_AND_MODE_EXIT_VIOLATION`): Compact mode exit button hidden by narrow media query, unframed window controls, and missing Win11 Snap Layouts HTMAXBUTTON - Never hide active mode-exit controls like #btnCompact at narrow widths; style Minimize/Maximize/Close identically 1-to-1 across all STORM desktop apps (34x28px / 28x26px compact, 6px radius, 1px bevel border + inner highlight, left divider, accent hover/snap-hover, crimson Close gradient, dynamic Maximize/Restore SVG); wire native Win11 Snap Layouts (min_inner_size <= 500px, app-region: drag on #btnWinMax when no modal open, in-process child HTTRANSPARENT pass-through, top-level WM_NCHITTEST -> HTMAXBUTTON + non-client hover/press/toggle sync)
+  - `DEF-015` (`P0`, Law 70, `WEBVIEW2_SNAP_APP_REGION_HTTRANSPARENT_TRAP`): WebView2 Snap Layouts broken by app-region drag and HTTRANSPARENT child subclassing - For WebView2/tao/wry frameless windows, never put app-region: drag on #btnWinMax and never return HTTRANSPARENT from WebView2 child HWNDs; create a direct transparent native WS_CHILD overlay (dwExStyle=0 without WS_EX_TRANSPARENT, NULL_BRUSH, WM_ERASEBKGND=1, WM_PAINT=BeginPaint/EndPaint, HWND_TOP, WM_NCHITTEST=HTMAXBUTTON, WM_SETCURSOR=IDC_HAND, SW_HIDE on modals) and verify live Z-order, ChildWindowFromPointEx, WM_NCHITTEST==9, and PrintWindow pixels
+<!-- STORM_INOCULATION_END -->
 
 ## Состав совета по профильным командам
 
@@ -163,3 +186,15 @@ description: Проектный AAA-совет STORM TEAM v7.0 для STORM PS4 
 - Вызывай профильных агентов через `invoke_subagent` (`Model="flash"` для сбора фактов и аудита) или параллельно через `run_workflow`.
 - Все фокусные пути и зоны владения зафиксированы по реальным модулям проекта с нулевым пересечением AUTHOR-областей.
 - Проверяй валидность плагина командой: `python "F:\STORM TEAM\tools\storm_team_cli.py" validate --target "<PLUGIN_DIR>"`.
+
+### Расширенный пул независимых верификаторов (v8.1.0)
+- `ps4-pkg-sender-independent-pixel-screenshot-verifier` (`VERIFIER` - expanded independent QA & verification bench)
+- `ps4-pkg-sender-independent-redteam-defect-hunter` (`VERIFIER` - expanded independent QA & verification bench)
+
+### Расширенный пул независимых верификаторов (v8.1.0)
+- `ps4-pkg-sender-qa-exploratory-edge-case-tester` (`VERIFIER` - expanded independent QA & verification bench)
+- `ps4-pkg-sender-live-visual-matrix-geometry-verifier` (`VERIFIER` - expanded independent QA & verification bench)
+
+### Расширенный пул независимых верификаторов (v8.1.0)
+- `ps4-pkg-sender-independent-security-appsec-verifier` (`VERIFIER` - expanded independent QA & verification bench)
+- `ps4-pkg-sender-independent-release-veto-ombudsman` (`VERIFIER` - expanded independent QA & verification bench)

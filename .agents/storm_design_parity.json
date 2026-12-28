@@ -1,9 +1,9 @@
 {
   "schema": "storm.design.parity/1",
-  "design_system_version": "2.0.0",
-  "approved_preset": "STORM HYPER VELVET",
-  "manifest_sha256": "97267669fb5d3756267ebf28a42e7aba54cba6fb1be85edda507b8271355e387",
+  "design_system_version": "3.0.0",
+  "approved_preset": "STORM HYPERION 2026",
+  "manifest_sha256": "f266f989b61456684166f519faa0bf438ec994d4622d1b45e9a894e35407f425",
   "rust_migration_status": "native_rust",
   "storm_team_plugin": "storm-team-ps4-pkg-sender",
-  "storm_team_version": "7.0.0"
+  "storm_team_version": "8.1.0"
 }

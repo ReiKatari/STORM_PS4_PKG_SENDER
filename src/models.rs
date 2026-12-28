@@ -86,6 +86,40 @@ pub struct ConsoleProfile {
     pub payload_active: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemotePlayProfile {
+    pub id: String,
+    pub name: String,
+    pub ip: String,
+    #[serde(default)]
+    pub host_id: String,
+    #[serde(default)]
+    pub host_type: String,
+    #[serde(default)]
+    pub target_rp_version: String,
+    #[serde(default)]
+    pub account_id_b64: String,
+    #[serde(default)]
+    pub regist_key: String,
+    #[serde(default)]
+    pub morning_b64: String,
+    #[serde(default = "default_rp_res")]
+    pub resolution: String,
+    #[serde(default = "default_rp_fps")]
+    pub fps: u8,
+    #[serde(default = "default_rp_bitrate")]
+    pub bitrate_kbps: u32,
+    #[serde(default)]
+    pub last_connected: String,
+    #[serde(default)]
+    pub paired: bool,
+}
+
+fn default_rp_res() -> String { "720p".to_string() }
+fn default_rp_fps() -> u8 { 60 }
+fn default_rp_bitrate() -> u32 { 12000 }
+
 fn default_neg_one_i32() -> i32 { -1 }
 fn default_fan_threshold() -> u8 { 70 }
 fn default_scale_mode() -> String { "auto".to_string() }
@@ -281,6 +315,9 @@ pub struct AppSettings {
     pub torznab_url: String,
     #[serde(default)]
     pub torznab_api_key: String,
+    // Standard PS4 / PS4 Pro Remote Play saved console pairings (keys DPAPI-protected)
+    #[serde(default)]
+    pub remote_play_profiles: Vec<RemotePlayProfile>,
 }
 
 impl AppSettings {
@@ -363,6 +400,7 @@ impl AppSettings {
             qbit_remote_dir: String::new(),
             torznab_url: String::new(),
             torznab_api_key: String::new(),
+            remote_play_profiles: Vec::new(),
         }
     }
 
