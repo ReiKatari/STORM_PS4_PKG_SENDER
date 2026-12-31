@@ -27,16 +27,23 @@ class StormBackgroundService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var lastNotifText: String = ""
+    private var idleGraceTicks: Int = 3
 
     private val poller = object : Runnable {
         override fun run() {
             val count = runCatching { RustCore.getActiveTaskCount() }.getOrDefault(0)
             if (count <= 0) {
+                if (idleGraceTicks > 0) {
+                    idleGraceTicks -= 1
+                    handler.postDelayed(this, 1500)
+                    return
+                }
                 // Release dataSync FGS quota cleanly when idle (Android 15/16 6h limit)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return
             }
+            idleGraceTicks = 2
             val label = runCatching { RustCore.getActiveTaskLabel() }.getOrDefault("")
             val text = if (label.isNotBlank()) label else "STORM PS4 PKG SENDER ($count)"
             if (text != lastNotifText) {
@@ -68,6 +75,10 @@ class StormBackgroundService : Service() {
             WifiManager.WIFI_MODE_FULL_HIGH_PERF
         }
         wifiLock = wm.createWifiLock(wifiMode, "STORM:Ps4SenderWifi").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+        multicastLock = wm.createMulticastLock("STORM:Ps4SenderMcast").apply {
             setReferenceCounted(false)
             acquire()
         }
@@ -118,7 +129,7 @@ class StormBackgroundService : Service() {
         }
         return b.setContentTitle("STORM PS4 PKG SENDER")
             .setContentText(text)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_storm)
             .setContentIntent(openPi)
             .setOngoing(true)
             .addAction(0, "Stop", stopPi)

@@ -7,7 +7,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Android-8B5CF6?style=for-the-badge" alt="Platform" />
   <img src="https://img.shields.io/badge/Core-Rust%20%2B%20Tokio%20%2B%20Axum-06B6D4?style=for-the-badge" alt="Rust" />
-  <img src="https://img.shields.io/badge/UI-STORM%20MONOLITH-10B981?style=for-the-badge" alt="UI" />
+  <img src="https://img.shields.io/badge/UI-STORM%20PRISM-10B981?style=for-the-badge" alt="UI" />
   <img src="https://img.shields.io/badge/Target-PlayStation%204-3B82F6?style=for-the-badge" alt="PS4" />
   <img src="https://img.shields.io/badge/Locales-16%20Languages-F59E0B?style=for-the-badge" alt="Languages" />
 </p>
@@ -20,13 +20,13 @@
 
 ## **Происхождение и архитектура**
 
-Оригинальная высокопроизводительная разработка экосистемы **STORM SOFT**, созданная на базе асинхронного ядра Rust и утвержденного дизайна **STORM MONOLITH** (WebView2 на Windows и нативный Android WebView + JNI). Объединяет поддержку протоколов Remote Package Installer, PackageFlowService, DirectPackageInstaller Payload, встроенного FTP-клиента для GoldHEN, TCP-потока `klog` и многопоточного распаковщика архивов.
+Оригинальная высокопроизводительная разработка экосистемы **STORM SOFT**, созданная на базе асинхронного ядра Rust и утвержденного дизайна **STORM PRISM** (WebView2 на Windows и нативный Android WebView + JNI). Объединяет поддержку протоколов Remote Package Installer, PackageFlowService, DirectPackageInstaller Payload, встроенного FTP-клиента для GoldHEN, TCP-потока `klog` и многопоточного распаковщика архивов.
 
 ## **Технологический стек**
 
 - **Ядро и сеть**: Rust, Tokio, Axum с заголовками безопасности и бинарным WebSocket, `TCP_NODELAY`, HTTP Range Streaming (до 4 МБ на буфер), виртуальные источники (`Split PKG`, `ZIP Store`, `Proxy URL`), эндпоинт `/api/catalog`, UDP-обнаружение консоли, URI-обработчик `storm://`, стек PS4 Remote Play (`UDP 987`, `TCP 9295`, `Takion v9` `UDP 9296`, `k256` ECDH `secp256k1`, `AES-128-CFB128`, `AES-128-GMAC`) и чистый Rust FTP-клиент.
 - **Архивы и скорость**: Memmap2, Rayon, Libdeflater (SIMD), Sevenz-rust2, Zip, Tar, Zstd, LZ4, Bzip2, XZ и Unrar (`RAR` на Windows).
-- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows с памятью позиции и размеров окна и нативной поддержкой Windows 11 Snap Layouts), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF и встроенный файловый браузер, альбомным режимом трансляции с удержанием экрана и нижней 5-кнопочной навигацией), аппаратное декодирование `WebCodecs` `H.264` и `Opus` + `WebAudio`, `Gamepad API`, оптимизация отрисовки длинных таблиц и сеток (`content-visibility`, адаптивная сетка карточек на всю высоту, кэширование состояния вкладок и debounced-поиск), дизайн-система **STORM MONOLITH** (тема по умолчанию `STORM DAY`, размытие матового стекла и оптическая сетка точек, 5 структур навигации, 4 режима компоновки, 5 стилей иконок, быстрый поиск `Ctrl+K`, двойной клик для открытия и мгновенной отправки на PS4, изменяемый сайдбар с иконками при сворачивании, тонкая 1px огранка полей, жирные названия полей и столбцов, гармоничные кнопки с белым текстом `#ffffff`, плитки иконок до 3 строк с автоподстройкой размера, единая синхронизация оформления `%AppData%\STORM\ecosystem_profile.json`, 13 тем, 13 акцентов, 11 встроенных шрифтов с `Century Gothic` по умолчанию, цветные векторные иконки с палитрой `DAY` по WCAG AA и 16 языков с поддержкой RTL).
+- **Интерфейс**: Tao, Wry, Microsoft WebView2 (Windows с памятью позиции и размеров окна и нативной поддержкой Windows 11 Snap Layouts), Android NDK / Kotlin / Gradle (Android с поддержкой внешнего OTG через SAF и встроенный файловый браузер, альбомным режимом трансляции с удержанием экрана и нижней 5-кнопочной навигацией), аппаратное декодирование `WebCodecs` `H.264` и `Opus` + `WebAudio`, `Gamepad API`, оптимизация отрисовки длинных таблиц и сеток (`content-visibility`, адаптивная сетка карточек на всю высоту, кэширование состояния вкладок и debounced-поиск), дизайн-система **STORM PRISM** (тема по умолчанию `STORM MIDNIGHT`, размытие матового стекла и оптическая сетка точек, 5 структур навигации, 4 режима компоновки, 8 объемных стилей иконок с `prism_crystal_3d` по умолчанию, живой предпросмотр оформления при наведении, быстрый поиск `Ctrl+K`, двойной клик для открытия и мгновенной отправки на PS4, изменяемый сайдбар с иконками при сворачивании, тонкая 1px огранка полей, жирные названия полей и столбцов, гармоничные кнопки с белым текстом `#ffffff`, плитки иконок до 3 строк с автоподстройкой размера, единая синхронизация оформления `%AppData%\STORM\ecosystem_profile.json`, 13 тем, 13 акцентов, 11 встроенных шрифтов с `Century Gothic` по умолчанию, цветные векторные иконки с палитрой `DAY` по WCAG AA и 16 языков с поддержкой RTL).
 - **Данные и метаданные**: Бинарный парсер Sony Orbis PKG (строгий `is_fpkg`, `PRO`, `HDR`, `VR`, `keystone`), интерактивный редактор `param.sfo` без полной пересборки, `playgo-chunk.dat`, `PUBTOOLINFO`, Rusqlite (`app.db`), HMAC-SHA256 проверка официальных обновлений Sony с `changeinfo.xml`, справочник названий игр Sony PS4 TMDB2, встроенный оффлайн-индекс RuTracker PS4, DoH и TLS SNI Split и SHA-256 контроль сборок GoldHEN.
 
 ## **Ключевые возможности**
@@ -63,7 +63,7 @@
 </p>
 <p align="center">
   <img src="assets/screenshots/saves.png" alt="Менеджер сохранений PS4 с проверкой keystone" width="49%" />
-  <img src="assets/screenshots/settings.png" alt="Настройки оформления STORM MONOLITH с 13 темами и 11 шрифтами" width="49%" />
+  <img src="assets/screenshots/settings.png" alt="Настройки оформления STORM PRISM с 13 темами, 8 наборами иконок и 11 шрифтами" width="49%" />
 </p>
 
 </details>
@@ -111,4 +111,4 @@
 - **Tao**, **Wry**, **Microsoft WebView2**, **WebCodecs**, **WebAudio**, **Android NDK**, **Kotlin** и **Gradle** за кроссплатформенный интерфейс Windows и Android и аппаратное декодирование трансляции.
 - **SiSTR0** и команда **GoldHEN** за официальный homebrew-энэблер (Ko-fi и GitHub), репозитории патчей, читов и плагинов, FTP-сервер, `klog` и BinLoader для PlayStation 4.
 - **flatz** (Remote Package Installer), **PackageFlow**, **Apollo Save Tool**, **FPKGi**, **gengp4**, **unfself** и **OpenOrbis** за открытые протоколы и экосистему PlayStation 4.
-- **STORM TEAM** за дизайн-систему **STORM MONOLITH**, интеграцию со **STORM TORRENT**, инфраструктуру сборки и единые стандарты качества.
+- **STORM TEAM** за дизайн-систему **STORM PRISM**, интеграцию со **STORM TORRENT**, инфраструктуру сборки и единые стандарты качества.

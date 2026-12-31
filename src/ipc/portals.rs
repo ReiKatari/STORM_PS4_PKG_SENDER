@@ -94,17 +94,19 @@ impl AppController {
             "rutracker_fetch_torrent" => {
                 let tid = s("topicId");
                 let ih = s("infoHash");
-                let (mirror, ck, cf, ua, cache_dir) = {
+                let (mirror, ck, cf, ua, proxy, use_doh, cache_dir) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         g.settings.rutracker_mirror.clone(),
                         storage::unprotect_secret(&g.settings.rutracker_cookie),
                         storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
                         g.settings.rutracker_user_agent.clone(),
+                        g.settings.rutracker_proxy.clone(),
+                        g.settings.rutracker_use_doh,
                         g.paths.icons_cache_dir.clone(),
                     )
                 };
-                match rutracker::fetch_torrent_bytes_fast(&tid, &ih, &mirror, &ck, &cf, &ua, &cache_dir).await {
+                match rutracker::fetch_torrent_bytes_fast(&tid, &ih, &mirror, &ck, &cf, &ua, &proxy, use_doh, &cache_dir).await {
                     Some(bytes) => {
                         let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
                         IpcResponse::ok(json!({ "size": bytes.len(), "base64": b64 }))
@@ -116,16 +118,18 @@ impl AppController {
 
             "rutracker_topic" => {
                 let tid = s("topicId");
-                let (mirror, ck, cf, ua) = {
+                let (mirror, ck, cf, ua, proxy, use_doh) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                     (
                         g.settings.rutracker_mirror.clone(),
                         storage::unprotect_secret(&g.settings.rutracker_cookie),
                         storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
                         g.settings.rutracker_user_agent.clone(),
+                        g.settings.rutracker_proxy.clone(),
+                        g.settings.rutracker_use_doh,
                     )
                 };
-                match rutracker::fetch_topic_magnet_and_clouds(&mirror, &tid, &ck, &cf, &ua).await {
+                match rutracker::fetch_topic_magnet_and_clouds(&mirror, &tid, &ck, &cf, &ua, &proxy, use_doh).await {
                     Ok((magnet, clouds, needs_browser)) => IpcResponse::ok(json!({ "magnet": magnet, "clouds": clouds, "needsBrowser": needs_browser })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -470,7 +474,11 @@ impl AppController {
                 let mut raw_bytes: Option<Vec<u8>> = None;
                 let is_bencoded_torrent = |b: &[u8]| b.len() > 20 && b.starts_with(b"d") && b.windows(6).any(|w| w == b"4:info");
                 if !topic_id.is_empty() || info_hash.len() == 40 {
-                    raw_bytes = rutracker::fetch_torrent_bytes_fast(&topic_id, &info_hash, &mirror, &ck, &cf, &ua, &cache_dir).await;
+                    let (rt_proxy, rt_doh) = {
+                        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        (g.settings.rutracker_proxy.clone(), g.settings.rutracker_use_doh)
+                    };
+                    raw_bytes = rutracker::fetch_torrent_bytes_fast(&topic_id, &info_hash, &mirror, &ck, &cf, &ua, &rt_proxy, rt_doh, &cache_dir).await;
                     if src.is_empty() && info_hash.len() == 40 {
                         src = rutracker::build_magnet_with_trackers(&info_hash, if title.is_empty() { "PS4 Game" } else { &title });
                     }
@@ -778,7 +786,11 @@ impl AppController {
                 if source == "rutracker" {
                     let re_tid = regex::Regex::new(r"[?&]t=(\d+)").ok();
                     if let Some(tid) = re_tid.and_then(|r| r.captures(url)).map(|c| c[1].to_string()) {
-                        fetched = rutracker::fetch_torrent_bytes_fast(&tid, "", &mirror, &rt_ck, &rt_cf, &rt_ua, &cache_dir).await;
+                        let (rt_proxy, rt_doh) = {
+                            let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            (g.settings.rutracker_proxy.clone(), g.settings.rutracker_use_doh)
+                        };
+                        fetched = rutracker::fetch_torrent_bytes_fast(&tid, "", &mirror, &rt_ck, &rt_cf, &rt_ua, &rt_proxy, rt_doh, &cache_dir).await;
                     }
                 }
                 if fetched.is_none() && (url.starts_with("http://") || url.starts_with("https://")) {
@@ -852,9 +864,22 @@ impl AppController {
                 self.set_job_stage(&job_id, "error", 0.0, "Blocked private/loopback download URL");
                 return;
             }
-            let resolved_list = rutracker::resolve_cloud_direct_urls(&cloud_client, url)
-                .await
-                .unwrap_or_else(|_| vec![(label.clone(), url.clone())]);
+            let is_known_hoster = ["1fichier.com", "mega.nz", "vikingfile.com", "buzzheavier.com", "filecrypt."]
+                .iter()
+                .any(|h| url.to_ascii_lowercase().contains(h));
+            let resolved_list = match rutracker::resolve_cloud_direct_urls(&cloud_client, url).await {
+                Ok(list) if !list.is_empty() => list,
+                Ok(_) if is_known_hoster => {
+                    self.set_job_stage(&job_id, "error", 0.0, &format!("No direct download links resolved for {label}"));
+                    return;
+                }
+                Ok(_) => vec![(label.clone(), url.clone())],
+                Err(e) if is_known_hoster => {
+                    self.set_job_stage(&job_id, "error", 0.0, &format!("Cloud resolver failed for {label}: {e}"));
+                    return;
+                }
+                Err(_) => vec![(label.clone(), url.clone())],
+            };
             let sub_total = resolved_list.len().max(1);
             for (sidx, (sug_name, direct_url)) in resolved_list.into_iter().enumerate() {
                 while pause.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
@@ -911,8 +936,9 @@ impl AppController {
         }
 
         self.set_job_stage(&job_id, "extracting", 0.0, "");
+        let cancel_ex = cancel.clone();
         let ex_res = tokio::task::spawn_blocking(move || {
-            pipeline::process_downloaded_files(&all_downloaded, &ex_dir, &extract_profile, auto_extract, delete_after, cancel)
+            pipeline::process_downloaded_files(&all_downloaded, &ex_dir, &extract_profile, auto_extract, delete_after, cancel_ex)
         })
         .await;
 
@@ -936,18 +962,35 @@ impl AppController {
             self.process_send_batch(ids, "auto".into(), delete_after).await;
         }
 
+        let mut was_cancelled = cancel.load(Ordering::Relaxed);
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             g.job_controls.remove(&job_id);
             if let Some(j) = g.pipeline_jobs.iter_mut().find(|x| x.id == job_id) {
-                j.stage = "done".into();
-                j.progress = 100.0;
-                j.speed_bps = 0;
-                j.output_files = pkg_strs;
+                if j.stage == "cancelled" {
+                    was_cancelled = true;
+                } else if was_cancelled {
+                    j.stage = "cancelled".into();
+                    j.speed_bps = 0;
+                } else {
+                    j.stage = "done".into();
+                    j.progress = 100.0;
+                    j.speed_bps = 0;
+                    j.output_files = pkg_strs;
+                }
             }
         }
-        if delete_after {
-            let _ = fs::remove_dir_all(&dl_dir);
+        if delete_after && !was_cancelled {
+            let dl_dir_ref = dl_dir.clone();
+            let still_referenced = {
+                let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                g.queue.iter().any(|x| {
+                    !matches!(x.status.as_str(), "INSTALLED" | "SKIPPED") && Path::new(&x.path).starts_with(&dl_dir_ref)
+                })
+            };
+            if !still_referenced {
+                let _ = fs::remove_dir_all(&dl_dir);
+            }
         }
         self.push_state();
     }

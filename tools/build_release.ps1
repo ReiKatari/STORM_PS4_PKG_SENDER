@@ -68,7 +68,7 @@ if (-not $SkipQa) {
     }
 
     if (Get-Command node -ErrorAction SilentlyContinue) {
-        foreach ($jsf in @("ui\app.js", "ui\i18n.js", "ui\guide.js", "ui\remote_play.js", "ui\storm_uniform_icon_grid.js")) {
+        foreach ($jsf in @("ui\app.js", "ui\i18n.js", "ui\guide.js", "ui\remote_play.js", "ui\storm_uniform_icon_grid.js", "ui\storm_prism_runtime.js")) {
             & node --check (Join-Path $baseDir $jsf)
             if ($LASTEXITCODE -ne 0) { throw "JS syntax check failed for $jsf" }
         }

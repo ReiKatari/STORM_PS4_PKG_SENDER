@@ -7,7 +7,7 @@
 //! Includes 5-minute TTL cache for instant tab switching and pagination.
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -333,6 +333,50 @@ pub fn portal_client(cookie: &str) -> Result<reqwest::Client> {
     cf_bypass::build_doh_client("", cookie, UA, true, 12)
 }
 
+/// Dedicated streaming download client: NO short total request timeout, and NO default Cookie header
+/// so session cookies never leak across cross-origin redirects.
+pub fn portal_download_client() -> Result<reqwest::Client> {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(reqwest::header::USER_AGENT, UA.parse()?);
+    headers.insert(
+        reqwest::header::ACCEPT_LANGUAGE,
+        "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7".parse()?,
+    );
+    Ok(reqwest::Client::builder()
+        .default_headers(headers)
+        .redirect(crate::web::ssrf_redirect_policy())
+        .dns_resolver(Arc::new(cf_bypass::StormDohResolver))
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(30))
+        .pool_max_idle_per_host(16)
+        .tcp_nodelay(true)
+        .build()?)
+}
+
+fn portal_cookie_for_url(url: &str, cookie: &str) -> String {
+    if cookie.trim().is_empty() {
+        return String::new();
+    }
+    if crate::web::site_matches_host("pshome", url)
+        || crate::web::site_matches_host("dlpsgame", url)
+        || crate::web::site_matches_host("rutracker", url)
+    {
+        cookie.trim().to_string()
+    } else {
+        String::new()
+    }
+}
+
+fn safe_dl_filename(raw: &str) -> Option<String> {
+    let base = Path::new(raw.trim()).file_name()?.to_str()?;
+    let clean: String = base
+        .chars()
+        .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control())
+        .collect();
+    let t = clean.trim().trim_matches('.');
+    if t.is_empty() || t == "." || t == ".." { None } else { Some(t.to_string()) }
+}
+
 fn strip_tags(s: &str) -> String {
     static TAG_RE: OnceLock<Regex> = OnceLock::new();
     let re = TAG_RE.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
@@ -506,7 +550,11 @@ pub async fn fetch_portal_detail(site: &str, url: &str, pshome_cookie: &str, dlp
     if !res.needs_auth && !res.links.is_empty() {
         if let Ok(mut w) = detail_cache().write() {
             if w.len() > 200 {
-                w.clear();
+                w.retain(|_, (ts, _)| ts.elapsed() < DETAIL_CACHE_TTL);
+                if w.len() > 200 {
+                    let oldest = w.iter().min_by_key(|(_, (ts, _))| *ts).map(|(k, _)| k.clone());
+                    if let Some(k) = oldest { w.remove(&k); }
+                }
             }
             w.insert(dkey, (Instant::now(), res.clone()));
         }
@@ -1691,15 +1739,8 @@ pub async fn download_segmented_http(
     if crate::web::is_ssrf_blocked_async(url).await {
         return Err(anyhow!("Blocked private/loopback download URL"));
     }
-    let scoped_cookie = if crate::web::site_matches_host("pshome", url)
-        || crate::web::site_matches_host("dlpsgame", url)
-        || crate::web::site_matches_host("rutracker", url)
-    {
-        cookie
-    } else {
-        ""
-    };
-    let client = portal_client(scoped_cookie)?;
+    let scoped_cookie = portal_cookie_for_url(url, cookie);
+    let client = portal_download_client()?;
     let conns = connections.clamp(1, 16);
     let treat_as_dir = dest_path.is_dir() || dest_path.extension().is_none();
     let parent_dir = if treat_as_dir {
@@ -1709,7 +1750,11 @@ pub async fn download_segmented_http(
     };
     tokio::fs::create_dir_all(&parent_dir).await?;
 
-    let head = client.head(url).send().await.ok();
+    let mut head_req = client.head(url);
+    if !scoped_cookie.is_empty() {
+        head_req = head_req.header(reqwest::header::COOKIE, &scoped_cookie);
+    }
+    let head = head_req.send().await.ok();
     let total = head.as_ref().and_then(|r| r.content_length()).unwrap_or(0);
     let supports_range = head
         .as_ref()
@@ -1771,7 +1816,11 @@ pub async fn download_segmented_http(
     };
 
     if !supports_range || total < 4 * 1024 * 1024 || conns <= 1 {
-        let resp = client.get(url).send().await?;
+        let mut get_req = client.get(url);
+        if !scoped_cookie.is_empty() {
+            get_req = get_req.header(reqwest::header::COOKIE, &scoped_cookie);
+        }
+        let resp = get_req.send().await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP download failed: {}", resp.status()));
         }
@@ -1780,26 +1829,17 @@ pub async fn download_segmented_http(
             .get(reqwest::header::CONTENT_DISPOSITION)
             .and_then(|v| v.to_str().ok())
             .and_then(parse_content_disposition_filename);
-        let safe_dl_name = |raw: &str| -> Option<String> {
-            let base = Path::new(raw.trim()).file_name()?.to_str()?;
-            let clean: String = base
-                .chars()
-                .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control())
-                .collect();
-            let t = clean.trim().trim_matches('.');
-            if t.is_empty() || t == "." || t == ".." { None } else { Some(t.to_string()) }
-        };
         if treat_as_dir || is_generic_dl_name(actual_dest.file_name().and_then(|n| n.to_str()).unwrap_or("")) {
-            if let Some(real_n) = get_cd_name.as_deref().and_then(safe_dl_name) {
+            if let Some(real_n) = get_cd_name.as_deref().and_then(safe_dl_filename) {
                 actual_dest = parent_dir.join(real_n);
-            } else if let Some(seg) = resp.url().path_segments().and_then(|s| s.last()).and_then(safe_dl_name) {
+            } else if let Some(seg) = resp.url().path_segments().and_then(|s| s.last()).and_then(safe_dl_filename) {
                 if !is_generic_dl_name(&seg) {
                     actual_dest = parent_dir.join(seg);
                 }
             }
         }
         let len = resp.content_length().unwrap_or(total);
-        let mut out = File::create(&actual_dest)?;
+        let mut out = tokio::fs::File::create(&actual_dest).await?;
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
         while let Some(chunk) = stream.next().await {
@@ -1808,33 +1848,33 @@ pub async fn download_segmented_http(
             }
             if cancel.load(Ordering::Relaxed) {
                 drop(out);
-                let _ = fs::remove_file(&actual_dest);
+                let _ = tokio::fs::remove_file(&actual_dest).await;
                 return Err(anyhow!("Cancelled"));
             }
             let b = match chunk {
                 Ok(b) => b,
                 Err(e) => {
                     drop(out);
-                    let _ = fs::remove_file(&actual_dest);
+                    let _ = tokio::fs::remove_file(&actual_dest).await;
                     return Err(e.into());
                 }
             };
-            if let Err(e) = out.write_all(&b) {
+            if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut out, &b).await {
                 drop(out);
-                let _ = fs::remove_file(&actual_dest);
+                let _ = tokio::fs::remove_file(&actual_dest).await;
                 return Err(e.into());
             }
             done += b.len() as u64;
             on_progress(done, len);
         }
-        out.flush()?;
+        tokio::io::AsyncWriteExt::flush(&mut out).await?;
         drop(out);
         return Ok(finalize_magic_name(actual_dest));
     }
 
     {
-        let f = File::create(&actual_dest)?;
-        f.set_len(total)?;
+        let f = tokio::fs::File::create(&actual_dest).await?;
+        f.set_len(total).await?;
     }
 
     let chunk_sz = (total + conns as u64 - 1) / conns as u64;
@@ -1852,6 +1892,7 @@ pub async fn download_segmented_http(
         let expected_len = end - start + 1;
         let client_c = client.clone();
         let url_c = url.to_string();
+        let cookie_c = scoped_cookie.clone();
         let dest_c = actual_dest.clone();
         let done_c = done_counter.clone();
         let prog_c = on_prog.clone();
@@ -1866,11 +1907,13 @@ pub async fn download_segmented_http(
             if cancel_c.load(Ordering::Relaxed) || seg_cancel_c.load(Ordering::Relaxed) {
                 return Err(anyhow!("Cancelled"));
             }
-            let resp = client_c
+            let mut seg_req = client_c
                 .get(&url_c)
-                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
-                .send()
-                .await?;
+                .header(reqwest::header::RANGE, format!("bytes={start}-{end}"));
+            if !cookie_c.is_empty() {
+                seg_req = seg_req.header(reqwest::header::COOKIE, &cookie_c);
+            }
+            let resp = seg_req.send().await?;
             if resp.status().as_u16() == 200 {
                 // Server ignored Range header - abort segmented download and fallback to single stream cleanly!
                 range_unsup_c.store(true, Ordering::SeqCst);
@@ -1881,8 +1924,8 @@ pub async fn download_segmented_http(
                 seg_cancel_c.store(true, Ordering::SeqCst);
                 return Err(anyhow!("Segment {i} HTTP {}", resp.status()));
             }
-            let mut f = fs::OpenOptions::new().write(true).open(&dest_c)?;
-            f.seek(SeekFrom::Start(start))?;
+            let mut f = tokio::fs::OpenOptions::new().write(true).open(&dest_c).await?;
+            tokio::io::AsyncSeekExt::seek(&mut f, SeekFrom::Start(start)).await?;
             let mut stream = resp.bytes_stream();
             let mut seg_written = 0u64;
             while let Some(chunk) = stream.next().await {
@@ -1897,12 +1940,12 @@ pub async fn download_segmented_http(
                 if take == 0 {
                     break;
                 }
-                f.write_all(&b[..take])?;
+                tokio::io::AsyncWriteExt::write_all(&mut f, &b[..take]).await?;
                 seg_written += take as u64;
                 let d = done_c.fetch_add(take as u64, Ordering::Relaxed) + take as u64;
                 prog_c(d, total);
             }
-            f.flush()?;
+            tokio::io::AsyncWriteExt::flush(&mut f).await?;
             if seg_written != expected_len {
                 seg_cancel_c.store(true, Ordering::SeqCst);
                 return Err(anyhow!("Segment {i} truncated ({seg_written} != {expected_len})"));
@@ -1931,13 +1974,31 @@ pub async fn download_segmented_http(
     }
 
     if range_unsupported.load(Ordering::SeqCst) && !cancel.load(Ordering::Relaxed) {
-        let _ = fs::remove_file(&actual_dest);
-        let resp = client.get(url).send().await?;
+        let _ = tokio::fs::remove_file(&actual_dest).await;
+        let mut fb_req = client.get(url);
+        if !scoped_cookie.is_empty() {
+            fb_req = fb_req.header(reqwest::header::COOKIE, &scoped_cookie);
+        }
+        let resp = fb_req.send().await?;
         if !resp.status().is_success() {
             return Err(anyhow!("HTTP fallback download failed: {}", resp.status()));
         }
+        let get_cd_name = resp
+            .headers()
+            .get(reqwest::header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_content_disposition_filename);
+        if treat_as_dir || is_generic_dl_name(actual_dest.file_name().and_then(|n| n.to_str()).unwrap_or("")) {
+            if let Some(real_n) = get_cd_name.as_deref().and_then(safe_dl_filename) {
+                actual_dest = parent_dir.join(real_n);
+            } else if let Some(seg) = resp.url().path_segments().and_then(|s| s.last()).and_then(safe_dl_filename) {
+                if !is_generic_dl_name(&seg) {
+                    actual_dest = parent_dir.join(seg);
+                }
+            }
+        }
         let len = resp.content_length().unwrap_or(total);
-        let mut out = File::create(&actual_dest)?;
+        let mut out = tokio::fs::File::create(&actual_dest).await?;
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
         while let Some(chunk) = stream.next().await {
@@ -1946,15 +2007,26 @@ pub async fn download_segmented_http(
             }
             if cancel.load(Ordering::Relaxed) {
                 drop(out);
-                let _ = fs::remove_file(&actual_dest);
+                let _ = tokio::fs::remove_file(&actual_dest).await;
                 return Err(anyhow!("Cancelled"));
             }
-            let b = chunk?;
-            out.write_all(&b)?;
+            let b = match chunk {
+                Ok(b) => b,
+                Err(e) => {
+                    drop(out);
+                    let _ = tokio::fs::remove_file(&actual_dest).await;
+                    return Err(e.into());
+                }
+            };
+            if let Err(e) = tokio::io::AsyncWriteExt::write_all(&mut out, &b).await {
+                drop(out);
+                let _ = tokio::fs::remove_file(&actual_dest).await;
+                return Err(e.into());
+            }
             done += b.len() as u64;
             on_prog(done, len);
         }
-        out.flush()?;
+        tokio::io::AsyncWriteExt::flush(&mut out).await?;
         drop(out);
         return Ok(finalize_magic_name(actual_dest));
     }

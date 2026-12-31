@@ -1241,8 +1241,20 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
             .map(|(_, t)| t)
             .unwrap_or_default(),
     };
+    let record_fail = |tid: String| {
+        if let Ok(mut w) = fail_cache.write() {
+            if w.len() >= 1000 {
+                w.retain(|_, ts| ts.elapsed() < Duration::from_secs(600));
+                if w.len() >= 1000 {
+                    let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(k, _)| k.clone());
+                    if let Some(k) = oldest { w.remove(&k); }
+                }
+            }
+            w.insert(tid, Instant::now());
+        }
+    };
     if html.is_empty() {
-        if let Ok(mut w) = fail_cache.write() { w.insert(tid, Instant::now()); }
+        record_fail(tid);
         return None;
     }
     static RE_ORBIS: OnceLock<regex::Regex> = OnceLock::new();
@@ -1254,7 +1266,7 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
     let Some(img_url) = re_orbis.captures(&html).map(|c| c[1].to_string())
         .or_else(|| re_og.captures(&html).map(|c| c[1].to_string()))
         .or_else(|| re_cdn.captures(&html).map(|c| c[1].to_string())) else {
-        if let Ok(mut w) = fail_cache.write() { w.insert(tid, Instant::now()); }
+        record_fail(tid);
         return None;
     };
     let bytes = match client.get(&img_url).send().await {
@@ -1266,7 +1278,7 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
     };
     let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
     if bytes.len() < 1024 || (!is_valid_img_magic(&bytes) && !is_webp) {
-        if let Ok(mut w) = fail_cache.write() { w.insert(tid, Instant::now()); }
+        record_fail(tid);
         return None;
     }
     let _ = std::fs::create_dir_all(cache_dir);

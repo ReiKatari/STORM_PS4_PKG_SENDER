@@ -203,6 +203,11 @@ pub fn detect_os_language() -> String {
             return normalize_os_lang(&s);
         }
     }
+    if let Some(ov) = ANDROID_OS_LANG.get() {
+        if !ov.trim().is_empty() {
+            return normalize_os_lang(ov);
+        }
+    }
     for key in ["LC_ALL", "LANG"] {
         if let Ok(v) = std::env::var(key) {
             if !v.is_empty() {
@@ -213,7 +218,14 @@ pub fn detect_os_language() -> String {
     "en".to_string()
 }
 
+static ANDROID_OS_LANG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static ANDROID_KEY_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn set_android_os_language(lang: &str) {
+    if !lang.trim().is_empty() {
+        let _ = ANDROID_OS_LANG.set(normalize_os_lang(lang));
+    }
+}
 
 pub fn init_secret_key_dir(dir: &Path) {
     let _ = ANDROID_KEY_DIR.set(dir.to_path_buf());
@@ -431,7 +443,7 @@ pub fn normalize_theme_id(raw: &str) -> String {
         "cyberpunk_2077" | "cyberpunk" | "t11" => "cyberpunk_2077".to_string(),
         "warhammer_40k" | "warhammer" | "warhammer40k" | "t12" => "warhammer_40k".to_string(),
         "city" | "t13" => "city".to_string(),
-        _ => "day".to_string(),
+        _ => "midnight".to_string(),
     }
 }
 
@@ -448,13 +460,15 @@ pub fn normalize_nav_structure(raw: &str) -> String {
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "minimal" | "studio_3d" | "neon_prism" | "jewel_craft" | "aurora_glass" => {
-            raw.trim().to_ascii_lowercase()
-        }
-        "neo_enamel" => "jewel_craft".to_string(),
-        "vector_ink" => "neon_prism".to_string(),
-        "duotone_pro" => "aurora_glass".to_string(),
-        _ => "studio_3d".to_string(),
+        "prism_crystal_3d"
+        | "isometric_diorama_3d"
+        | "candy_lacquer_studio"
+        | "stained_glass_facets"
+        | "cyber_hologram_tube"
+        | "tactile_clay_soft3d"
+        | "horology_microgear"
+        | "obsidian_plasma_core" => raw.trim().to_ascii_lowercase(),
+        _ => "prism_crystal_3d".to_string(),
     }
 }
 
@@ -622,9 +636,9 @@ pub fn sync_ecosystem_profile_user_appearance(paths: &StoragePaths, s: &AppSetti
     let scale_f = (s.ui_scale.clamp(75, 200) as f64) / 100.0;
     let glass_blur = s.glass_blur.min(28);
     map.insert("schema".into(), serde_json::Value::String("storm.ecosystem.profile/1".into()));
-    map.insert("design_system".into(), serde_json::Value::String("STORM MONOLITH".into()));
-    map.insert("design_system_version".into(), serde_json::Value::String("4.0.0".into()));
-    map.insert("designSystem".into(), serde_json::Value::String("STORM MONOLITH".into()));
+    map.insert("design_system".into(), serde_json::Value::String("STORM PRISM".into()));
+    map.insert("design_system_version".into(), serde_json::Value::String("5.0.0".into()));
+    map.insert("designSystem".into(), serde_json::Value::String("STORM PRISM".into()));
     map.insert("theme".into(), serde_json::Value::String(normalize_theme_id(&s.theme)));
     map.insert("accent".into(), serde_json::Value::String(normalize_accent_hex(&s.accent)));
     map.insert("font".into(), serde_json::Value::String(s.font.clone()));
@@ -949,9 +963,9 @@ mod tests {
         let val: serde_json::Value = serde_json::from_str(&raw).expect("parse profile json");
         let obj = val.as_object().expect("profile object");
 
-        assert_eq!(obj.get("design_system").and_then(|v| v.as_str()), Some("STORM MONOLITH"));
-        assert_eq!(obj.get("design_system_version").and_then(|v| v.as_str()), Some("4.0.0"));
-        assert_eq!(obj.get("designSystem").and_then(|v| v.as_str()), Some("STORM MONOLITH"));
+        assert_eq!(obj.get("design_system").and_then(|v| v.as_str()), Some("STORM PRISM"));
+        assert_eq!(obj.get("design_system_version").and_then(|v| v.as_str()), Some("5.0.0"));
+        assert_eq!(obj.get("designSystem").and_then(|v| v.as_str()), Some("STORM PRISM"));
         assert_eq!(obj.get("glass_blur").and_then(|v| v.as_u64()), Some(24));
         assert_eq!(obj.get("glassBlur").and_then(|v| v.as_u64()), Some(24));
         assert_eq!(obj.get("glass_enabled").and_then(|v| v.as_bool()), Some(false));

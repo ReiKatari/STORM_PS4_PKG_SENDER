@@ -298,7 +298,7 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
                                         needs_unfself = true;
                                         continue;
                                     }
-                                    if p_type == 4 && s_filesz >= 12 && s_filesz <= 1024 * 1024 && s_off + s_filesz <= len {
+                                    if p_type == 4 && s_filesz >= 12 && s_filesz <= 1024 * 1024 && s_off.checked_add(s_filesz).map(|e| e <= len).unwrap_or(false) {
                                         let mut note_buf = vec![0u8; s_filesz as usize];
                                         f.seek(SeekFrom::Start(s_off))?;
                                         if f.read_exact(&mut note_buf).is_ok() {
@@ -310,7 +310,7 @@ pub fn patch_elf_firmware(file_path: &Path, target_fw: &str) -> Result<usize> {
                                                 patches += np;
                                             }
                                         }
-                                    } else if (p_type == 0x6100_0001 || p_type == 0x6100_0002) && s_filesz >= sdk_rel + 4 && s_off + sdk_rel + 4 <= len {
+                                    } else if (p_type == 0x6100_0001 || p_type == 0x6100_0002) && s_filesz >= sdk_rel + 4 && s_off.checked_add(sdk_rel + 4).map(|e| e <= len).unwrap_or(false) {
                                         f.seek(SeekFrom::Start(s_off + sdk_rel))?;
                                         let mut cur_b = [0u8; 4];
                                         if f.read_exact(&mut cur_b).is_ok() {
@@ -459,7 +459,8 @@ fn patch_pubtoolinfo_sdk_ver(doc: &mut SfoDocument, ver_u32: u32) {
         return;
     }
     let hex_ver = format!("{ver_u32:08x}");
-    let re = Regex::new(r"(?i)sdk_ver=[0-9a-f]+").unwrap();
+    static SDK_VER_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = SDK_VER_RE.get_or_init(|| Regex::new(r"(?i)sdk_ver=[0-9a-f]+").unwrap());
     let updated = if re.is_match(&pti) {
         re.replace(&pti, format!("sdk_ver={hex_ver}")).into_owned()
     } else {

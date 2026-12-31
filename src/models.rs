@@ -141,11 +141,11 @@ fn default_payload_port() -> u16 { 9090 }
 fn default_true() -> bool { true }
 fn default_http_port() -> u16 { 8899 }
 fn default_language() -> String { "auto".to_string() }
-fn default_theme() -> String { "day".to_string() }
+fn default_theme() -> String { "midnight".to_string() }
 fn default_accent() -> String { "#8B5CF6".to_string() }
 fn default_font() -> String { "Century Gothic".to_string() }
 fn default_nav_structure() -> String { "s1".to_string() }
-fn default_icon_pack() -> String { "studio_3d".to_string() }
+fn default_icon_pack() -> String { "prism_crystal_3d".to_string() }
 fn default_layout_view() -> String { "flagship".to_string() }
 fn default_glass_blur() -> u8 { 18 }
 fn deserialize_glass_blur<'de, D>(deserializer: D) -> std::result::Result<u8, D::Error>
@@ -641,6 +641,8 @@ pub struct UpdateInfo {
     pub size_bytes: u64,
     #[serde(default)]
     pub published_at: String,
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone)]

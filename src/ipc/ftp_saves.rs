@@ -121,8 +121,16 @@ impl AppController {
             "saves_list" => {
                 let ip = self.active_ip(&s("ip"));
                 let ftp_port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
-                let cache_dir = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone();
-                match saves::list_console_saves(&ip, ftp_port, &cache_dir).await {
+                let (http_port, cache_dir) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let hp = if g.settings.manual_port > 0 {
+                        g.settings.manual_port
+                    } else {
+                        g.settings.consoles.iter().find(|c| c.ip == ip).map(|c| c.storm_port).filter(|&p| p > 0).unwrap_or(12813)
+                    };
+                    (hp, g.paths.icons_cache_dir.clone())
+                };
+                match saves::list_console_saves_with_port(&ip, http_port, ftp_port, &cache_dir).await {
                     Ok(list) => IpcResponse::ok(json!(list)),
                     Err(e) => IpcResponse::err(e),
                 }

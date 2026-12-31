@@ -1,46 +1,50 @@
 :root {
-  /* STORM MONOLITH - Default STORM DAY Tokens (100% Pure #000000/#ffffff Contrast) */
-  --bg: #f8fafd;
-  --bg-2: #edf2f8;
-  --surface: rgba(255, 255, 255, 0.96);
-  --surface-2: rgba(241, 245, 251, 0.96);
-  --surface-solid: #ffffff;
-  --hover: #e6edf7;
-  --text: #000000;
-  --label: #000000;
-  --muted: #000000;
-  --s-border: rgba(15, 23, 42, 0.16);
-  --s-border-hi: rgba(15, 23, 42, 0.28);
-  --s-hi: rgba(255, 255, 255, 0.72);
-  --s-hi-strong: rgba(255, 255, 255, 0.92);
-  --s-shadow: rgba(15, 23, 42, 0.14);
-  --s-shadow-soft: rgba(15, 23, 42, 0.08);
+  /* STORM PRISM 5.0.0 - Default STORM MIDNIGHT Tokens (100% Pure #000000/#ffffff Contrast) */
+  color-scheme: dark;
+  --bg: #0a091c;
+  --bg-2: #121030;
+  --surface: rgba(24, 22, 62, 0.92);
+  --surface-2: rgba(34, 31, 84, 0.82);
+  --surface-solid: #18163e;
+  --hover: #2d296b;
+  --text: #ffffff;
+  --label: #ffffff;
+  --muted: #ffffff;
+  --s-border: rgba(255, 255, 255, 0.12);
+  --s-border-hi: rgba(255, 255, 255, 0.22);
+  --s-hi: rgba(255, 255, 255, 0.065);
+  --s-hi-strong: rgba(255, 255, 255, 0.13);
+  --s-shadow: rgba(0, 0, 0, 0.58);
+  --s-shadow-soft: rgba(0, 0, 0, 0.36);
   --f-width: 1px;
-  --f-top: #ffffff;
-  --f-left: #f8fafc;
-  --f-right: rgba(15, 23, 42, 0.24);
-  --f-bot: rgba(15, 23, 42, 0.36);
-  --f-in-top: rgba(255, 255, 255, 0.75);
-  --f-in-bot: rgba(15, 23, 42, 0.08);
-  --f-outer: rgba(15, 23, 42, 0.16);
+  --f-top: rgba(186, 198, 255, 0.30);
+  --f-left: rgba(186, 198, 255, 0.22);
+  --f-right: rgba(5, 3, 14, 0.72);
+  --f-bot: rgba(4, 2, 12, 0.84);
+  --f-in-top: rgba(255, 255, 255, 0.11);
+  --f-in-bot: rgba(0, 0, 0, 0.34);
+  --f-outer: rgba(186, 198, 255, 0.14);
   --accent: #8b5cf6;
   --accent-rgb: 139, 92, 246;
   --accent-fg: #ffffff;
   --s-btn-top: #7c3aed;
   --s-btn-bot: #6d28d9;
-  --border: rgba(15, 23, 42, 0.22);
-  --border-strong: rgba(15, 23, 42, 0.44);
-  --grid-v: rgba(100, 116, 139, 0.28);
-  --grid-h: rgba(100, 116, 139, 0.16);
-  --input-bg: #ffffff;
-  --slider-track: rgba(15, 23, 42, 0.16);
-  --checkbox-bg: #ffffff;
-  --checkbox-border: rgba(15, 23, 42, 0.40);
-  --scroll-thumb: rgba(15, 23, 42, 0.26);
-  --ok: #047857;
-  --err: #be123c;
-  --amber: #b45309;
-  --cyan: #0e7490;
+  --border: rgba(139, 92, 246, 0.30);
+  --border-strong: rgba(139, 92, 246, 0.56);
+  --grid-v: rgba(139, 92, 246, 0.30);
+  --grid-h: rgba(139, 92, 246, 0.22);
+  --input-bg: #0f0d28;
+  --slider-track: rgba(255, 255, 255, 0.16);
+  --checkbox-bg: #0f0d28;
+  --checkbox-border: rgba(139, 92, 246, 0.56);
+  --scroll-thumb: rgba(255, 255, 255, 0.26);
+  --ok: #34d399;
+  --err: #fb7185;
+  --amber: #fbbf24;
+  --cyan: #22d3ee;
+  --st-specular-rim: rgba(196, 181, 253, 0.22);
+  --st-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --st-ease-snap: cubic-bezier(0.2, 0.9, 0.25, 1);
   --ui-scale: 1;
   --storm-ui-scale: 1;
   --font-family: "Century Gothic", "Trebuchet MS", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -113,7 +117,7 @@ body.theme-warhammer-40k {
   --ico-pink: #f472b6;
 }
 
-/* 13 Canonical STORM MONOLITH Themes (zero drift from design_system_manifest.json) */
+/* 13 Canonical STORM PRISM Themes (zero drift from design_system_manifest.json) */
 body.theme-day { color-scheme: light; --bg: #f8fafd; --bg-2: #edf2f8; --surface: rgba(255, 255, 255, 0.96); --surface-2: rgba(241, 245, 251, 0.96); --surface-solid: #ffffff; --hover: #e6edf7; --text: #000000; --label: #000000; --muted: #000000; --f-width: 1px; --f-top: #ffffff; --f-left: #f8fafc; --f-outer: rgba(15, 23, 42, 0.16); --ico-violet: #6d28d9; --ico-indigo: #4338ca; --ico-sky: #0369a1; --ico-cyan: #0e7490; --ico-teal: #0f766e; --ico-emerald: #047857; --ico-lime: #3f6212; --ico-amber: #b45309; --ico-orange: #c2410c; --ico-rose: #be123c; --ico-pink: #be185d; }
 body.theme-night { --bg: #06070a; --bg-2: #0d1016; --surface: rgba(18, 22, 31, 0.92); --surface-2: rgba(27, 33, 46, 0.84); --surface-solid: #12161f; --hover: #242c3d; --input-bg: #0b0e14; --checkbox-bg: #0b0e14; --f-width: 1px; --f-top: rgba(255, 255, 255, 0.28); --f-left: rgba(255, 255, 255, 0.20); --f-outer: rgba(255, 255, 255, 0.12); }
 body.theme-midnight { --bg: #0a091c; --bg-2: #121030; --surface: rgba(24, 22, 62, 0.92); --surface-2: rgba(34, 31, 84, 0.82); --surface-solid: #18163e; --hover: #2d296b; --input-bg: #0f0d28; --checkbox-bg: #0f0d28; --f-width: 1px; --f-top: rgba(186, 198, 255, 0.30); --f-left: rgba(186, 198, 255, 0.22); --f-outer: rgba(186, 198, 255, 0.14); }
@@ -129,7 +133,7 @@ body.theme-warhammer-40k { --bg: #0b0908; --bg-2: #16100e; --surface: rgba(31, 2
 body.theme-city { color-scheme: light; --bg: #b9c3d1; --bg-2: #a8b4c5; --surface: rgba(211, 220, 231, 0.94); --surface-2: rgba(198, 209, 223, 0.92); --surface-solid: #d3dce7; --hover: #b8c5d6; --text: #000000; --label: #000000; --muted: #000000; --f-width: 1px; --f-top: #e2e8f0; --f-left: #d3dce7; --f-outer: rgba(30, 41, 59, 0.34); }
 body.theme-dream, body.theme-elements, body.theme-city { --s-border: rgba(15, 23, 42, 0.18); --s-border-hi: rgba(15, 23, 42, 0.34); --s-hi: rgba(255, 255, 255, 0.70); --s-hi-strong: rgba(255, 255, 255, 0.90); --s-shadow: rgba(15, 23, 42, 0.14); --s-shadow-soft: rgba(15, 23, 42, 0.08); --f-right: rgba(15, 23, 42, 0.24); --f-bot: rgba(15, 23, 42, 0.36); --f-in-top: rgba(255, 255, 255, 0.72); --f-in-bot: rgba(15, 23, 42, 0.08); --input-bg: #ffffff; --checkbox-bg: #ffffff; --border: rgba(15, 23, 42, 0.24); --border-strong: rgba(15, 23, 42, 0.44); --grid-v: rgba(100, 116, 139, 0.28); --grid-h: rgba(100, 116, 139, 0.16); --checkbox-border: rgba(15, 23, 42, 0.38); --slider-track: rgba(15, 23, 42, 0.16); --scroll-thumb: rgba(15, 23, 42, 0.26); --ok: #047857; --err: #be123c; --amber: #b45309; --cyan: #0e7490; --ico-violet: #6d28d9; --ico-indigo: #4338ca; --ico-sky: #0369a1; --ico-cyan: #0e7490; --ico-teal: #0f766e; --ico-emerald: #047857; --ico-lime: #3f6212; --ico-amber: #b45309; --ico-orange: #c2410c; --ico-rose: #be123c; --ico-pink: #be185d; }
 
-/* Authentic STORM MONOLITH Theme Signatures */
+/* Authentic STORM PRISM Theme Signatures */
 body.theme-city::before {
   background-image: linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
   background-size: 28px 28px;
@@ -178,7 +182,7 @@ body.platform-android .resize-grip,
 body.platform-android .desktop-only,
 body.platform-android .sidebar-resizer { display: none !important; }
 
-/* 4 STORM MONOLITH Layout Views (data-view="flagship" | "compact" | "minimal" | "cybergrid") */
+/* 4 STORM PRISM Layout Views (data-view="flagship" | "compact" | "minimal" | "cybergrid") */
 body[data-view="compact"] .page { padding: 6px 10px; gap: 5px; }
 body[data-view="compact"] .card, body[data-view="compact"] .toolbar-card, body[data-view="compact"] .settings-section-card { padding: 7px 9px; }
 body[data-view="minimal"] .page { padding: 14px 18px; gap: 11px; }
@@ -193,12 +197,15 @@ body[data-view="cybergrid"] .sidebar-status-card {
   box-shadow: 3px 3px 0 0 rgba(var(--accent-rgb), 0.28);
 }
 
-/* 5 STORM MONOLITH Icon Packs styling hooks (all preserve var(--ico-*) colors) */
-body[data-icon-pack="minimal"] .storm-ico, body[data-icon-pack="minimal"] .nav-ico svg { filter: saturate(0.88); }
-body[data-icon-pack="studio_3d"] .nav-ico.nav-ico-multi { box-shadow: inset 0 1px 0 var(--f-in-top), 0 3px 8px rgba(0,0,0,0.28); }
-body[data-icon-pack="neon_prism"] .nav-ico.nav-ico-multi { box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.42), inset 0 1px 0 rgba(255,255,255,0.22); }
-body[data-icon-pack="jewel_craft"] .nav-ico.nav-ico-multi { border-width: 1.5px; background: linear-gradient(155deg, var(--surface), var(--surface-2)); }
-body[data-icon-pack="aurora_glass"] .nav-ico.nav-ico-multi { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+/* 8 STORM PRISM 5.0.0 Volumetric Animated Icon Packs (all preserve var(--ico-*) colors) */
+body[data-icon-pack="prism_crystal_3d"] .nav-ico.nav-ico-multi { box-shadow: inset 0 1px 0 var(--st-specular-rim), 0 3px 9px rgba(0,0,0,0.30); }
+body[data-icon-pack="isometric_diorama_3d"] .nav-ico.nav-ico-multi { box-shadow: inset 0 1px 0 var(--f-in-top), 2px 3px 0 rgba(0,0,0,0.32); }
+body[data-icon-pack="candy_lacquer_studio"] .nav-ico.nav-ico-multi { box-shadow: inset 0 2px 1px rgba(255,255,255,0.28), 0 4px 10px rgba(0,0,0,0.32); }
+body[data-icon-pack="stained_glass_facets"] .nav-ico.nav-ico-multi { border-width: 1.5px; background: linear-gradient(155deg, var(--surface), var(--surface-2)); }
+body[data-icon-pack="cyber_hologram_tube"] .nav-ico.nav-ico-multi { box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.44), inset 0 1px 0 rgba(255,255,255,0.22); }
+body[data-icon-pack="tactile_clay_soft3d"] .nav-ico.nav-ico-multi { box-shadow: inset 0 2px 3px rgba(255,255,255,0.18), 0 3px 6px rgba(0,0,0,0.28); }
+body[data-icon-pack="horology_microgear"] .nav-ico.nav-ico-multi { border-width: 1.5px; box-shadow: inset 0 1px 0 var(--st-specular-rim), 0 2px 6px rgba(0,0,0,0.34); }
+body[data-icon-pack="obsidian_plasma_core"] .nav-ico.nav-ico-multi { background: #0c0d14; box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.36), inset 0 1px 0 rgba(255,255,255,0.16); }
 
 /* Theme-styled Scrollbars (Law 72 V+H + themed corner) */
 * { scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
@@ -426,7 +433,7 @@ body.sidebar-collapsed .sidebar .nav-item {
   width: 40px; max-width: 100%; justify-content: center; padding: 0; gap: 0; overflow: hidden;
 }
 
-/* STORM MONOLITH 5 Structures: s2 Top Header, s3 Bottom Dock, s4 Dual Rail, s5 Floating Island */
+/* STORM PRISM 5 Structures: s2 Top Header, s3 Bottom Dock, s4 Dual Rail, s5 Floating Island */
 body[data-struct="s2"] .app-shell { flex-direction: column; }
 body[data-struct="s3"] .app-shell { flex-direction: column-reverse; }
 body[data-struct="s5"] .app-shell { flex-direction: column; }
@@ -573,7 +580,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 .page { display: none; flex: 1; flex-direction: column; overflow: hidden; padding: 9px 14px; gap: 7px; }
 .page.active { display: flex; }
 
-/* STORM MONOLITH Core Primitives (Thin 1px Bevels, Bold Labels, Soft 12% Selection) */
+/* STORM PRISM Core Primitives (Thin 1px Bevels, Bold Labels, Soft 12% Selection) */
 .hv-field-label { font-weight: 700; color: var(--label); }
 .hv-facet-field {
   position: relative;
@@ -845,7 +852,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 .temp-warn { color: var(--amber); }
 .temp-hot { color: var(--err); }
 
-/* STORM MONOLITH Multi-Color Icons, Appearance Preview, Centered Dropdowns, About & Guide */
+/* STORM PRISM Multi-Color Icons, Appearance Preview, Centered Dropdowns, About & Guide */
 .storm-ico { width: 15px; height: 15px; flex-shrink: 0; }
 .settings-section-card {
   border-radius: 8px; border-style: solid; border-width: var(--f-width);
@@ -1738,10 +1745,16 @@ body.theme-day .rp-idle-overlay, body.theme-dream .rp-idle-overlay, body.theme-e
   .tb-brand { min-width: 0; overflow: hidden; flex: 1 1 auto; gap: 5px; letter-spacing: 0.01em; }
   .tb-brand span { font-size: 11px; white-space: nowrap; }
   .tb-drag { min-width: 0; }
-  .tb-ver { display: none; }
+  .tb-ver, .titlebar .storm-design-badge, .titlebar .storm-version-badge { display: none; }
   .win-controls { gap: 6px; padding-inline-start: 5px; margin-inline-start: 0; }
   .tb-win { width: 28px; height: 26px; }
   .hyp-cmd-trigger { padding: 0 7px; }
+  .stats-grid { gap: 6px; }
+  .stat-card { padding: 6px 9px; gap: 2px; }
+  .stat-val { font-size: 16px; }
+  .stat-lbl { font-size: 10px; }
+  .speed-strip { padding: 4px 8px; min-height: 30px; }
+  .toolbar-card { padding: 6px 8px; gap: 6px; }
   #queueSearchInput { flex: 1 1 100%; width: 100%; min-width: 0 !important; }
   .hyp-option-grid-2, .hyp-option-grid-3, .hyp-option-grid-4, .hyp-option-grid-5 { grid-template-columns: 1fr; }
   .set-path-group, .set-control-wide { max-width: 100%; width: 100%; min-width: 0; }
@@ -1802,7 +1815,7 @@ body.theme-day .rp-idle-overlay, body.theme-dream .rp-idle-overlay, body.theme-e
 }
 
 /* ============================================================================
-   STORM MONOLITH (4.0.0, Law 79 / Law 80 / Law 81 / Law 82 | DEF-029..DEF-034)
+   STORM PRISM (5.0.0, Law 79 / Law 80 / Law 81 / Law 82 | DEF-029..DEF-047)
    Frosted Obsidian & Crystal Porcelain Glass | 22x22 px Optical Dot-Field
    Machined Hardware Controls | 12-Seg LED Meter | Sunken Bezel Segments
    Proportional 90% x 90% Modals | Centered Table Parity | Universal Ctx Menu
@@ -1914,14 +1927,14 @@ body.st-no-dots .app-shell {
   --st-dot-layer: linear-gradient(transparent, transparent) !important;
 }
 
-/* Frosted Glass Static Chrome, Cards, Modals & Popovers (zero backdrop-filter on virtualized table/card rows) */
+/* Frosted Glass Static Chrome & Popovers (GPU-friendly: avoid stacked backdrop-filter on dense cards & modal child!) */
 .titlebar,
 .sidebar,
 .hyp-horiz-nav,
 .statusbar {
   background: var(--st-pane-grad) !important;
-  backdrop-filter: blur(var(--st-glass-blur, 18px)) saturate(145%);
-  -webkit-backdrop-filter: blur(var(--st-glass-blur, 18px)) saturate(145%);
+  backdrop-filter: blur(var(--st-glass-blur, 16px)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--st-glass-blur, 16px)) saturate(140%);
   border-color: var(--st-line-hi);
 }
 .toolbar-card,
@@ -1929,14 +1942,18 @@ body.st-no-dots .app-shell {
 .stat-card,
 .settings-section-card,
 .about-card,
-.modal-card,
+.modal-card {
+  background: var(--st-chassis-grad);
+  border-color: var(--st-line-hi);
+  box-shadow: inset 0 1px 0 var(--st-specular-rim), var(--st-shadow-module);
+}
 .ss-menu,
 .storm-ctx-menu {
   background: var(--st-chassis-grad);
-  backdrop-filter: blur(var(--st-glass-blur, 18px)) saturate(145%);
-  -webkit-backdrop-filter: blur(var(--st-glass-blur, 18px)) saturate(145%);
+  backdrop-filter: blur(var(--st-glass-blur, 14px)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--st-glass-blur, 14px)) saturate(140%);
   border-color: var(--st-line-hi);
-  box-shadow: var(--st-shadow-module);
+  box-shadow: inset 0 1px 0 var(--st-specular-rim), var(--st-shadow-module);
 }
 body.st-no-glass {
   --st-glass-blur: 0px;
@@ -2316,7 +2333,7 @@ html[dir="rtl"] input[type="checkbox"].storm-switch:checked::after {
   transform: translate(-20px, -50%) !important;
 }
 
-/* Isolated Toggle Card (DEF-012 + DEF-032 + MONOLITH sheen) */
+/* Isolated Toggle Card (DEF-012 + DEF-032 + PRISM sheen) */
 .st-toggle-card,
 .hyp-switch-card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.10) 100%), var(--st-control-bg);
@@ -2521,6 +2538,10 @@ table:not(.hv-plain) tbody td[data-col="name"],
 }
 @media (max-width: 680px) {
   table:not(.hv-plain) tbody td,
+  table:not(.hv-plain) tbody td:not(:last-child),
+  table:not(.hv-plain) tbody td:last-child,
+  html[dir="rtl"] table:not(.hv-plain) tbody td:not(:last-child),
+  html[dir="rtl"] table:not(.hv-plain) tbody td:last-child,
   table:not(.hv-plain) tbody td.col-title,
   table:not(.hv-plain) tbody td.col-name,
   #queueTbody td:not(.c-center):not(.empty-state),
@@ -2535,6 +2556,8 @@ table:not(.hv-plain) tbody td[data-col="name"],
   .modal-body table.data-table tbody td:first-child:not(.c-center):not(.empty-state),
   .sfo-edit-table tbody td:first-child {
     border: none !important;
+    border-right: none !important;
+    border-left: none !important;
     text-align: end !important;
   }
 }
@@ -2690,4 +2713,517 @@ html[dir="rtl"] .storm-ctx-item {
 }
 :is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) .storm-ctx-sep {
   background: rgba(15, 23, 42, 0.14);
+}
+
+/* =========================================================================
+   STORM PRISM (5.0.0) - LAWS 85-89 (DEF-039..DEF-043)
+   ========================================================================= */
+body.theme-day { --st-specular-rim: rgba(255, 255, 255, 0.92); }
+body.theme-night { --st-specular-rim: rgba(226, 232, 240, 0.12); }
+body.theme-midnight { --st-specular-rim: rgba(196, 181, 253, 0.22); }
+body.theme-dream { --st-specular-rim: rgba(255, 255, 255, 0.85); }
+body.theme-elements { --st-specular-rim: rgba(255, 255, 255, 0.88); }
+body.theme-gothic { --st-specular-rim: rgba(244, 114, 182, 0.18); }
+body.theme-energy { --st-specular-rim: rgba(56, 189, 248, 0.22); }
+body.theme-blade { --st-specular-rim: rgba(226, 232, 240, 0.18); }
+body.theme-electro { --st-specular-rim: rgba(125, 211, 252, 0.24); }
+body.theme-fantasy { --st-specular-rim: rgba(251, 191, 36, 0.20); }
+body.theme-cyberpunk-2077 { --st-specular-rim: rgba(252, 238, 10, 0.26); }
+body.theme-warhammer-40k { --st-specular-rim: rgba(212, 175, 55, 0.24); }
+body.theme-city { --st-specular-rim: rgba(255, 255, 255, 0.72); }
+
+.storm-design-badge,
+.storm-version-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.2px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface-solid));
+  color: var(--text);
+  box-shadow: inset 0 1px 0 var(--st-specular-rim);
+}
+.storm-design-badge {
+  text-transform: uppercase;
+  font-size: 9.8px;
+}
+.storm-version-badge {
+  font-family: var(--mono-family);
+  font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--surface-solid) 92%, var(--accent));
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.storm-design-badge, .storm-version-badge) {
+  color: #000000;
+}
+
+.storm-skip-link {
+  position: fixed;
+  left: 12px;
+  top: -80px;
+  z-index: 9999;
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 2px solid var(--accent);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: top 0.14s ease;
+}
+.storm-skip-link:focus { top: 12px; }
+
+.storm-ico {
+  transform-origin: 50% 50%;
+  transition: transform 0.22s var(--st-ease-spring), opacity 0.18s ease;
+  will-change: transform;
+}
+.storm-ico .si-spin, .storm-ico .si-orbit, .storm-ico .si-swing, .storm-ico .si-lid,
+.storm-ico .si-flap, .storm-ico .si-shackle, .storm-ico .si-zoom, .storm-ico .si-dip,
+.storm-ico .si-nudge, .storm-ico .si-rocket, .storm-ico .si-pages, .storm-ico .si-bar-1,
+.storm-ico .si-bar-2, .storm-ico .si-bar-3, .storm-ico .si-sheen, .storm-ico .si-twinkle,
+.storm-ico .si-pulse, .storm-ico .si-cursor {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.26s var(--st-ease-spring), opacity 0.2s ease;
+}
+.storm-ico .si-bar-1, .storm-ico .si-bar-2, .storm-ico .si-bar-3 { transform-origin: center bottom; }
+.storm-ico .si-lid { transform-origin: right bottom; }
+.storm-ico .si-swing { transform-origin: center top; }
+.storm-ico .si-shackle { transform-origin: left bottom; }
+:is(button, a, .nav-item, .sv-ico-card):hover > .storm-ico,
+:is(button, a, .nav-item, .sv-ico-card):focus-visible > .storm-ico {
+  transform: translateY(-1px) scale(1.06);
+}
+:is(button, a, .nav-item, .sv-ico-card):hover .storm-ico .si-spin { transform: rotate(90deg); }
+:is(button, a, .nav-item, .sv-ico-card):hover .storm-ico .si-dip { transform: translateY(2px); }
+:is(button, a, .nav-item, .sv-ico-card):hover .storm-ico .si-nudge { transform: translateX(1.8px); }
+:is(button, a, .nav-item, .sv-ico-card):hover .storm-ico .si-rocket { transform: translate(1.8px, -2px) scale(1.04); }
+:is(button, a, .nav-item, .sv-ico-card):hover .storm-ico .si-pulse { animation: sv-pulse 0.7s ease-in-out; }
+@keyframes sv-pulse {
+  0% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(1.14); opacity: 1; }
+  100% { transform: scale(1); opacity: 0.92; }
+}
+@keyframes sv-shimmer-gpu {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.storm-tooltip {
+  position: fixed;
+  z-index: 9950;
+  max-width: 280px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  pointer-events: none;
+  box-shadow: inset 0 1px 0 var(--st-specular-rim), 0 10px 24px -10px rgba(0, 0, 0, 0.72);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.16s var(--st-ease-snap);
+}
+.storm-tooltip.is-open { opacity: 1; transform: translateY(0); }
+
+.storm-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.16);
+  min-height: 14px;
+}
+.storm-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.18) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: sv-shimmer-gpu 1.35s linear infinite;
+  will-change: transform;
+}
+
+.storm-dual-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  font-size: 10.8px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.storm-dual-status.is-ok { border-color: #10b981; background: rgba(16, 185, 129, 0.16); }
+.storm-dual-status.is-warn { border-color: #f59e0b; background: rgba(245, 158, 11, 0.18); }
+.storm-dual-status.is-err { border-color: #ef4444; background: rgba(239, 68, 68, 0.18); }
+.storm-dual-status.is-info { border-color: #38bdf8; background: rgba(56, 189, 248, 0.16); }
+
+.storm-checksum-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  font-family: var(--mono-family);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.storm-legal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.storm-toast-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 52px;
+  z-index: 9400;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.storm-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-solid);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: inset 0 1px 0 var(--st-specular-rim), 0 14px 32px -12px rgba(0, 0, 0, 0.78);
+}
+
+.storm-cv-auto { content-visibility: auto; contain-intrinsic-size: auto 280px; }
+
+/* Law 88 Eco-Perf: NEVER drop Law 80 modal backdrop blur below 10px! */
+[data-eco-perf="eco"] .modal-backdrop,
+[data-eco-perf="eco"] .hyp-overlay {
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+[data-eco-perf="eco"] :is(.titlebar, .sidebar, .hyp-horiz-nav, .statusbar, .ss-menu, .storm-ctx-menu) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.storm-prism-flag {
+  width: 18px;
+  height: 12px;
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .storm-ico, .storm-ico *, .storm-skeleton::after, .storm-tooltip, .storm-toast {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+[data-reduced-motion="1"] .storm-ico,
+[data-reduced-motion="1"] .storm-ico *,
+[data-reduced-motion="1"] .storm-skeleton::after,
+[data-reduced-motion="1"] .storm-tooltip,
+[data-reduced-motion="1"] .storm-toast {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Law 80 modal backdrop blur preserved cleanly on dark themes */
+.modal-backdrop,
+.hyp-overlay {
+  backdrop-filter: blur(18px) saturate(150%) brightness(0.90) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) brightness(0.90) !important;
+}
+
+/* ============================================================================
+   DEF-047: STORM LIVE PREVIEW STAGE & LIFO MODAL SELECTOR PREVIEW
+   ============================================================================ */
+.storm-live-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.storm-live-stage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.storm-live-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.storm-live-meta-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.storm-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.storm-live-mini-app {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-sizing: border-box;
+  min-width: 0;
+}
+.storm-live-mini-app.is-struct-s2,
+.storm-live-mini-app.is-struct-s3,
+.storm-live-mini-app.is-struct-s5 {
+  flex-direction: column;
+}
+.storm-live-mini-app.is-struct-s1 .storm-live-mini-nav,
+.storm-live-mini-app.is-struct-s4 .storm-live-mini-nav {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding-right: 8px;
+  border-right: 1px solid rgba(148, 163, 184, 0.24);
+  min-width: 94px;
+}
+.storm-live-mini-app[dir="rtl"] .storm-live-mini-nav {
+  padding-right: 0;
+  padding-left: 8px;
+  border-right: 0;
+  border-left: 1px solid rgba(148, 163, 184, 0.24);
+}
+.storm-live-mini-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.storm-live-mini-icons,
+.storm-pack-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.storm-live-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.storm-live-mini-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.storm-live-mini-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.storm-live-flag-slot {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.storm-live-sample-title {
+  font-weight: 700;
+  line-height: 1.2;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.storm-live-mini-cta {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 5px;
+  color: #ffffff;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.storm-live-mini-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 6px;
+}
+.storm-live-mini-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  min-width: 0;
+}
+.storm-live-mini-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  width: 68%;
+}
+.storm-live-mini-card-lbl {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.storm-live-stage-foot {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.storm-wf-svg {
+  display: block;
+  flex-shrink: 0;
+}
+.storm-focused-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.storm-font-specimen,
+.storm-scale-specimen,
+.storm-lang-specimen {
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--st-line-hi, rgba(148, 163, 184, 0.34));
+  background: var(--st-control-bg, rgba(15, 23, 42, 0.55));
+  color: var(--t-fg, #ffffff);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.storm-font-specimen-big {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.storm-font-specimen-line {
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.storm-font-specimen-nums {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.storm-font-specimen-desc,
+.storm-scale-specimen-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.storm-scale-specimen-sample {
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* STORM PRISM 5.0.0 - Volumetric In-App Icon Slots (8 Approved Packs) */
+.nav-ico-prism {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.nav-ico-prism > svg.storm-ico {
+  width: 21px;
+  height: 21px;
+}
+.hyp-ip-card {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 6px !important;
+  min-height: 54px;
+}
+.hyp-ip-card .hyp-ip-lbl {
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+}
+.hyp-ns-card,
+.hyp-lv-card {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 6px !important;
 }

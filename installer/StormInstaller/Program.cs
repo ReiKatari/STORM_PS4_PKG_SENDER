@@ -96,7 +96,7 @@ namespace StormPs4PkgSender.Installer
             {
                 g.DrawPath(topPen, path);
             }
-            // STORM MONOLITH top glass bevel highlight
+            // STORM PRISM top glass bevel highlight
             using (var bevelPen = new Pen(Color.FromArgb(IsDayTheme ? 150 : 48, 255, 255, 255), 1f))
             {
                 g.DrawLine(bevelPen, rect.X + 6, rect.Y + 1, rect.Right - 6, rect.Y + 1);
@@ -140,7 +140,7 @@ namespace StormPs4PkgSender.Installer
             int by = (Height - boxSize) / 2;
             bool rtl = RightToLeft == RightToLeft.Yes;
             var boxRect = rtl ? new Rectangle(Width - boxSize - 2, by, boxSize, boxSize) : new Rectangle(1, by, boxSize, boxSize);
-            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, 3);
+            using var boxPath = InstallerForm.GetRoundedRectPath(boxRect, 4);
 
             // Solid accent square with zero checkmarks (STORM Law)
             if (Checked)
@@ -1322,7 +1322,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM PS4 PKG SENDER";
-        private const string AppVersion = "2.7.0";
+        private const string AppVersion = "2.8.0";
         private const string AppFolderName = "STORM PS4 PKG SENDER";
         private const string ExeName = "STORM PS4 PKG SENDER.exe";
         private const string UninstallExeName = "Uninstall.exe";
@@ -1332,6 +1332,7 @@ namespace StormPs4PkgSender.Installer
 
         private static readonly LangPack[] Languages = BuildLanguages();
 
+        private bool _headerRtl = false;
         private Panel headerPanel = null!;
         private Panel bodyPanel = null!;
         private Panel bottomPanel = null!;
@@ -1362,7 +1363,8 @@ namespace StormPs4PkgSender.Installer
         private readonly List<Font> _chromeFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
-        private string _committedTheme = "STORM DAY";
+        private const int OpticalDotGridStepPx = 22;
+        private string _committedTheme = "STORM MIDNIGHT";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
         private bool _userChangedAppearance = false;
@@ -1370,13 +1372,14 @@ namespace StormPs4PkgSender.Installer
         private StormProgressBar progressBar = null!;
         private Label lblStatus = null!;
         private Label lblPercent = null!;
+        private Label lblPrismFooter = null!;
         private VolumetricButton btnCancel = null!;
         private VolumetricButton btnInstall = null!;
 
         private Bitmap? _headerLogoBitmap;
         private bool isInstalling = false;
         private bool isCompleted = false;
-        private bool isDayTheme = true;
+        private bool isDayTheme = false;
         private Color currentAccent = Color.FromArgb(139, 92, 246);
         private LangPack currentPack = Languages[1]; // en fallback
         private string? detectedInstallLocation;
@@ -2040,7 +2043,7 @@ namespace StormPs4PkgSender.Installer
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("STORM DAY", isPreview: false);
+            ApplyTheme("STORM MIDNIGHT", isPreview: false);
             ApplyAccent(0, isPreview: false);
             ApplyEcosystemProfileDefaults();
         }
@@ -2128,7 +2131,7 @@ namespace StormPs4PkgSender.Installer
                 "cyberpunk_2077" or "cyberpunk" or "t11" => "STORM CYBERPUNK 2077",
                 "warhammer_40k" or "warhammer" or "warhammer40k" or "t12" => "STORM WARHAMMER 40K",
                 "city" or "t13" => "STORM CITY",
-                _ => "STORM DAY"
+                _ => "STORM MIDNIGHT"
             };
         }
 
@@ -2149,7 +2152,7 @@ namespace StormPs4PkgSender.Installer
                 "STORM CYBERPUNK 2077" or "CYBERPUNK" => "cyberpunk_2077",
                 "STORM WARHAMMER 40K" or "WARHAMMER 40K" => "warhammer_40k",
                 "STORM CITY" or "CITY" => "city",
-                _ => "day"
+                _ => "midnight"
             };
         }
 
@@ -2246,9 +2249,9 @@ namespace StormPs4PkgSender.Installer
                 obj["accent"] = CanonicalAccentHex[Math.Clamp(_committedAccentIndex, 0, CanonicalAccentHex.Length - 1)].ToUpperInvariant();
                 obj["font"] = _committedFont;
                 obj["language"] = currentPack.Code;
-                obj["design_system"] = "STORM MONOLITH";
-                obj["design_system_version"] = "4.0.0";
-                obj["designSystem"] = "STORM MONOLITH";
+                obj["design_system"] = "STORM PRISM";
+                obj["design_system_version"] = "5.0.0";
+                obj["designSystem"] = "STORM PRISM";
                 obj["change_source"] = "user_appearance";
                 obj["appearance_rev"] = prevRev + 1;
                 obj["appearance_changed_at"] = nowIso;
@@ -2381,6 +2384,8 @@ namespace StormPs4PkgSender.Installer
                 _dropdownFontCache.Clear();
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
+                _installCts?.Dispose();
+                _installCts = null;
             }
             base.Dispose(disposing);
         }
@@ -2554,8 +2559,8 @@ namespace StormPs4PkgSender.Installer
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.AllowDrop = false;
-            this.BackColor = Color.FromArgb(248, 250, 253);
-            this.ForeColor = Color.FromArgb(0, 0, 0);
+            this.BackColor = Color.FromArgb(10, 9, 28);
+            this.ForeColor = Color.FromArgb(255, 255, 255);
             this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
 
             headerPanel = new Panel
@@ -2568,7 +2573,8 @@ namespace StormPs4PkgSender.Installer
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                // STORM MONOLITH ambient radial accent tint + top glass rim
+                PaintOpticalDotGrid(e.Graphics, headerPanel);
+                // STORM PRISM 5.0.0 ambient radial accent tint + top specular glass rim
                 using (var glowPath = new GraphicsPath())
                 {
                     glowPath.AddEllipse(-60, -70, 520, 210);
@@ -2579,9 +2585,14 @@ namespace StormPs4PkgSender.Installer
                     };
                     e.Graphics.FillPath(pgb, glowPath);
                 }
+                using (var rim = new Pen(isDayTheme ? Color.FromArgb(180, 255, 255, 255) : Color.FromArgb(56, 196, 181, 253), 1f))
+                {
+                    e.Graphics.DrawLine(rim, 0, 0, headerPanel.Width, 0);
+                }
                 if (_headerLogoBitmap != null)
                 {
-                    e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(20, 18, 54, 54));
+                    int logoX = _headerRtl ? (headerPanel.Width - 74) : 20;
+                    e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(logoX, 18, 54, 54));
                 }
                 using var p = new Pen(currentAccent, 2f);
                 e.Graphics.DrawLine(p, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
@@ -2640,13 +2651,13 @@ namespace StormPs4PkgSender.Installer
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
             cmbTheme.Items.AddRange(CanonicalThemeNames);
-            cmbTheme.SetCommittedIndex(0);
+            cmbTheme.SetCommittedIndex(2);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
             {
                 _userChangedAppearance = true;
-                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM DAY";
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM MIDNIGHT";
                 ApplyTheme(_committedTheme, isPreview: false);
             };
             cmbTheme.PreviewReverted += _ =>
@@ -2711,18 +2722,7 @@ namespace StormPs4PkgSender.Installer
             };
             bodyPanel.Paint += (s, e) =>
             {
-                // STORM MONOLITH 22x22 px optical dot-field
-                Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255);
-                using var dotBrush = new SolidBrush(dotCol);
-                int w = bodyPanel.ClientSize.Width;
-                int h = bodyPanel.ClientSize.Height;
-                for (int y = 11; y < h; y += 22)
-                {
-                    for (int x = 11; x < w; x += 22)
-                    {
-                        e.Graphics.FillRectangle(dotBrush, x, y, 2, 2);
-                    }
-                }
+                PaintOpticalDotGrid(e.Graphics, bodyPanel);
             };
 
             lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
@@ -2814,6 +2814,23 @@ namespace StormPs4PkgSender.Installer
             this.Controls.Add(bodyPanel);
 
             bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(20, 16, 38) };
+            bottomPanel.Paint += (s, e) =>
+            {
+                PaintOpticalDotGrid(e.Graphics, bottomPanel);
+                using var rim = new Pen(isDayTheme ? Color.FromArgb(42, 15, 23, 42) : Color.FromArgb(48, 196, 181, 253), 1f);
+                e.Graphics.DrawLine(rim, 0, 0, bottomPanel.Width, 0);
+            };
+            lblPrismFooter = new Label
+            {
+                Text = $"STORM TEAM - STORM PRISM {AppVersion}",
+                Location = new Point(22, 24),
+                AutoSize = true,
+                BackColor = Color.Transparent,
+                ForeColor = Color.FromArgb(165, 180, 212),
+                Font = new Font("Century Gothic", 8.2f, FontStyle.Regular),
+                UseMnemonic = false
+            };
+            bottomPanel.Controls.Add(lblPrismFooter);
             btnCancel = new VolumetricButton { Location = new Point(516, 13), Size = new Size(130, 38), ForeColor = Color.White };
             btnCancel.Click += (s, e) =>
             {
@@ -2881,12 +2898,64 @@ namespace StormPs4PkgSender.Installer
             lblStatus.Left = lp.Rtl ? 84 : 4;
             lblPercent.Left = lp.Rtl ? 4 : 712;
             lblPercent.TextAlign = lp.Rtl ? ContentAlignment.TopLeft : ContentAlignment.TopRight;
+            if (lblPrismFooter != null)
+            {
+                if (lblPrismFooter.RightToLeft != rtl) lblPrismFooter.RightToLeft = rtl;
+                lblPrismFooter.Left = lp.Rtl ? Math.Max(340, bottomPanel.Width - 22 - lblPrismFooter.PreferredWidth) : 22;
+            }
             progressBar.Invalidate();
             if (lblSubtitle.RightToLeft != rtl) lblSubtitle.RightToLeft = rtl;
+            _headerRtl = lp.Rtl;
+            foreach (Control hc in new Control[] { lblTitle, lblSubtitle, cmbLang, cmbTheme, cmbAccent, cmbFont })
+            {
+                if (hc.RightToLeft != rtl) hc.RightToLeft = rtl;
+            }
+            int hdrW = headerPanel.Width;
+            lblTitle.Left = lp.Rtl ? Math.Max(420, hdrW - 88 - lblTitle.PreferredWidth) : 88;
+            lblSubtitle.Left = lp.Rtl ? Math.Max(420, hdrW - 90 - lblSubtitle.PreferredWidth) : 90;
+            cmbLang.Left = lp.Rtl ? 214 : 432;
+            cmbTheme.Left = lp.Rtl ? 20 : 632;
+            cmbAccent.Left = lp.Rtl ? 214 : 432;
+            cmbFont.Left = lp.Rtl ? 20 : 632;
+            headerPanel.Invalidate();
             btnBrowse.Invalidate(); btnCancel.Invalidate(); btnInstall.Invalidate();
             rbStandard.Invalidate(); rbPortable.Invalidate();
             foreach (var cb in new[] { chkDesktop, chkStartMenu, chkFirewall, chkInstallCert, chkRunAfter, chkLongPaths, chkAssocPkg })
                 cb.Invalidate();
+        }
+
+        // Law 89 / DEF-043: Phase-aligned 22px STORM PRISM Optical Dot-Field shared across all chrome panels
+        private void PaintOpticalDotGrid(Graphics g, Control surface)
+        {
+            const int step = OpticalDotGridStepPx;
+            Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(15, 255, 255, 255);
+            using var dotBrush = new SolidBrush(dotCol);
+            int ox = 0;
+            int oy = 0;
+            if (IsHandleCreated && surface.IsHandleCreated)
+            {
+                try
+                {
+                    var pt = this.PointToClient(surface.PointToScreen(Point.Empty));
+                    ox = pt.X;
+                    oy = pt.Y;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"[StormInstaller:PaintOpticalDotGrid] {ex.Message}");
+                }
+            }
+            int phaseX = (11 - (ox % step) + step) % step;
+            int phaseY = (11 - (oy % step) + step) % step;
+            int w = surface.ClientSize.Width;
+            int h = surface.ClientSize.Height;
+            for (int y = phaseY; y < h; y += step)
+            {
+                for (int x = phaseX; x < w; x += step)
+                {
+                    g.FillRectangle(dotBrush, x, y, 2, 2);
+                }
+            }
         }
 
         private void ApplyTheme(string theme, bool isPreview = false)

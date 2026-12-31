@@ -46,10 +46,10 @@ class MainActivity : Activity() {
         private const val REQ_PICK_FILES = 2001
         private const val REQ_PICK_FOLDER = 2002
         private const val REQ_NOTIFY = 1002
-        private const val THEME_PREFS = "storm_monolith_theme_prefs"
+        private const val THEME_PREFS = "storm_prism_theme_prefs"
         private const val KEY_THEME_IS_LIGHT = "isLight"
         private const val KEY_THEME_BG_HEX = "bgHex"
-        private const val DEFAULT_THEME_BG_HEX = "#F8FAFD"
+        private const val DEFAULT_THEME_BG_HEX = "#0A091C"
     }
 
     private lateinit var webView: WebView
@@ -58,8 +58,8 @@ class MainActivity : Activity() {
     private var pendingFolderTarget: String = "downloads"
     private var pendingPickMode: String = "pkg"
     private var remotePlayActive: Boolean = false
-    private var currentLightTheme: Boolean = true
-    private var currentBgColor: Int = Color.parseColor("#F8FAFD")
+    private var currentLightTheme: Boolean = false
+    private var currentBgColor: Int = Color.parseColor("#0A091C")
     private var customFullscreenView: View? = null
     private var customFullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private var authDialog: AlertDialog? = null
@@ -150,13 +150,13 @@ class MainActivity : Activity() {
         sessionToken = parts.getOrNull(1) ?: ""
 
         val themePrefs = getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE)
-        currentLightTheme = themePrefs.getBoolean(KEY_THEME_IS_LIGHT, true)
+        currentLightTheme = themePrefs.getBoolean(KEY_THEME_IS_LIGHT, false)
         val savedBgHex = themePrefs.getString(KEY_THEME_BG_HEX, DEFAULT_THEME_BG_HEX) ?: DEFAULT_THEME_BG_HEX
         runCatching {
             currentBgColor = Color.parseColor(savedBgHex)
         }.onFailure {
             android.util.Log.w("MainActivity", "Failed to parse saved theme bgHex '$savedBgHex': ${it.message}")
-            currentBgColor = Color.parseColor(if (currentLightTheme) DEFAULT_THEME_BG_HEX else "#0A091C")
+            currentBgColor = Color.parseColor(if (currentLightTheme) "#F8FAFD" else DEFAULT_THEME_BG_HEX)
         }
         runCatching {
             window.decorView.setBackgroundColor(currentBgColor)
@@ -211,6 +211,18 @@ class MainActivity : Activity() {
                 if (u.startsWith("https://") || u.startsWith("http://")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
                         .onFailure { android.util.Log.w("MainActivity", "Failed to open external URL '$u': ${it.message}") }
+                }
+                return true
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                android.util.Log.w("MainActivity", "WebView renderer gone; reloading UI")
+                runOnUiThread {
+                    runCatching {
+                        webView.reload()
+                    }.onFailure {
+                        recreate()
+                    }
                 }
                 return true
             }
@@ -271,10 +283,18 @@ class MainActivity : Activity() {
             customFullscreenCallback?.onCustomViewHidden()
             return
         }
+        if (!::webView.isInitialized) {
+            finish()
+            return
+        }
         webView.evaluateJavascript(
-            "(window.__stormOnBack ? window.__stormOnBack() : (window.__stormBack ? window.__stormBack() : false))",
-            null
-        )
+            "(window.__stormOnBack ? window.__stormOnBack() : (window.__stormBack ? window.__stormBack() : false))"
+        ) { res ->
+            val handled = res?.trim()?.equals("true", ignoreCase = true) == true
+            if (!handled) {
+                runOnUiThread { finish() }
+            }
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -418,7 +438,7 @@ class MainActivity : Activity() {
                     }
                     "setSystemUiTheme" -> {
                         currentLightTheme = obj.optBoolean("isLight", false)
-                        val fallbackHex = if (currentLightTheme) DEFAULT_THEME_BG_HEX else "#0A091C"
+                        val fallbackHex = if (currentLightTheme) "#F8FAFD" else DEFAULT_THEME_BG_HEX
                         val rawHex = obj.optString("bg", fallbackHex).trim().ifBlank { fallbackHex }
                         var resolvedHex = rawHex
                         runCatching {
@@ -559,7 +579,7 @@ class MainActivity : Activity() {
                     cookies.contains("cf_clearance=") ||
                     cookies.contains("bb_session=") ||
                     cookies.contains("PHPSESSID=")
-                if (!captured && (force || (site != "pshome" && cookies.contains("cf_clearance=")) || (site == "pshome" && cookies.contains("dle_user_id=")))) {
+                if (!captured && (force || (site != "pshome" && (cookies.contains("cf_clearance=") || hasAuth)) || (site == "pshome" && cookies.contains("dle_user_id=")))) {
                     if (cookies.isNotEmpty() && (force || hasAuth)) {
                         captured = true
                         RustCore.onAuthCookies(site, cookies, wv.settings.userAgentString ?: "")
@@ -631,8 +651,12 @@ class MainActivity : Activity() {
                 val vol = seg.substringBefore(':')
                 val rel = seg.substringAfter(':', "")
                 val cand = File("/storage/$vol", rel)
-                if (cand.exists()) cand.absolutePath else activeDataDir().absolutePath
+                if (cand.exists()) cand.absolutePath else {
+                    android.util.Log.w("MainActivity", "Unmapped SAF tree URI: $uri; falling back to private dir")
+                    activeDataDir().absolutePath
+                }
             } else {
+                android.util.Log.w("MainActivity", "Unmapped folder URI: $uri; falling back to private dir")
                 activeDataDir().absolutePath
             }
             RustCore.onFolderPicked(clean, pendingFolderTarget)
@@ -674,16 +698,27 @@ class MainActivity : Activity() {
         }
         val safeName = File(name).name.ifBlank { "imported_${System.currentTimeMillis()}.pkg" }
         val baseDir = activeDataDir()
-        if (size > 0 && baseDir.usableSpace < size + 64L * 1024L * 1024L) {
+        val importsDir = File(baseDir, "imports").apply { mkdirs() }
+        // Prune stale imported copies older than 24h to prevent multi-GB storage bloat
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            importsDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) f.delete()
+            }
+        }
+        val minFreeReserve = 64L * 1024L * 1024L
+        if (size > 0 && baseDir.usableSpace < size + minFreeReserve) {
             return null
         }
-        val dest = File(baseDir, "imports/$safeName")
-        dest.parentFile?.mkdirs()
+        val dest = File(importsDir, safeName)
         return runCatching {
             contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(dest).use { output ->
                     val buf = ByteArray(1024 * 1024)
                     while (true) {
+                        if (baseDir.usableSpace < minFreeReserve) {
+                            throw java.io.IOException("Insufficient free storage space during import")
+                        }
                         val n = input.read(buf)
                         if (n <= 0) break
                         output.write(buf, 0, n)
@@ -692,6 +727,7 @@ class MainActivity : Activity() {
             }
             dest.absolutePath
         }.onFailure {
+            dest.delete()
             android.util.Log.w("MainActivity", "Failed to copy picked URI to cache: ${it.message}")
         }.getOrNull()
     }
@@ -722,6 +758,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized) {
+            runCatching { webView.onResume() }
+                .onFailure { android.util.Log.w("MainActivity", "Failed to resume WebView: ${it.message}") }
+        }
         migrateLegacySharedSettingsToPrivateIfNeeded()
         registerExternalOtgRoots()
         window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
@@ -831,6 +871,13 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         handleBackAction()
+    }
+
+    override fun onPause() {
+        if (::webView.isInitialized) {
+            runCatching { webView.onPause() }
+        }
+        super.onPause()
     }
 
     override fun onDestroy() {

@@ -30,6 +30,7 @@ pub struct FtpClient {
 
 impl FtpClient {
     pub fn connect(host: &str, port: u16, timeout_sec: u64) -> Result<Self> {
+        crate::services::ps4_client::validate_ps4_ip(host)?;
         let addr = format!("{host}:{port}")
             .to_socket_addrs()?
             .next()
@@ -165,10 +166,9 @@ impl FtpClient {
         let mut out = Vec::new();
         (&ds).take(max_bytes as u64).read_to_end(&mut out)?;
         drop(ds);
-        if let Ok((fc, fm)) = self.read_reply() {
-            if fc >= 400 {
-                return Err(anyhow!("RETR {remote_path} finish failed ({fc}): {fm}"));
-            }
+        let (fc, fm) = self.read_reply()?;
+        if fc >= 400 {
+            return Err(anyhow!("RETR {remote_path} finish failed ({fc}): {fm}"));
         }
         Ok(out)
     }

@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.7.0 - Unified Frontend Controller (STORM MONOLITH 4.0.0, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.8.0 - Unified Frontend Controller (STORM PRISM 5.0.0, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.7.0",
+    version: "2.8.0",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -11,8 +11,8 @@
     rutrackerIndexCount: 0,
     patchesCache: {},
     settings: {
-      language: "auto", theme: "day", accent: "#8B5CF6", font: "Century Gothic",
-      navStructure: "s1", iconPack: "studio_3d", layoutView: "flagship",
+      language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Century Gothic",
+      navStructure: "s1", iconPack: "prism_crystal_3d", layoutView: "flagship",
       iconOnlyNav: false, reducedMotion: false,
       glassBlur: 18, glassEnabled: true, dotGridEnabled: true,
       uiScale: 100, uiScaleMode: "auto", ecosystemSync: true, postQueueAction: "none", fanThresholdC: 70,
@@ -98,6 +98,11 @@
   let dismissedErrorSig = "";
   let lastQueueStructSig = "";
   let queueDomDirty = false;
+  let lastPipelineStructSig = "";
+  let pipelineDomDirty = false;
+  let settingsDomDirty = false;
+  let portalDetailSeq = 0;
+  let lastActiveSpeedNonZero = false;
   let lastChartW = 0;
   let lastChartH = 0;
   let klogRenderPending = false;
@@ -126,7 +131,7 @@
     "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
-  // Canonical STORM MONOLITH WCAG AA (>=4.5:1) deep jewel button gradients with uniform #ffffff text
+  // Canonical STORM PRISM WCAG AA (>=4.5:1) deep jewel button gradients with uniform #ffffff text
   const ACCENT_BTN_GRADIENTS = {
     "#8B5CF6": ["#7c3aed", "#6d28d9"],
     "#06B6D4": ["#0e7490", "#155e75"],
@@ -151,7 +156,7 @@
     if (k === "elemental") return "elements";
     if (k === "matrix" || k === "storm") return "electro";
     if (k === "dark") return "blade";
-    return "day";
+    return "midnight";
   };
   const isLightTheme = th => ["day", "dream", "elements", "city"].includes(normalizeTheme(th));
   const NAV_STRUCTS = [
@@ -168,11 +173,14 @@
     { id: "cybergrid", key: "hyp_view_cybergrid" },
   ];
   const ICON_PACKS = [
-    { id: "minimal", key: "hyp_pack_minimal" },
-    { id: "studio_3d", key: "hyp_pack_studio_3d" },
-    { id: "neon_prism", key: "hyp_pack_neon_prism" },
-    { id: "jewel_craft", key: "hyp_pack_jewel_craft" },
-    { id: "aurora_glass", key: "hyp_pack_aurora_glass" },
+    { id: "prism_crystal_3d", key: "hyp_ip_1", label: "1. Prism Crystal 3D" },
+    { id: "isometric_diorama_3d", key: "hyp_ip_2", label: "2. Isometric Diorama 3D" },
+    { id: "candy_lacquer_studio", key: "hyp_ip_3", label: "3. Candy Lacquer 3D" },
+    { id: "stained_glass_facets", key: "hyp_ip_4", label: "4. Stained Glass Facets" },
+    { id: "cyber_hologram_tube", key: "hyp_ip_5", label: "5. Cyber Neon and Plasma" },
+    { id: "tactile_clay_soft3d", key: "hyp_ip_6", label: "6. Tactile Ceramic 3D" },
+    { id: "horology_microgear", key: "hyp_ip_7", label: "7. Horology Microgear" },
+    { id: "obsidian_plasma_core", key: "hyp_ip_8", label: "8. Obsidian Plasma Core" },
   ];
   const normalizeNavStruct = v => {
     const k = String(v || "").trim().toLowerCase();
@@ -184,7 +192,7 @@
   };
   const normalizeIconPack = v => {
     const k = String(v || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-    return ICON_PACKS.some(x => x.id === k) ? k : "studio_3d";
+    return ICON_PACKS.some(x => x.id === k) ? k : "prism_crystal_3d";
   };
   const normalizeAccent = acc => {
     const k = String(acc || "").trim().toUpperCase();
@@ -245,7 +253,7 @@
     arrowRight: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" stroke="var(--ico-cyan)"/><polyline points="12 5 19 12 12 19" stroke="var(--ico-emerald)"/></svg>',
     arrowLeft: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" stroke="var(--ico-sky)"/><polyline points="12 19 5 12 12 5" stroke="var(--ico-violet)"/></svg>',
     ext: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-sky)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-cyan)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-violet)"/></svg>',
-    bolt: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff"/></svg>',
+    bolt: '<svg class="storm-ico" data-solid-btn-icon="1" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff"/></svg>',
     menu: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6" stroke="var(--ico-violet)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="3" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/></svg>',
   };
 
@@ -384,11 +392,12 @@
     ov.classList.toggle("hidden", !show);
   };
 
-  window.__stormApplyInsets = function (top, right, bottom, left) {
+  window.__stormApplyInsets = function (top, right, bottom, left, imeBottom) {
     const root = document.documentElement.style;
+    const effBottom = Math.max(0, Number(bottom || 0), Number(imeBottom || 0));
     root.setProperty("--sa-top", `${Math.max(0, Number(top || 0))}px`);
     root.setProperty("--sa-right", `${Math.max(0, Number(right || 0))}px`);
-    root.setProperty("--sa-bottom", `${Math.max(0, Number(bottom || 0))}px`);
+    root.setProperty("--sa-bottom", `${effBottom}px`);
     root.setProperty("--sa-left", `${Math.max(0, Number(left || 0))}px`);
   };
 
@@ -484,12 +493,18 @@
     cmdPaletteSelectedIdx = 0;
     renderCmdPalette();
     inp.focus();
+    if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+      window.StormModalStack.push("storm-cmd-palette", closeCmdPalette);
+    }
     syncSnapMaxRect();
   }
 
   function closeCmdPalette() {
     const ov = $("cmdPaletteOverlay");
     if (ov) ov.classList.add("hidden");
+    if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+      window.StormModalStack.remove("storm-cmd-palette");
+    }
     syncSnapMaxRect();
   }
 
@@ -507,6 +522,28 @@
     { id: "guide", key: "nav_guide", multi: true, svg: '<path d="M2 4h7a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><path d="M22 4h-7a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h8z" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/>' },
     { id: "settings", key: "nav_settings", multi: true, svg: '<circle cx="12" cy="12" r="3" fill="var(--ico-cyan)" fill-opacity="0.28" stroke="var(--ico-cyan)"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06-2 2-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21h-2.8v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06-2-2 .06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3v-2.8h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06 2-2 .06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3h2.8v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06 2 2-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21v2.8h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="var(--ico-violet)"/>' },
   ];
+
+  const NAV_PRISM_ICON = {
+    sender: "launcher",
+    rutracker: "torrent",
+    portals: "database",
+    downloads: "download",
+    saves: "shield",
+    console: "cpu",
+    remoteplay: "remote",
+    ftp: "folder",
+    backport: "sparkles",
+    guide: "reader",
+    settings: "settings",
+  };
+  function renderNavIcon(item, iconPack) {
+    const pk = normalizeIconPack(iconPack || (state.settings && state.settings.iconPack));
+    const key = NAV_PRISM_ICON[item.id];
+    if (key && window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
+      return `<span class="nav-ico nav-ico-prism">${window.StormPrismIcons.render(key, 21, pk)}</span>`;
+    }
+    return `<span class="nav-ico nav-ico-multi"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${item.svg}</svg></span>`;
+  }
 
   const detectOsLangFromState = () => {
     const raw = String(state.osLanguage || state.resolvedLanguage || (typeof navigator !== "undefined" && navigator.language) || "en").toLowerCase().replace("_", "-");
@@ -536,7 +573,7 @@
     ipc("copy_text", { text: val });
     toast("ok", tr("copied_ok", "Copied"));
   }
-  // STORM MONOLITH: All harmonized semantic/primary jewel buttons strictly use #ffffff text (WCAG AA >= 4.5:1)
+  // STORM PRISM: All harmonized semantic/primary jewel buttons strictly use #ffffff text (WCAG AA >= 4.5:1)
   const accentFgFor = () => "#ffffff";
   const tempCls = c => c > 80 ? "temp-hot" : c >= 75 ? "temp-warn" : "temp-ok";
   const themeDef = id => THEMES.find(x => x[0] === id) || THEMES[0];
@@ -768,7 +805,11 @@
       headers: { "Content-Type": "application/json", "X-Storm-Token": TOKEN },
       body: JSON.stringify({ cmd, payload }),
     });
-    return r.json();
+    const out = await r.json();
+    if (out && out.ok && (cmd === "send_all" || cmd === "send_selected" || cmd === "send_single" || cmd === "start_pipeline")) {
+      ensureAndroidBgService();
+    }
+    return out;
   }
 
   function localizeError(raw) {
@@ -817,11 +858,17 @@
       foot.appendChild(closeBtn);
     }
     $("modalBackdrop").classList.remove("hidden");
+    if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+      window.StormModalStack.push("storm-main-modal", closeModal);
+    }
     syncSnapMaxRect();
   }
 
   function closeModal() {
     $("modalBackdrop").classList.add("hidden");
+    if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+      window.StormModalStack.remove("storm-main-modal");
+    }
     syncSnapMaxRect();
   }
 
@@ -1110,6 +1157,9 @@
 
   function closeDropdownPortal() {
     document.querySelectorAll(".ss-portal").forEach(el => el.remove());
+    if (window.StormModalStack && typeof window.StormModalStack.remove === "function") {
+      window.StormModalStack.remove("storm-dropdown-portal");
+    }
     syncSnapMaxRect();
   }
 
@@ -1123,7 +1173,8 @@
     const ico = iconHtml || (lblIconSvg ? lblIconSvg.outerHTML : "");
     const resolvedTitle = title || (lblEl ? lblEl.textContent.trim() : "");
     const cur = options.find(o => o.value === currentVal) || options[0] || { value: "", label: "-" };
-    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-left">${ico}<span class="ss-trig-label">${esc(cur.label)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`;
+    const curIco = cur.iconHtml || ico;
+    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-left">${curIco}<span class="ss-trig-label">${esc(cur.label)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`;
     const btn = wrap.querySelector(".storm-select-trigger");
     btn.onclick = e => {
       e.stopPropagation();
@@ -1144,12 +1195,18 @@
         const item = document.createElement("button");
         item.type = "button";
         item.className = `ss-item ${opt.value === currentVal ? "selected" : ""}`;
-        item.innerHTML = `<span class="ss-mark"></span><span>${esc(opt.label)}</span>`;
+        item.innerHTML = `<span class="ss-mark"></span>${opt.iconHtml || ""}<span>${esc(opt.label)}</span>`;
         item.onclick = ev => {
           ev.stopPropagation();
           closeDropdownPortal();
           onChange(opt.value);
         };
+        if (opts && typeof opts.onPreview === "function") {
+          item.onpointerenter = () => opts.onPreview(opt.value);
+          item.onfocus = () => opts.onPreview(opt.value);
+          item.onpointerleave = () => opts.onPreview(null);
+          item.onblur = () => opts.onPreview(null);
+        }
         list.appendChild(item);
       });
       menu.appendChild(list);
@@ -1161,6 +1218,9 @@
         downOnPortal = false;
       });
       document.body.appendChild(portal);
+      if (window.StormModalStack && typeof window.StormModalStack.push === "function") {
+        window.StormModalStack.push("storm-dropdown-portal", closeDropdownPortal);
+      }
       syncSnapMaxRect();
       const selEl = list.querySelector(".ss-item.selected");
       if (selEl && typeof selEl.scrollIntoView === "function") {
@@ -1197,14 +1257,14 @@
         <span class="pg-pill-meta">${ps} / ${esc(t("pg_per_page"))}</span>
       </div>
       <div class="pg-center">
-        <button type="button" class="pg-btn" data-pg="1" ${canPrev ? "" : "disabled"} title="1">&laquo;</button>
+        <button type="button" class="pg-btn" data-pg="1" ${canPrev ? "" : "disabled"} data-storm-tip="1">&laquo;</button>
         <button type="button" class="pg-btn pg-nav" data-pg="${cp - 1}" ${canPrev ? "" : "disabled"}>&lsaquo; ${esc(t("pg_prev"))}</button>
         ${pages.map(p => p === "..."
           ? `<span class="pg-ellipsis">...</span>`
           : `<button type="button" class="pg-btn ${p === cp ? "active" : ""}" data-pg="${p}">${p}</button>`
         ).join("")}
         <button type="button" class="pg-btn pg-nav" data-pg="${cp + 1}" ${canNext ? "" : "disabled"}>${nextLbl}</button>
-        <button type="button" class="pg-btn" data-pg="${tp}" ${(!hasMoreRemote && cp < tp) ? "" : "disabled"} title="${tp}">&raquo;</button>
+        <button type="button" class="pg-btn" data-pg="${tp}" ${(!hasMoreRemote && cp < tp) ? "" : "disabled"} data-storm-tip="${tp}">&raquo;</button>
       </div>
       <div class="pg-right">
         <span class="pg-jump-lbl">${esc(t("pg_jump_lbl"))}</span>
@@ -1230,17 +1290,24 @@
     if (jumpIn) jumpIn.onkeydown = ev => { if (ev.key === "Enter") doJump(); };
   }
 
-  // Live Appearance Preview updater (STORM MONOLITH 4.0.0)
+  // Live Appearance Preview updater (STORM PRISM 5.0.0, DEF-047 multi-axis live stage)
   function updateAppearancePreview(overrides = null) {
     const el = $("appearancePreview");
     const badge = $("previewStateBadge");
     const sample = $("previewFontSample");
     if (!el) return;
     const s = state.settings;
-    const tId = normalizeTheme((overrides && overrides.theme) || s.theme || "day");
+    const tId = normalizeTheme((overrides && overrides.theme) || s.theme || "midnight");
     const acc = normalizeAccent((overrides && overrides.accent) || s.accent || "#8B5CF6");
     const [btnTop, btnBot] = accentBtnPair(acc);
     const fObj = fontEntry((overrides && overrides.font) || s.font || "Century Gothic");
+    const ns = normalizeNavStruct((overrides && overrides.navStructure) || s.navStructure);
+    const lv = normalizeLayoutView((overrides && overrides.layoutView) || s.layoutView);
+    const ip = normalizeIconPack((overrides && overrides.iconPack) || s.iconPack);
+    const lg = (overrides && overrides.language) || (s.language === "auto" ? detectOsLangFromState() : (s.language || detectOsLangFromState()));
+    const scVal = (overrides && overrides.uiScale !== undefined)
+      ? overrides.uiScale
+      : (s.uiScaleMode === "auto" ? "auto" : (Number(s.uiScale || 100) / 100));
     const td = themeDef(tId);
     const pal = td[2];
     el.dataset.previewTheme = tId;
@@ -1258,6 +1325,25 @@
     el.style.setProperty("--prev-btn-bot", btnBot);
     el.style.setProperty("--prev-font", fObj.family);
     if (sample) sample.textContent = fObj.label;
+    if (window.StormLivePreview && typeof window.StormLivePreview.renderStage === "function") {
+      const themeIdx = Math.max(0, THEMES.findIndex(x => x[0] === tId));
+      const tCode = `t${String(themeIdx + 1).padStart(2, "0")}`;
+      const accEntry = Object.entries(window.StormLivePreview.ACCENTS || {}).find(([, meta]) => meta && meta.hex && meta.hex.toUpperCase() === acc.toUpperCase());
+      const previewLabel = overrides ? `${td[1]} - ${ip}` : "";
+      el.style.padding = "0";
+      el.style.border = "none";
+      el.style.background = "transparent";
+      window.StormLivePreview.renderStage(el, {
+        theme: tCode,
+        accent: accEntry ? accEntry[0] : "default",
+        font: fObj.id,
+        scale: scVal,
+        structId: ns,
+        viewMode: lv,
+        iconPack: ip,
+        lang: lg,
+      }, { isPreview: !!overrides, previewLabel });
+    }
     if (badge) {
       const prefix = t(overrides ? "prev_state_preview" : "prev_state_saved");
       badge.textContent = `${prefix}: ${td[1]} - ${String(acc).toUpperCase()} - ${fObj.label}`;
@@ -1319,7 +1405,9 @@
     document.body.className = cls;
     document.body.classList.toggle("st-no-glass", !glassEnabled);
     document.body.classList.toggle("st-no-dots", !dotGridEnabled);
-    document.body.dataset.designSystem = "STORM MONOLITH";
+    document.documentElement.removeAttribute("data-design-system");
+    const themeIdx = Math.max(0, THEMES.findIndex(x => x[0] === normTheme));
+    document.body.dataset.theme = `t${String(themeIdx + 1).padStart(2, "0")}`;
     document.body.dataset.struct = isAndroid ? "s1" : navStruct;
     document.body.dataset.view = layoutView;
     document.body.dataset.iconPack = iconPack;
@@ -1366,8 +1454,9 @@
     document.documentElement.dir = window.StormI18n.isRtl(activeLang) ? "rtl" : "ltr";
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
-    document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
-    if ($("tbVersion")) $("tbVersion").textContent = state.version || "";
+    document.querySelectorAll("[data-i18n-tip]").forEach(el => { el.dataset.stormTip = t(el.dataset.i18nTip); });
+    document.querySelectorAll("[data-i18n-title]").forEach(el => { el.dataset.stormTip = t(el.dataset.i18nTitle); el.removeAttribute("title"); });
+    if ($("tbVersion")) $("tbVersion").textContent = String(state.version || "2.8.0").replace(/^[vV]/, "");
     if ($("btnToggleGroup")) $("btnToggleGroup").classList.toggle("active-toggle", groupByGame);
     if ($("btnSortDir")) $("btnSortDir").innerHTML = sortAsc ? SVG.chevUp : SVG.chevDown;
     if ($("ghBinPortBadge")) $("ghBinPortBadge").textContent = String(s.manualPayloadPort || 9090);
@@ -1426,8 +1515,7 @@
       btn.className = `nav-item ${activePage === item.id ? "active" : ""}`;
       btn.dataset.nav = item.id;
       btn.dataset.tip = t(item.key);
-      btn.title = t(item.key);
-      btn.innerHTML = `<span class="nav-ico nav-ico-multi"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${item.svg}</svg></span><span class="nav-lbl">${esc(t(item.key))}</span>`;
+      btn.innerHTML = `${renderNavIcon(item, state.settings.iconPack)}<span class="nav-lbl">${esc(t(item.key))}</span>`;
       btn.onclick = () => {
         if (mobileDrawerOpen) setMobileDrawer(false);
         switchPage(item.id);
@@ -1448,7 +1536,7 @@
     const hasCpu = con && typeof con.cpuTempC === "number" && con.cpuTempC >= 0;
     const hasSoc = con && typeof con.socTempC === "number" && con.socTempC >= 0;
     const tempRow = (hasCpu || hasSoc)
-      ? `<div class="sidebar-status-row"><span>${esc(t("temp_apu"))} / ${esc(t("temp_soc"))}</span><b class="mono tabular"><span class="${hasCpu ? tempCls(con.cpuTempC) : ""}">${hasCpu ? con.cpuTempC + "C" : "-"}</span> / <span class="${hasSoc ? tempCls(con.socTempC) : ""}">${hasSoc ? con.socTempC + "C" : "-"}</span></b></div>`
+      ? `<div class="sidebar-status-row"><span>${esc(t("temp_apu"))} / ${esc(t("temp_soc"))}</span><b class="mono tabular"><span class="${hasCpu ? tempCls(con.cpuTempC) : ""}">${hasCpu ? con.cpuTempC + "\u00b0C" : "-"}</span> / <span class="${hasSoc ? tempCls(con.socTempC) : ""}">${hasSoc ? con.socTempC + "\u00b0C" : "-"}</span></b></div>`
       : "";
 
     const footer = document.createElement("div");
@@ -1613,6 +1701,14 @@
       queueDomDirty = false;
       renderQueue(true);
     }
+    if (pageId === "downloads" && pipelineDomDirty) {
+      pipelineDomDirty = false;
+      renderPipeline(true);
+    }
+    if (pageId === "settings" && settingsDomDirty) {
+      settingsDomDirty = false;
+      renderSettingsControls();
+    }
     if (pageId === "rutracker") {
       requestAnimationFrame(() => {
         const q = $("rtSearchInput") ? $("rtSearchInput").value.trim() : "";
@@ -1708,7 +1804,7 @@
     const out = [];
     const langs = Array.isArray(it.languages) ? it.languages : [];
     langs.slice(0, 4).forEach(l => out.push(`<span class="lang-pill ${l === "RU" ? "rus" : ""}">${esc(l === "RU" ? "RUS" : l)}</span>`));
-    if (langs.length > 4) out.push(`<span class="lang-pill" title="${esc(langs.join(", "))}">+${langs.length - 4}</span>`);
+    if (langs.length > 4) out.push(`<span class="lang-pill" data-storm-tip="${esc(langs.join(", "))}">+${langs.length - 4}</span>`);
     if (it.proEnhanced) out.push(`<span class="lang-pill pro">PRO</span>`);
     if (it.hdrSupport) out.push(`<span class="lang-pill hdr">HDR</span>`);
     if (it.vrSupport) out.push(`<span class="lang-pill vr">VR</span>`);
@@ -1716,14 +1812,14 @@
     else if (it.sourceKind === "zip_store") out.push(`<span class="lang-pill src">${esc(t("src_zip"))}</span>`);
     else if (it.sourceKind === "proxy_url") out.push(`<span class="lang-pill src">${esc(t("src_url"))}</span>`);
 
-    if (it.installedStatus === "same_version") out.push(`<span class="badge xs ok" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_same"))}</span>`);
-    else if (it.installedStatus === "installed") out.push(`<span class="badge xs ok" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_installed"))}</span>`);
-    else if (it.installedStatus === "newer_patch") out.push(`<span class="badge xs cyan" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_newer"))}</span>`);
-    else if (it.installedStatus === "older_patch") out.push(`<span class="badge xs amber" title="PS4: ${esc(it.installedVer)}">${esc(t("adv_older"))}</span>`);
+    if (it.installedStatus === "same_version") out.push(`<span class="badge xs ok" data-storm-tip="PS4: ${esc(it.installedVer)}">${esc(t("adv_same"))}</span>`);
+    else if (it.installedStatus === "installed") out.push(`<span class="badge xs ok" data-storm-tip="PS4: ${esc(it.installedVer)}">${esc(t("adv_installed"))}</span>`);
+    else if (it.installedStatus === "newer_patch") out.push(`<span class="badge xs cyan" data-storm-tip="PS4: ${esc(it.installedVer)}">${esc(t("adv_newer"))}</span>`);
+    else if (it.installedStatus === "older_patch") out.push(`<span class="badge xs amber" data-storm-tip="PS4: ${esc(it.installedVer)}">${esc(t("adv_older"))}</span>`);
     else if (it.installedStatus === "missing_base") out.push(`<span class="badge xs err">${esc(t("adv_no_base"))}</span>`);
 
-    if (it.marriageStatus === "ok") out.push(`<span class="badge xs ok" title="${esc(it.marriageNote || "")}">${esc(t("marriage_ok"))}</span>`);
-    else if (it.marriageStatus === "mismatch") out.push(`<span class="badge xs err clickable" data-errcode="CE-36434-0" title="${esc(it.marriageNote || "")}">${esc(t("marriage_mismatch"))}</span>`);
+    if (it.marriageStatus === "ok") out.push(`<span class="badge xs ok" data-storm-tip="${esc(it.marriageNote || "")}">${esc(t("marriage_ok"))}</span>`);
+    else if (it.marriageStatus === "mismatch") out.push(`<span class="badge xs err clickable" data-errcode="CE-36434-0" data-storm-tip="${esc(it.marriageNote || "")}">${esc(t("marriage_mismatch"))}</span>`);
 
     if (it.backportHint === "auto_backport") out.push(`<span class="badge xs cyan">${esc(t("adv_bp_auto"))}</span>`);
     else if (it.backportHint === "needs_backport") out.push(`<span class="badge xs amber">${esc(t("adv_bp_need"))}</span>`);
@@ -1732,13 +1828,13 @@
 
     if (it.latestPatchVer) {
       if (fwNum(it.latestPatchVer) > fwNum(it.version)) {
-        out.push(`<span class="badge xs amber" title="${esc(t("adv_patch_avail"))}: ${esc(it.latestPatchVer)} (${esc(t("fw_short"))} ${esc(it.latestPatchFw || "-")})">${esc(t("adv_patch_avail"))} ${esc(it.latestPatchVer)}</span>`);
+        out.push(`<span class="badge xs amber" data-storm-tip="${esc(t("adv_patch_avail"))}: ${esc(it.latestPatchVer)} (${esc(t("fw_short"))} ${esc(it.latestPatchFw || "-")})">${esc(t("adv_patch_avail"))} ${esc(it.latestPatchVer)}</span>`);
       } else {
         out.push(`<span class="badge xs ok">${esc(t("adv_patch_latest"))}</span>`);
       }
     }
     (Array.isArray(it.queueWarnings) ? it.queueWarnings : []).forEach(w => {
-      out.push(`<span class="badge xs amber" title="${esc(w)}">${esc(w)}</span>`);
+      out.push(`<span class="badge xs amber" data-storm-tip="${esc(w)}">${esc(w)}</span>`);
     });
     return out.length ? `<div class="meta-strip">${out.join("")}</div>` : "";
   }
@@ -1756,7 +1852,7 @@
       extra = `<div class="prog-track"><div class="prog-fill" data-qprog="${esc(it.id || "")}" style="width:${pct}%"></div></div><div class="muted mono" data-qprogtxt="${esc(it.id || "")}" style="font-size:9.8px;margin-top:2px">${pct.toFixed(0)}%${it.speedMbps > 0 ? ` | ${fmtNum(it.speedMbps, 1)} ${t("unit_mbs")}` : ""}</div>`;
     }
     if (it.errorCode) {
-      extra += `<div style="margin-top:3px"><span class="badge xs err clickable" data-errcode="${esc(it.errorCode)}" title="${esc(it.errorHint || it.message || "")}">${esc(it.errorCode)}</span></div>`;
+      extra += `<div style="margin-top:3px"><span class="badge xs err clickable" data-errcode="${esc(it.errorCode)}" data-storm-tip="${esc(it.errorHint || it.message || "")}">${esc(it.errorCode)}</span></div>`;
     }
     if (it.status === "ERROR" || it.status === "UNCONFIRMED") {
       const detail = String(it.errorHint || it.message || "").trim();
@@ -1764,10 +1860,10 @@
         const attr = it.errorCode
           ? ` data-errcode="${esc(it.errorCode)}"`
           : ` data-errmsg="${esc(detail)}" data-errtitle="${esc(it.alias || it.title || stLabel(it.status))}"`;
-        extra += `<div class="queue-err-line ${it.status === "UNCONFIRMED" ? "warn" : ""}"${attr} title="${esc(detail)}">${esc(detail)}</div>`;
+        extra += `<div class="queue-err-line ${it.status === "UNCONFIRMED" ? "warn" : ""}"${attr} data-storm-tip="${esc(detail)}">${esc(detail)}</div>`;
       }
     }
-    return `<span class="badge ${cls}" title="${esc(it.message || "")}">${esc(stLabel(it.status))}</span>${extra}`;
+    return `<span class="badge ${cls}" data-storm-tip="${esc(it.message || "")}">${esc(stLabel(it.status))}</span>${extra}`;
   }
 
   function renderSenderErrorBanner() {
@@ -1819,9 +1915,9 @@
 
   function renderFileRow(it, isChild = false) {
     const pinMark = it.pinned ? `<span class="badge xs amber">PIN</span> ` : "";
-    let row = `<tr class="${isChild ? "child-row" : ""}" data-qid="${esc(it.id)}" title="${esc(t("dblclick_send_hint"))}">`;
+    let row = `<tr class="${isChild ? "child-row" : ""}" data-qid="${esc(it.id)}" data-storm-tip="${esc(t("dblclick_send_hint"))}">`;
     row += `<td class="c-center"><input type="checkbox" class="q-chk" data-id="${esc(it.id)}"/></td>`;
-    if (!colHidden("cover")) row += `<td class="c-center" data-label="${esc(t("col_cover"))}"><img class="pkg-icon ${isChild ? "sm" : ""}" data-qcover="${esc(it.id)}" title="${esc(t("dblclick_open_hint"))}" src="/api/pkg-icon/${esc(it.id)}" decoding="async" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
+    if (!colHidden("cover")) row += `<td class="c-center" data-label="${esc(t("col_cover"))}"><img class="pkg-icon ${isChild ? "sm" : ""}" data-qcover="${esc(it.id)}" data-storm-tip="${esc(t("dblclick_open_hint"))}" src="/api/pkg-icon/${esc(it.id)}" decoding="async" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
     if (!colHidden("title")) {
       row += `<td class="col-title${isChild ? " child-indent" : ""}" data-label="${esc(t("col_title"))}">
         <div style="font-weight:700">${pinMark}${esc(it.alias || it.title)}</div>
@@ -1856,13 +1952,13 @@
     if (!colHidden("status")) row += `<td class="c-center" data-label="${esc(t("col_status"))}">${statusCellHtml(it)}</td>`;
     if (!colHidden("actions")) {
       row += `<td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
-        <button class="icon-btn xs play" data-start="${esc(it.id)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
-        <button class="icon-btn xs pause" data-pause="${esc(it.id)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
-        <button class="icon-btn xs cancel" data-cancel="${esc(it.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
-        <button class="icon-btn xs info" data-info="${esc(it.id)}" title="${esc(t("tip_info"))}">${SVG.info}</button>
-        <button class="icon-btn xs edit" data-rename="${esc(it.id)}" title="${esc(t("tip_rename"))}">${SVG.edit}</button>
-        <button class="icon-btn xs" data-more="${esc(it.id)}" title="${esc(t("col_actions"))}">${SVG.more}</button>
-        <button class="icon-btn xs del" data-rm="${esc(it.id)}" title="${esc(t("tip_remove"))}">${SVG.x}</button>
+        <button class="icon-btn xs play" data-start="${esc(it.id)}" data-storm-tip="${esc(t("tip_start"))}">${SVG.play}</button>
+        <button class="icon-btn xs pause" data-pause="${esc(it.id)}" data-storm-tip="${esc(t("tip_pause"))}">${SVG.pause}</button>
+        <button class="icon-btn xs cancel" data-cancel="${esc(it.id)}" data-storm-tip="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+        <button class="icon-btn xs info" data-info="${esc(it.id)}" data-storm-tip="${esc(t("tip_info"))}">${SVG.info}</button>
+        <button class="icon-btn xs edit" data-rename="${esc(it.id)}" data-storm-tip="${esc(t("tip_rename"))}">${SVG.edit}</button>
+        <button class="icon-btn xs" data-more="${esc(it.id)}" data-storm-tip="${esc(t("col_actions"))}">${SVG.more}</button>
+        <button class="icon-btn xs del" data-rm="${esc(it.id)}" data-storm-tip="${esc(t("tip_remove"))}">${SVG.x}</button>
       </div></td>`;
     }
     row += `</tr>`;
@@ -1873,9 +1969,10 @@
     const rawQ = state.queue || [];
     const totalSz = rawQ.reduce((s, i) => s + (i.sizeBytes || 0), 0);
     const activeSpeed = rawQ.reduce((s, i) => s + (i.status === "INSTALLING" ? Number(i.speedMbps || 0) : 0), 0);
-    if (activeSpeed > 0) {
+    if (activeSpeed > 0 || lastActiveSpeedNonZero) {
       speedHistory.push(activeSpeed);
       if (speedHistory.length > 32) speedHistory.shift();
+      lastActiveSpeedNonZero = activeSpeed > 0;
     }
     const hint = $("chartEmptyHint");
     if (hint) hint.classList.toggle("hidden", speedHistory.some(v => v > 0));
@@ -2024,9 +2121,9 @@
         if (!colHidden("status")) html += `<td class="c-center" data-label="${esc(t("col_status"))}">${statusCellHtml({ id: `__grp:${g.tid}`, status: g.st, progress: gProg, speedMbps: gSpeed, message: "" })}</td>`;
         if (!colHidden("actions")) {
           html += `<td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
-            <button class="icon-btn xs play" data-gstart="${esc(g.tid)}" title="${esc(t("tip_start_group"))}">${SVG.play}</button>
-            <button class="icon-btn xs pause" data-gpause="${esc(g.tid)}" title="${esc(t("tip_pause_group"))}">${SVG.pause}</button>
-            <button class="icon-btn xs cancel" data-gcancel="${esc(g.tid)}" title="${esc(t("tip_cancel_group"))}">${SVG.stop}</button>
+            <button class="icon-btn xs play" data-gstart="${esc(g.tid)}" data-storm-tip="${esc(t("tip_start_group"))}">${SVG.play}</button>
+            <button class="icon-btn xs pause" data-gpause="${esc(g.tid)}" data-storm-tip="${esc(t("tip_pause_group"))}">${SVG.pause}</button>
+            <button class="icon-btn xs cancel" data-gcancel="${esc(g.tid)}" data-storm-tip="${esc(t("tip_cancel_group"))}">${SVG.stop}</button>
           </div></td>`;
         }
         html += `</tr>`;
@@ -2260,10 +2357,32 @@
     ], mode, v => mode = v);
   }
 
-  function renderPipeline() {
+  function renderPipeline(forceRebuild = false) {
+    if (activePage !== "downloads" && !forceRebuild) {
+      pipelineDomDirty = true;
+      return;
+    }
     const tb = $("pipelineTbody");
+    if (!tb) return;
     const list = state.pipelineJobs || [];
-    if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("empty_pipeline"))}</td></tr>`; return; }
+    if (!list.length) {
+      lastPipelineStructSig = "empty";
+      tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("empty_pipeline"))}</td></tr>`;
+      return;
+    }
+    const structSig = list.map(j => `${j.id}:${j.stage || "queued"}:${j.error ? 1 : 0}:${j.deleteAfter ? 1 : 0}`).join("|");
+    if (!forceRebuild && structSig === lastPipelineStructSig && tb.querySelector("tr[data-pidx]")) {
+      list.forEach((j, idx) => {
+        const row = tb.querySelector(`tr[data-pidx="${idx}"]`);
+        if (!row) return;
+        const fill = row.querySelector(".prog-fill");
+        if (fill) fill.style.width = `${Math.min(100, j.progress || 0)}%`;
+        const meta = row.querySelector(".pipe-prog-meta");
+        if (meta) meta.textContent = `${fmtNum(j.progress || 0, 1)}% | ${fmtBytes(j.downloadedBytes)} / ${fmtBytes(j.totalBytes)}`;
+      });
+      return;
+    }
+    lastPipelineStructSig = structSig;
     tb.innerHTML = list.map((j, idx) => {
       const stage = String(j.stage || "queued");
       const isPaused = stage === "paused";
@@ -2273,30 +2392,30 @@
       let acts = "";
       if (isTerminal) {
         acts = `<div class="act-row">
-          ${dirPath ? `<button class="icon-btn xs" data-oj="${esc(dirPath)}" title="${esc(t("tip_open_folder"))}">${SVG.folder}</button>` : ""}
-          <button class="icon-btn xs del" data-dj="${esc(j.id)}" title="${esc(t("tip_remove"))}">${SVG.trash}</button>
+          ${dirPath ? `<button class="icon-btn xs" data-oj="${esc(dirPath)}" data-storm-tip="${esc(t("tip_open_folder"))}">${SVG.folder}</button>` : ""}
+          <button class="icon-btn xs del" data-dj="${esc(j.id)}" data-storm-tip="${esc(t("tip_remove"))}">${SVG.trash}</button>
         </div>`;
       } else if (isPaused) {
         acts = `<div class="act-row">
-          <button class="icon-btn xs play" data-rj="${esc(j.id)}" title="${esc(t("tip_resume"))}">${SVG.play}</button>
-          <button class="icon-btn xs del" data-cj="${esc(j.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+          <button class="icon-btn xs play" data-rj="${esc(j.id)}" data-storm-tip="${esc(t("tip_resume"))}">${SVG.play}</button>
+          <button class="icon-btn xs del" data-cj="${esc(j.id)}" data-storm-tip="${esc(t("tip_cancel"))}">${SVG.stop}</button>
         </div>`;
       } else if (["queued", "downloading"].includes(stage)) {
         acts = `<div class="act-row">
-          <button class="icon-btn xs pause" data-pj="${esc(j.id)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
-          <button class="icon-btn xs del" data-cj="${esc(j.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+          <button class="icon-btn xs pause" data-pj="${esc(j.id)}" data-storm-tip="${esc(t("tip_pause"))}">${SVG.pause}</button>
+          <button class="icon-btn xs del" data-cj="${esc(j.id)}" data-storm-tip="${esc(t("tip_cancel"))}">${SVG.stop}</button>
         </div>`;
       } else {
         acts = `<div class="act-row">
-          <button class="icon-btn xs del" data-cj="${esc(j.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+          <button class="icon-btn xs del" data-cj="${esc(j.id)}" data-storm-tip="${esc(t("tip_cancel"))}">${SVG.stop}</button>
         </div>`;
       }
       return `
-      <tr data-pidx="${idx}" title="${esc(t("dblclick_open_hint"))}">
+      <tr data-pidx="${idx}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <td class="col-title" data-label="${esc(t("col_task"))}"><b>${esc(j.title)}</b>${j.error ? `<div style="color:var(--err);font-size:10.5px">${esc(j.error)}</div>` : ""}</td>
         <td class="c-center" data-label="${esc(t("col_source"))}"><span class="badge">${esc(j.source)}</span></td>
         <td class="c-center" data-label="${esc(t("col_stage"))}"><span class="badge ${badgeCls}">${esc(stageLabel(stage))}</span></td>
-        <td style="width:190px" data-label="${esc(t("col_progress"))}"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, j.progress || 0)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${fmtNum(j.progress || 0, 1)}% | ${fmtBytes(j.downloadedBytes)} / ${fmtBytes(j.totalBytes)}</div></td>
+        <td style="width:190px" data-label="${esc(t("col_progress"))}"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, j.progress || 0)}%"></div></div><div class="muted mono c-center pipe-prog-meta" style="font-size:10px">${fmtNum(j.progress || 0, 1)}% | ${fmtBytes(j.downloadedBytes)} / ${fmtBytes(j.totalBytes)}</div></td>
         <td class="c-center" data-label="${esc(t("col_autodel"))}">${j.deleteAfter ? esc(t("yes")) : esc(t("no"))}</td>
         <td class="c-center nowrap" data-label="${esc(t("col_actions"))}">${acts}</td>
       </tr>`;
@@ -2393,17 +2512,17 @@
     }
     const shown = list.slice(0, 80);
     tb.innerHTML = shown.map((it, i) => `
-      <tr data-stidx="${i}" title="${esc(t("dblclick_open_hint"))}">
+      <tr data-stidx="${i}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <td class="col-title" data-label="${esc(t("col_title"))}"><b>${esc(it.name)}</b><div class="muted mono" style="font-size:10px">${esc(it.state)} | ${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.sizeBytes)}</div></td>
         <td data-label="${esc(t("col_progress"))}"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, Number(it.progress || 0)).toFixed(1)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${fmtNum(Number(it.progress || 0), 1)}%</div></td>
         <td class="c-center mono nowrap" data-label="${esc(t("st_col_speed"))}">${it.dlSpeed > 0 ? fmtBytes(it.dlSpeed) + "/s" : "-"}</td>
         <td class="c-center" data-label="${esc(t("col_cat"))}"><span class="badge xs">${esc(it.category || "-")}</span></td>
         <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
-          <button class="icon-btn xs pause" data-sta="pause" data-sth="${esc(it.hash)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
-          <button class="icon-btn xs play" data-sta="resume" data-sth="${esc(it.hash)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
+          <button class="icon-btn xs pause" data-sta="pause" data-sth="${esc(it.hash)}" data-storm-tip="${esc(t("tip_pause"))}">${SVG.pause}</button>
+          <button class="icon-btn xs play" data-sta="resume" data-sth="${esc(it.hash)}" data-storm-tip="${esc(t("tip_start"))}">${SVG.play}</button>
           <button class="btn xs" data-sta="boost_trackers" data-sth="${esc(it.hash)}">${esc(t("st_boost"))}</button>
           <button class="btn xs ok" data-stimp="${i}">${esc(t("st_import_pkg"))}</button>
-          <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" title="${esc(t("btn_delete"))}">${SVG.trash}</button>
+          <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" data-storm-tip="${esc(t("btn_delete"))}">${SVG.trash}</button>
         </div></td>
       </tr>`).join("");
     const importStItem = async it => {
@@ -2463,7 +2582,7 @@
           <button class="btn xs primary" data-gh-inj="${esc(b.path)}">${esc(t("gh_send_btn"))}</button>
           <button class="btn xs" data-gh-exp="${esc(b.path)}">${esc(t("gh_save_bin"))}</button>
         </div>`).join("");
-      return `<tr data-ghidx="${list.indexOf(rel)}" title="${esc(t("dblclick_send_hint"))}">
+      return `<tr data-ghidx="${list.indexOf(rel)}" data-storm-tip="${esc(t("dblclick_send_hint"))}">
         <td class="c-center mono" data-label="${esc(t("col_ver"))}"><b>${esc(rel.version)}</b></td>
         <td class="c-center mono nowrap" data-label="${esc(t("col_date"))}">${esc(fmtDt(rel.publishedAt))}</td>
         <td class="c-center" data-label="${esc(t("col_cat"))}"><span class="badge xs ${rel.prerelease ? "amber" : "ok"}">${esc(rel.prerelease ? t("gh_beta") : t("gh_stable"))}</span></td>
@@ -2472,8 +2591,8 @@
         <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${rel.assetSize > 0 ? fmtBytes(rel.assetSize) : "-"}</td>
         <td class="c-center" data-label="${esc(t("gh_col_payloads"))}">${binsHtml ? `<div class="gh-bins">${binsHtml}</div>` : `<span class="muted">-</span>`}</td>
         <td class="c-center nowrap" data-label="${esc(t("col_actions"))}">
-          <button class="btn sm ${isKofi ? "warn" : "primary"}" data-gh-dl="${esc(rel.tag)}" data-gh-src="${esc(rel.source || "github")}" data-gh-url="${esc(rel.downloadUrl || rel.htmlUrl)}" data-gh-name="${esc(rel.assetName)}" title="${isKofi ? esc(t("gh_kofi_popup_tip")) : ""}">${SVG.dl} ${esc(isKofi ? "Ko-fi" : t("gh_dl_btn"))}</button>
-          <button class="btn sm" data-gh-ext="${esc(rel.htmlUrl)}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
+          <button class="btn sm ${isKofi ? "warn" : "primary"}" data-gh-dl="${esc(rel.tag)}" data-gh-src="${esc(rel.source || "github")}" data-gh-url="${esc(rel.downloadUrl || rel.htmlUrl)}" data-gh-name="${esc(rel.assetName)}" data-storm-tip="${isKofi ? esc(t("gh_kofi_popup_tip")) : ""}">${SVG.dl} ${esc(isKofi ? "Ko-fi" : t("gh_dl_btn"))}</button>
+          <button class="btn sm" data-gh-ext="${esc(rel.htmlUrl)}" data-storm-tip="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
         </td>
       </tr>`;
     }).join("");
@@ -2585,8 +2704,8 @@
       return `${x._resolvedTitle} ${x.gameName} ${x.titleId} ${x.fileName}`.toLowerCase().includes(q);
     });
     if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
-    const shown = list.slice(0, 150);
-    tb.innerHTML = shown.map((x, i) => `<tr data-ghridx="${i}" title="${esc(t("dblclick_send_hint"))}">
+    const shown = list;
+    tb.innerHTML = shown.map((x, i) => `<tr data-ghridx="${i}" data-storm-tip="${esc(t("dblclick_send_hint"))}">
       <td class="c-center" data-label="${esc(t("col_cat"))}"><span class="badge xs ${x.kind === "patch" ? "cyan" : "amber"}">${esc(x.kind === "patch" ? t("gh_kind_patch") : t("gh_kind_cheat"))}</span></td>
       <td class="col-title" data-label="${esc(t("col_game"))}"><b>${esc(x._resolvedTitle)}</b>${x.has60fpsHint ? ' <span class="badge xs ok">60 FPS</span>' : ""}${x.fileName && x._resolvedTitle !== x.fileName ? `<div class="muted mono" style="font-size:10.2px">${esc(x.fileName)}</div>` : ""}</td>
       <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(x.titleId || "-")}</td>
@@ -2636,7 +2755,7 @@
   function renderGhPluginsList(list) {
     const box = $("ghPluginsList");
     if (!box) return;
-    box.innerHTML = list.map((p, i) => `<button class="btn xs" data-plgi="${i}" title="${esc(p.description || p.fileName)}">${esc(t("gh_plg_install"))}: ${esc(p.fileName)}</button>`).join("");
+    box.innerHTML = list.map((p, i) => `<button class="btn xs" data-plgi="${i}" data-storm-tip="${esc(p.description || p.fileName)}">${esc(t("gh_plg_install"))}: ${esc(p.fileName)}</button>`).join("");
     box.querySelectorAll("[data-plgi]").forEach(b => b.onclick = async () => {
       const p = list[Number(b.dataset.plgi)];
       if (!p) return;
@@ -2783,14 +2902,14 @@
       const isPkg = !e.isDir && /\.pkg$/i.test(e.name);
       const ico = e.isDir ? SVG.folder : isPkg ? SVG.pkg : SVG.file;
       const hint = (e.isDir || isImg) ? t("dblclick_open_hint") : t("dblclick_send_hint");
-      return `<tr data-lidx="${idx}" title="${esc(hint)}">
+      return `<tr data-lidx="${idx}" data-storm-tip="${esc(hint)}">
         <td class="col-title" data-label="${esc(t("col_name"))}"><span style="display:inline-flex;align-items:center;gap:6px">${ico}<b>${esc(e.name)}</b></span></td>
         <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${e.isDir ? "-" : fmtBytes(e.size)}</td>
         <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
           ${e.isDir ? `<button class="btn xs" data-lopen="${esc(e.path)}">${esc(t("btn_open"))}</button>` : ""}
           ${isImg ? `<button class="btn xs" data-limg="${esc(e.path)}">${esc(t("ftp_preview"))}</button>` : ""}
-          ${isPkg ? `<button class="btn xs ok" data-lpkg="${esc(e.path)}" title="${esc(t("dblclick_send_hint"))}">PKG</button>` : ""}
-          ${!e.isDir ? `<button class="icon-btn xs" data-lup="${esc(e.path)}" title="PS4">${SVG.arrowRight}</button>` : ""}
+          ${isPkg ? `<button class="btn xs ok" data-lpkg="${esc(e.path)}" data-storm-tip="${esc(t("dblclick_send_hint"))}">PKG</button>` : ""}
+          ${!e.isDir ? `<button class="icon-btn xs" data-lup="${esc(e.path)}" data-storm-tip="PS4">${SVG.arrowRight}</button>` : ""}
         </div></td>
       </tr>`;
     }).join("") || `<tr><td colspan="3" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
@@ -2845,14 +2964,14 @@
     tb.innerHTML = list.map((e, idx) => {
       const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
       const ico = e.isDir ? SVG.folder : /\.pkg$/i.test(e.name) ? SVG.pkg : SVG.file;
-      return `<tr data-fidx="${idx}" title="${esc(t("dblclick_open_hint"))}">
+      return `<tr data-fidx="${idx}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <td class="col-title" data-label="${esc(t("col_name"))}"><span style="display:inline-flex;align-items:center;gap:6px">${ico}<b>${esc(e.name)}</b></span></td>
         <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${e.isDir ? "-" : fmtBytes(e.size)}</td>
         <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
           ${e.isDir ? `<button class="btn xs" data-fopen="${esc(e.path)}">${esc(t("btn_open"))}</button>` : ""}
           ${isImg ? `<button class="btn xs" data-fimg="${esc(e.path)}">${esc(t("ftp_preview"))}</button>` : ""}
-          ${!e.isDir ? `<button class="icon-btn xs" data-fdl="${esc(e.path)}" title="PC">${SVG.arrowLeft}</button>` : ""}
-          <button class="icon-btn xs del" data-fdel="${esc(e.path)}" data-fdir="${e.isDir}" title="${esc(t("btn_delete"))}">${SVG.x}</button>
+          ${!e.isDir ? `<button class="icon-btn xs" data-fdl="${esc(e.path)}" data-storm-tip="PC">${SVG.arrowLeft}</button>` : ""}
+          <button class="icon-btn xs del" data-fdel="${esc(e.path)}" data-fdir="${e.isDir}" data-storm-tip="${esc(t("btn_delete"))}">${SVG.x}</button>
         </div></td>
       </tr>`;
     }).join("") || `<tr><td colspan="3" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
@@ -2972,7 +3091,8 @@
     const badge = $("rtStatusBadge");
     if (badge) {
       const cnt = Number(rtIndexTotal || state.rutrackerIndexCount || 0);
-      badge.textContent = rtIsLive ? t("rt_status_live") : `${t("rt_status_index")}: ${cnt}`;
+      const cntFmt = String(cnt).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+      badge.textContent = rtIsLive ? t("rt_status_live") : `${t("rt_status_index")}: ${cntFmt}`;
       badge.className = `badge xs ${rtIsLive ? "ok" : "cyan"}`;
     }
     const pageSize = getRtPageSize();
@@ -2987,10 +3107,10 @@
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
       } else {
         grid.innerHTML = slice.map((h, i) => `
-        <div class="game-card rt-card" data-rtidx="${i}" title="${esc(t("dblclick_send_hint"))}">
+        <div class="game-card rt-card" data-rtidx="${i}" data-storm-tip="${esc(t("dblclick_send_hint"))}">
           <img class="game-cover" src="${esc(rtCoverUrl(h))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
           <div class="game-body">
-            <div class="game-title" title="${esc(h.title)}">${esc(h.title)}</div>
+            <div class="game-title" data-storm-tip="${esc(h.title)}">${esc(h.title)}</div>
             <div class="game-meta">
               ${h.titleId ? `<span class="badge xs">${esc(h.titleId)}</span>` : ""}
               ${h.firmware ? `<span class="badge xs cyan">${esc(h.firmware)}</span>` : ""}
@@ -2999,9 +3119,9 @@
               <span class="badge xs">${esc(t("rt_col_seeds"))}: ${h.seeds || 0}</span>
             </div>
             <div class="rt-card-actions">
-              <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}" aria-label="${esc(t("rt_send_st"))}">${SVG.bolt}</button>
+              <button class="btn xs primary" data-rt-st="${i}" data-storm-tip="${esc(t("rt_send_st"))}" aria-label="${esc(t("rt_send_st"))}">${SVG.bolt}</button>
               <button class="btn xs grow" data-rt-dl="${i}">${esc(t("download"))}</button>
-              <button class="icon-btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
+              <button class="icon-btn xs" data-rt-open="${esc(h.url)}" data-storm-tip="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
             </div>
           </div>
         </div>`).join("");
@@ -3012,7 +3132,7 @@
         tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
       } else {
         tb.innerHTML = slice.map((h, i) => `
-        <tr data-rtidx="${i}" title="${esc(t("dblclick_send_hint"))}">
+        <tr data-rtidx="${i}" data-storm-tip="${esc(t("dblclick_send_hint"))}">
           <td class="col-title" data-label="${esc(t("col_title"))}"><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
           <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(h.titleId || "-")}</td>
           <td class="c-center mono" data-label="${esc(t("col_fw"))}">${esc(h.firmware || "-")}</td>
@@ -3020,9 +3140,9 @@
           <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
           <td class="c-center mono" data-label="${esc(t("rt_col_seeds"))}">${h.seeds || 0}</td>
           <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
-            <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}" aria-label="${esc(t("rt_send_st"))}">${SVG.bolt}</button>
+            <button class="btn xs primary" data-rt-st="${i}" data-storm-tip="${esc(t("rt_send_st"))}" aria-label="${esc(t("rt_send_st"))}">${SVG.bolt}</button>
             <button class="btn xs" data-rt-dl="${i}">${esc(t("download"))}</button>
-            <button class="icon-btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
+            <button class="icon-btn xs" data-rt-open="${esc(h.url)}" data-storm-tip="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
           </div></td>
         </tr>`).join("");
         bindRtActionButtons(tb, slice);
@@ -3137,7 +3257,7 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("fpkgi_empty"))}</div>`;
     } else {
       grid.innerHTML = slice.map((g, i) => `
-      <div class="game-card" data-fpi="${i}" title="${esc(t("dblclick_send_hint"))}">
+      <div class="game-card" data-fpi="${i}" data-storm-tip="${esc(t("dblclick_send_hint"))}">
         <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
         <div class="game-body">
           <div class="game-title">${esc(g.title)}</div>
@@ -3230,7 +3350,7 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
     } else {
       grid.innerHTML = slice.map((g, i) => `
-      <div class="game-card" data-purl="${esc(g.url)}" data-ptitle="${esc(g.title)}" title="${esc(t("dblclick_open_hint"))}">
+      <div class="game-card" data-purl="${esc(g.url)}" data-ptitle="${esc(g.title)}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <img class="game-cover" src="${esc(proxyCover(activePortal, g.coverUrl))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
         <div class="game-body">
           <div class="game-title">${esc(g.title)}</div>
@@ -3369,8 +3489,11 @@
   }
 
   async function openPortalDetail(url, gameTitle = "") {
-    openModal(gameTitle || t("msg_loading_portal"), `<div class="muted">${esc(t("msg_loading_portal"))}</div>`);
+    const seq = ++portalDetailSeq;
+    openModal(gameTitle || t("msg_loading_portal"), `<div class="storm-skeleton" style="height:24px;margin-bottom:8px"></div><div class="muted">${esc(t("msg_loading_portal"))}</div>`);
     const r = await ipc("portal_detail", { site: activePortal, url });
+    const modalBack = $("modalBackdrop");
+    if (seq !== portalDetailSeq || (modalBack && modalBack.classList.contains("hidden"))) return;
     if (!r.ok) { openModal(t("st_ERROR"), `<div style="color:var(--err)">${esc(localizeError(r.error))}</div>`); return; }
     const d = r.data;
     if (d.needsAuth) { closeModal(); showPshomeAuthModal(); return; }
@@ -3400,7 +3523,7 @@
       const rows = entries.map(({ l, i }) => {
         const isTorrent = l.kind === "magnet" || l.kind === "torrent";
         const isPage = l.kind === "page";
-        return `<div class="portal-link-row" data-plrow="${i}" title="${esc(t("dblclick_send_hint"))}">
+        return `<div class="portal-link-row" data-plrow="${i}" data-storm-tip="${esc(t("dblclick_send_hint"))}">
           <div class="portal-link-copy" style="flex:1;min-width:0;display:flex;align-items:flex-start;gap:8px;cursor:pointer">
             ${isPage ? "" : `<input type="checkbox" class="pl-chk" data-plidx="${i}" data-gidx="${gIdx}" checked style="margin-top:2px"/>`}
             <div style="min-width:0;flex:1">
@@ -3414,9 +3537,9 @@
             </div>
           </div>
           <div style="display:flex;gap:6px;flex-shrink:0">
-            ${isTorrent ? `<button class="btn sm ok" data-st-idx="${i}" title="${esc(t("rt_send_st"))}">STORM TORRENT</button>` : ""}
+            ${isTorrent ? `<button class="btn sm ok" data-st-idx="${i}" data-storm-tip="${esc(t("rt_send_st"))}">STORM TORRENT</button>` : ""}
             <button class="btn sm primary" data-dl-idx="${i}">${esc(t("download"))}</button>
-            <button class="icon-btn" data-ext-idx="${i}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
+            <button class="icon-btn" data-ext-idx="${i}" data-storm-tip="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
           </div>
         </div>`;
       }).join("");
@@ -3435,7 +3558,8 @@
         label: t("portal_dl_selected"),
         cls: "primary",
         onClick: async () => {
-          const picked = Array.from(document.querySelectorAll(".pl-chk:checked"))
+          const scope = $("modalBody") || document;
+          const picked = Array.from(scope.querySelectorAll(".pl-chk:checked"))
             .map(ch => allLinks[Number(ch.dataset.plidx)])
             .filter(l => l && l.kind !== "page")
             .map(l => ({ url: l.url, kind: l.kind, label: l.label }));
@@ -3460,8 +3584,9 @@
       ${hasMultiParts ? `<div class="muted" style="font-size:11.2px;padding:4px 8px;border-radius:8px;background:rgba(var(--accent-rgb),.12);border:1px solid var(--border)">${esc(t("portal_parts_hint"))}</div>` : ""}
       ${groupsHtml}
     `, buttons);
-    document.querySelectorAll("[data-ext-idx]").forEach(b => b.onclick = () => ipc("open_external", { url: allLinks[Number(b.dataset.extIdx)].url }));
-    document.querySelectorAll("[data-st-idx]").forEach(b => b.onclick = async () => {
+    const mBody = $("modalBody") || document;
+    mBody.querySelectorAll("[data-ext-idx]").forEach(b => b.onclick = () => ipc("open_external", { url: allLinks[Number(b.dataset.extIdx)].url }));
+    mBody.querySelectorAll("[data-st-idx]").forEach(b => b.onclick = async () => {
       const l = allLinks[Number(b.dataset.stIdx)];
       const r2 = await ipc("storm_torrent_add", { url: l.url, title: d.title, source: activePortal });
       if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${d.title}`); closeModal(); switchPage("downloads"); }
@@ -3496,13 +3621,13 @@
     if (!tb) return;
     if (!savesCache.length) { tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("empty_saves"))}</td></tr>`; return; }
     tb.innerHTML = savesCache.map((s, i) => `
-      <tr data-sidx="${i}" title="${esc(t("dblclick_open_hint"))}">
+      <tr data-sidx="${i}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <td class="c-center"><input type="checkbox" class="s-chk" data-idx="${i}"/></td>
         <td class="c-center" data-label="${esc(t("col_cover"))}"><img class="pkg-icon" src="${esc(s.iconUrl)}" decoding="async" onerror="this.src='/assets/icon_128.png'"/></td>
         <td class="col-title" data-label="${esc(t("col_game"))}"><b>${esc(s.gameTitle)}</b></td>
         <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(s.titleId)}</td>
         <td class="c-center" data-label="${esc(t("col_user"))}"><b>${esc(s.username)}</b><div class="muted mono" style="font-size:10.5px">${esc(s.accountId || "-")} (${esc(s.userId)})</div></td>
-        <td class="c-center" data-label="${esc(t("col_keystone"))}">${s.hasKeystone ? `<span class="badge xs ok" title="${esc(s.keystoneSha256 || "")}">${esc(t("ks_present"))}</span>` : `<span class="badge xs amber">${esc(t("ks_missing"))}</span>`}</td>
+        <td class="c-center" data-label="${esc(t("col_keystone"))}">${s.hasKeystone ? `<span class="badge xs ok" data-storm-tip="${esc(s.keystoneSha256 || "")}">${esc(t("ks_present"))}</span>` : `<span class="badge xs amber">${esc(t("ks_missing"))}</span>`}</td>
         <td class="c-center mono" data-label="${esc(t("col_files"))}">${s.fileCount}</td>
         <td class="c-center mono" data-label="${esc(t("col_size"))}">${fmtBytes(s.sizeBytes)}</td>
         <td class="c-center mono nowrap" data-label="${esc(t("col_date"))}">${esc(fmtDt(s.modified))}</td>
@@ -3566,8 +3691,8 @@
       : (!fw.supported
         ? `<span class="badge xs">N/A</span>`
         : (fwNeedsFix
-          ? `<span class="badge xs amber" title="${esc(fw.summary || "")}">${esc(t("diag_fw_warn"))}</span>`
-          : `<span class="badge xs ok" title="${esc(fw.summary || "")}">${esc(t("diag_fw_ok"))}</span>`));
+          ? `<span class="badge xs amber" data-storm-tip="${esc(fw.summary || "")}">${esc(t("diag_fw_warn"))}</span>`
+          : `<span class="badge xs ok" data-storm-tip="${esc(fw.summary || "")}">${esc(t("diag_fw_ok"))}</span>`));
 
     const probe = d && d.ps4ToPcProbe;
     const probeBadge = !probe
@@ -3576,7 +3701,7 @@
         ? `<span class="badge xs ok">${esc(t("diag_reachable"))} (${probe.rttMs || 0} ms)</span>`
         : (!probe.supported
           ? `<span class="badge xs">${esc(t("diag_untested"))}</span>`
-          : `<span class="badge xs err" title="${esc(probe.targetUrl || "")}">${esc(t("diag_blocked"))}</span>`));
+          : `<span class="badge xs err" data-storm-tip="${esc(probe.targetUrl || "")}">${esc(t("diag_blocked"))}</span>`));
 
     const healthParts = [];
     if (d && typeof d.hasGraphics === "boolean") {
@@ -3645,7 +3770,7 @@
     const list = Array.isArray(apps) ? apps : [];
     tb.innerHTML = list.map(a => {
       const tid = a.titleId || a.title_id || "";
-      return `<tr data-atid="${esc(tid)}" title="${esc(t("dblclick_open_hint"))}">
+      return `<tr data-atid="${esc(tid)}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <td class="col-title" data-label="${esc(t("col_game"))}"><b>${esc(a.title)}</b>${a.hasPatch ? ` <span class="badge xs cyan">PATCH</span>` : ""}</td>
         <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(tid)}</td>
         <td class="c-center mono" data-label="${esc(t("col_ver"))}">${esc(a.version || "1.00")}</td>
@@ -3733,7 +3858,7 @@
     if (!selectedUsbDrive || !usbDrivesCache.some(d => d.path === selectedUsbDrive)) {
       selectedUsbDrive = usbDrivesCache[0].path;
     }
-    box.innerHTML = usbDrivesCache.map(d => `<button type="button" class="hyp-opt-btn ${d.path === selectedUsbDrive ? "active" : ""}" data-usb="${esc(d.path)}" title="${esc(t("dblclick_open_hint"))}">${esc(d.path)} ${esc(d.label || "")} (${esc(d.fsType)} | ${fmtBytes(d.freeBytes)})</button>`).join("");
+    box.innerHTML = usbDrivesCache.map(d => `<button type="button" class="hyp-opt-btn ${d.path === selectedUsbDrive ? "active" : ""}" data-usb="${esc(d.path)}" data-storm-tip="${esc(t("dblclick_open_hint"))}">${esc(d.path)} ${esc(d.label || "")} (${esc(d.fsType)} | ${fmtBytes(d.freeBytes)})</button>`).join("");
     box.querySelectorAll("[data-usb]").forEach(b => {
       bindDoubleAction(b, () => {
         selectedUsbDrive = b.dataset.usb;
@@ -3820,16 +3945,16 @@
     $("updBtnGo").onclick = () => {
       $("updBtnGo").disabled = true;
       if ($("updProgWrap")) $("updProgWrap").classList.remove("hidden");
-      ipc("download_update", { url: u.downloadUrl, assetName: u.assetName });
+      ipc("download_update", { url: u.downloadUrl, assetName: u.assetName, sha256: u.sha256 || "" });
     };
     $("updBtnLater").onclick = closeModal;
     $("updBtnSkip").onclick = () => { ipc("save_settings", { skippedVersion: u.latestVersion }); closeModal(); };
     $("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
   }
 
-  // ---------- Canonical Settings & About (STORM MONOLITH - Law 66 KPI Grid) ----------
+  // ---------- Canonical Settings & About (STORM PRISM - Law 66 KPI Grid) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.7.0";
+    const ver = state.version || "2.8.0";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     $("aboutVer").textContent = ver;
@@ -3839,9 +3964,34 @@
       [t("about_engine"), isAndroid ? "Rust + Android WebView" : "Rust + WebView2", false],
       [t("about_mode"), modeLabel, false],
       [t("about_security"), isAndroid ? "Android Sandbox + .bak" : "Windows DPAPI + .bak", false],
-      [tr("about_design_system", "Design system"), "STORM MONOLITH", false],
+      [tr("about_design_system", "Design system"), "STORM PRISM", false],
       [t("ft_http"), `${state.httpServerPort || telemetry.httpServerPort || 0} (${telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-"})`, true, true],
     ].map(([k, v, mono, full]) => `<div class="about-sys-row hv-facet-field"${full ? ' style="grid-column:1 / -1"' : ""}><span class="about-sys-lbl hv-field-label">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
+  }
+
+  function renderSenderDropdowns() {
+    const s = state.settings || {};
+    renderDropdown("ddTransportWrap", [
+      { value: "auto", label: t("auto_transport") },
+      { value: "storm", label: "STORM (12813)" },
+      { value: "pkgflow", label: "PackageFlow (12801)" },
+      { value: "rpi", label: "RPI (12800)" },
+      { value: "payload", label: "Payload (9090)" },
+      { value: "manual", label: t("manual_transport") },
+    ], s.transportMode || "auto", v => { state.settings.transportMode = v; renderQueue(); ipc("save_settings", { transportMode: v }); });
+
+    renderDropdown("ddPostQueueWrap", [
+      { value: "none", label: t("pq_none") },
+      { value: "notify_tv", label: t("pq_notify_tv") },
+      { value: "ps4_rest", label: t("pq_ps4_rest") },
+      { value: "pc_sleep", label: t("pq_pc_sleep") },
+    ], s.postQueueAction || "none", v => { state.settings.postQueueAction = v; ipc("save_settings", { postQueueAction: v }); });
+
+    renderDropdown("ddSortWrap", [
+      { value: "default", label: t("sort_default") }, { value: "title", label: t("sort_title") },
+      { value: "size", label: t("sort_size") }, { value: "type", label: t("sort_type") },
+      { value: "fw", label: t("sort_fw") }, { value: "status", label: t("sort_status") },
+    ], sortField, v => { sortField = v; renderQueue(); });
   }
 
   function renderSettingsControls() {
@@ -3849,7 +3999,14 @@
     const osCode = detectOsLangFromState();
     const osPack = window.StormI18n.LANGS.find(l => l.code === osCode);
     const autoLabel = osPack ? `${t("lang_auto")} - ${osPack.name}` : t("lang_auto");
-    const langOpts = [{ value: "auto", label: autoLabel }].concat(window.StormI18n.LANGS.map(l => ({ value: l.code, label: l.name })));
+    const flagFn = (window.StormLanguageFlags && typeof window.StormLanguageFlags.renderLanguageFlag === "function")
+      ? code => window.StormLanguageFlags.renderLanguageFlag(code, 18, 12)
+      : (window.StormLanguageFlags && typeof window.StormLanguageFlags.svg === "function" ? code => window.StormLanguageFlags.svg(code) : () => "");
+    const langOpts = [{ value: "auto", label: autoLabel, iconHtml: flagFn("auto") }].concat(window.StormI18n.LANGS.map(l => ({
+      value: l.code,
+      label: l.name,
+      iconHtml: flagFn(l.code),
+    })));
     renderDropdown("setLang", langOpts, s.language || "auto", v => {
       state.settings.language = v;
       applyThemeSettings(); renderQueue(); renderPipeline(); renderSettingsControls();
@@ -3866,6 +4023,8 @@
       if (activePage === "console" && activeConsoleTab === "ghhub") loadStormBgDaemonStatus();
       ipc("save_settings", { language: v });
       if (window.StormTour && window.StormTour.isActive()) window.StormTour.renderStep();
+    }, "", "", {
+      onPreview: v => updateAppearancePreview(v == null ? null : { language: v === "auto" ? detectOsLangFromState() : v }),
     });
 
     const scaleOpts = [
@@ -3880,9 +4039,11 @@
       else { state.settings.uiScaleMode = "manual"; state.settings.uiScale = Number(v); }
       applyThemeSettings();
       ipc("save_settings", { uiScaleMode: state.settings.uiScaleMode, uiScale: state.settings.uiScale });
+    }, "", "", {
+      onPreview: v => updateAppearancePreview(v == null ? null : { uiScale: v === "auto" ? "auto" : (Number(v) / 100) }),
     });
 
-    // 13 canonical non-translatable ALL CAPS STORM MONOLITH theme tiles (Uniform 3-Line Auto-Sizing Grid)
+    // 13 canonical non-translatable ALL CAPS STORM PRISM theme tiles (Uniform 3-Line Auto-Sizing Grid)
     const tc = $("themeChips");
     const curTheme = normalizeTheme(s.theme);
     tc.innerHTML = THEMES.map(([id, label, pal]) => `<button type="button" class="hv-facet-field hv-icon-tile theme-chip ${curTheme === id ? "selected active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span class="hv-icon-label-slot"><span class="hv-icon-label">${label}</span></span></button>`).join("");
@@ -3901,7 +4062,7 @@
     // 13 circular accent dots with live preview
     const ad = $("accentDots");
     const curAcc = normalizeAccent(s.accent);
-    ad.innerHTML = ACCENTS.map(c => `<button type="button" class="accent-dot ${curAcc === c ? "active" : ""}" style="background:${c}" data-acc="${c}" title="${c}"></button>`).join("");
+    ad.innerHTML = ACCENTS.map(c => `<button type="button" class="accent-dot ${curAcc === c ? "active" : ""}" style="background:${c}" data-acc="${c}" data-storm-tip="${c}"></button>`).join("");
     ad.querySelectorAll("[data-acc]").forEach(el => {
       el.onclick = () => { state.settings.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: state.settings.accent }); };
       el.onpointerenter = () => updateAppearancePreview({ accent: el.dataset.acc });
@@ -3926,35 +4087,54 @@
       if (!fp._hvObserved) { fp._hvObserved = true; window.StormUniformIconGrid.observe(fp, { maxLines: 3, minContentWidth: 96 }); }
     }
 
-    // STORM MONOLITH: Navigation Structure (5), Layout View (4), Icon Pack (5)
+    // STORM PRISM: Navigation Structure (5), Layout View (4), Icon Pack (8) with live swatches & DEF-047 hover preview
+    const lp = window.StormLivePreview;
     const nsEl = $("navStructureGrid");
     if (nsEl) {
       const curNs = normalizeNavStruct(s.navStructure);
-      nsEl.innerHTML = NAV_STRUCTS.map(n => `<button type="button" class="hyp-opt-btn ${curNs === n.id ? "active" : ""}" data-ns="${n.id}">${esc(t(n.key))}</button>`).join("");
-      nsEl.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => {
-        state.settings.navStructure = b.dataset.ns;
-        applyThemeSettings(); renderSettingsControls();
-        ipc("save_settings", { navStructure: state.settings.navStructure });
+      nsEl.innerHTML = NAV_STRUCTS.map(n => `<button type="button" class="hyp-opt-btn hyp-ns-card ${curNs === n.id ? "active" : ""}" data-ns="${n.id}">${(lp && lp.renderStructWireframe) ? lp.renderStructWireframe(n.id) : ""}<span>${esc(t(n.key))}</span></button>`).join("");
+      nsEl.querySelectorAll("[data-ns]").forEach(b => {
+        b.onclick = () => {
+          state.settings.navStructure = b.dataset.ns;
+          applyThemeSettings(); renderSettingsControls();
+          ipc("save_settings", { navStructure: state.settings.navStructure });
+        };
+        b.onpointerenter = () => updateAppearancePreview({ navStructure: b.dataset.ns });
+        b.onfocus = () => updateAppearancePreview({ navStructure: b.dataset.ns });
+        b.onpointerleave = () => updateAppearancePreview(null);
+        b.onblur = () => updateAppearancePreview(null);
       });
     }
     const lvEl = $("layoutViewGrid");
     if (lvEl) {
       const curLv = normalizeLayoutView(s.layoutView);
-      lvEl.innerHTML = LAYOUT_VIEWS.map(v => `<button type="button" class="hyp-opt-btn ${curLv === v.id ? "active" : ""}" data-lv="${v.id}">${esc(t(v.key))}</button>`).join("");
-      lvEl.querySelectorAll("[data-lv]").forEach(b => b.onclick = () => {
-        state.settings.layoutView = b.dataset.lv;
-        applyThemeSettings(); renderSettingsControls();
-        ipc("save_settings", { layoutView: state.settings.layoutView });
+      lvEl.innerHTML = LAYOUT_VIEWS.map(v => `<button type="button" class="hyp-opt-btn hyp-lv-card ${curLv === v.id ? "active" : ""}" data-lv="${v.id}">${(lp && lp.renderViewWireframe) ? lp.renderViewWireframe(v.id) : ""}<span>${esc(t(v.key))}</span></button>`).join("");
+      lvEl.querySelectorAll("[data-lv]").forEach(b => {
+        b.onclick = () => {
+          state.settings.layoutView = b.dataset.lv;
+          applyThemeSettings(); renderSettingsControls();
+          ipc("save_settings", { layoutView: state.settings.layoutView });
+        };
+        b.onpointerenter = () => updateAppearancePreview({ layoutView: b.dataset.lv });
+        b.onfocus = () => updateAppearancePreview({ layoutView: b.dataset.lv });
+        b.onpointerleave = () => updateAppearancePreview(null);
+        b.onblur = () => updateAppearancePreview(null);
       });
     }
     const ipEl = $("iconPackGrid");
     if (ipEl) {
       const curIp = normalizeIconPack(s.iconPack);
-      ipEl.innerHTML = ICON_PACKS.map(p => `<button type="button" class="hyp-opt-btn ${curIp === p.id ? "active" : ""}" data-ip="${p.id}">${esc(t(p.key))}</button>`).join("");
-      ipEl.querySelectorAll("[data-ip]").forEach(b => b.onclick = () => {
-        state.settings.iconPack = b.dataset.ip;
-        applyThemeSettings(); renderSettingsControls();
-        ipc("save_settings", { iconPack: state.settings.iconPack });
+      ipEl.innerHTML = ICON_PACKS.map((p, i) => `<button type="button" class="hyp-opt-btn hyp-ip-card ${curIp === p.id ? "active" : ""}" data-ip="${p.id}">${(lp && lp.renderPackSwatches) ? lp.renderPackSwatches(p.id, 18) : ""}<span class="hyp-ip-lbl">${esc(`${i + 1}. ${(lp && lp.PACK_LABELS && lang() === "ru" && lp.PACK_LABELS[p.id]) ? lp.PACK_LABELS[p.id] : p.label.replace(/^\d+\.\s*/, "")}`)}</span></button>`).join("");
+      ipEl.querySelectorAll("[data-ip]").forEach(b => {
+        b.onclick = () => {
+          state.settings.iconPack = b.dataset.ip;
+          applyThemeSettings(); renderSettingsControls();
+          ipc("save_settings", { iconPack: state.settings.iconPack });
+        };
+        b.onpointerenter = () => updateAppearancePreview({ iconPack: b.dataset.ip });
+        b.onfocus = () => updateAppearancePreview({ iconPack: b.dataset.ip });
+        b.onpointerleave = () => updateAppearancePreview(null);
+        b.onblur = () => updateAppearancePreview(null);
       });
     }
     if ($("chkIconOnlyNav")) $("chkIconOnlyNav").checked = !!s.iconOnlyNav;
@@ -3965,27 +4145,7 @@
     if ($("setGlassEnabled")) $("setGlassEnabled").checked = s.glassEnabled !== false;
     if ($("setDotGridEnabled")) $("setDotGridEnabled").checked = s.dotGridEnabled !== false;
 
-    renderDropdown("ddTransportWrap", [
-      { value: "auto", label: t("auto_transport") },
-      { value: "storm", label: "STORM (12813)" },
-      { value: "pkgflow", label: "PackageFlow (12801)" },
-      { value: "rpi", label: "RPI (12800)" },
-      { value: "payload", label: "Payload (9090)" },
-      { value: "manual", label: t("manual_transport") },
-    ], s.transportMode || "auto", v => { state.settings.transportMode = v; renderQueue(); ipc("save_settings", { transportMode: v }); });
-
-    renderDropdown("ddPostQueueWrap", [
-      { value: "none", label: t("pq_none") },
-      { value: "notify_tv", label: t("pq_notify_tv") },
-      { value: "ps4_rest", label: t("pq_ps4_rest") },
-      { value: "pc_sleep", label: t("pq_pc_sleep") },
-    ], s.postQueueAction || "none", v => { state.settings.postQueueAction = v; ipc("save_settings", { postQueueAction: v }); });
-
-    renderDropdown("ddSortWrap", [
-      { value: "default", label: t("sort_default") }, { value: "title", label: t("sort_title") },
-      { value: "size", label: t("sort_size") }, { value: "type", label: t("sort_type") },
-      { value: "fw", label: t("sort_fw") }, { value: "status", label: t("sort_status") },
-    ], sortField, v => { sortField = v; renderQueue(); });
+    renderSenderDropdowns();
 
     renderDropdown("ddProfileWrap", [
       { value: "turbo", label: t("prof_turbo") }, { value: "balanced", label: t("prof_balanced") }, { value: "eco", label: t("prof_eco") },
@@ -4026,7 +4186,7 @@
       if (lblId && $(lblId)) $(lblId).textContent = `${val}${suffix}`;
     };
     setRangeSafe("setGlassBlur", glassBlur, "valGlassBlur", "px");
-    setRangeSafe("rngFanThreshold", s.fanThresholdC || 70, "lblFanVal", " C");
+    setRangeSafe("rngFanThreshold", s.fanThresholdC || 70, "lblFanVal", " \u00b0C");
     setRangeSafe("rngConns", s.httpConnections || 16, "lblConnsVal");
     setRangeSafe("rngBpMaxMb", s.autoBackportMaxMb || 25, "lblBpMaxMbVal");
     setRangeSafe("rngConcurrent", s.concurrentInstalls || 1, "lblConcurrentVal");
@@ -4111,8 +4271,9 @@
     if (typeof state.settings.glassEnabled !== "boolean") state.settings.glassEnabled = true;
     if (typeof state.settings.dotGridEnabled !== "boolean") state.settings.dotGridEnabled = true;
     if (typeof state.settings.groupByGame === "boolean") groupByGame = state.settings.groupByGame;
+    const settingsAppearanceOnly = { ...state.settings, consoles: undefined };
     const settingsSig = JSON.stringify([
-      state.settings,
+      settingsAppearanceOnly,
       state.resolvedLanguage,
       state.osLanguage,
       state.pshomeLoggedIn,
@@ -4122,12 +4283,19 @@
     if (settingsChanged) {
       lastSettingsSig = settingsSig;
       applyThemeSettings();
-      renderSettingsControls();
+      renderSenderDropdowns();
+      if (activePage === "settings") {
+        settingsDomDirty = false;
+        renderSettingsControls();
+      } else {
+        settingsDomDirty = true;
+      }
     } else {
       if ($("logsPre")) $("logsPre").textContent = (state.logs || []).join("\n");
       if ($("rtStatusBadge") && !rtIsLive) {
         const cnt = Number(rtIndexTotal || state.rutrackerIndexCount || 0);
-        $("rtStatusBadge").textContent = `${t("rt_status_index")}: ${cnt}`;
+        const cntFmt = String(cnt).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+        $("rtStatusBadge").textContent = `${t("rt_status_index")}: ${cntFmt}`;
       }
     }
     renderQueue();
@@ -4332,8 +4500,6 @@
       ipc("save_settings", { dotGridEnabled: state.settings.dotGridEnabled });
     });
   }
-  if ($("rngScale")) $("rngScale").addEventListener("input", e => updateRangePct(e.target));
-
   $("btnSendSelected").onclick = () => {
     const ids = Array.from(document.querySelectorAll(".q-chk:checked")).map(c => c.dataset.id);
     if (!ids.length) { toast("err", t("msg_select_pkg")); return; }
@@ -4622,7 +4788,7 @@
   $("btnPowerRest").onclick = () => confirmPower("rest", "power_confirm_rest");
   $("btnPowerReboot").onclick = () => confirmPower("reboot", "power_confirm_reboot");
   $("btnPowerShutdown").onclick = () => confirmPower("shutdown", "power_confirm_shutdown");
-  $("rngFanThreshold").oninput = e => { updateRangePct(e.target); $("lblFanVal").textContent = `${e.target.value} C`; };
+  $("rngFanThreshold").oninput = e => { updateRangePct(e.target); $("lblFanVal").textContent = `${e.target.value} \u00b0C`; };
   $("btnApplyFan").onclick = async () => {
     const v = String($("rngFanThreshold").value || 70);
     const r = await ipc("goldhen_config_save", { values: { fan_threshold: v } });
@@ -4773,7 +4939,7 @@
   // Dual FTP
   $("btnLocalUp").onclick = () => {
     const parent = localCurrentPath.replace(/[\\/][^\\/]+[\\/]?$/, "");
-    loadLocalFs(parent || localCurrentPath);
+    loadLocalFs(parent || (localCurrentPath.startsWith("/") ? "/" : localCurrentPath));
   };
   $("btnLocalGo").onclick = () => loadLocalFs($("localPathInput").value.trim());
   $("btnLocalToQueue").onclick = () => {
@@ -5072,6 +5238,11 @@
 
   let esConnectedOnce = false;
   const es = new EventSource(`/api/events${TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""}`);
+  es.onerror = err => {
+    console.debug("[App:sseError]", err);
+  };
+  window.addEventListener("pagehide", () => { try { es.close(); } catch (err) { console.debug("[App:sseClose]", err); } });
+  window.addEventListener("beforeunload", () => { try { es.close(); } catch (err) { console.debug("[App:sseClose]", err); } });
   es.onopen = () => {
     if (esConnectedOnce) {
       ipc("get_state").then(r => { if (r.ok) applyState(r.data); }).catch(err => {
@@ -5211,7 +5382,7 @@
     }
   };
 
-  // STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+  // STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
   // Universal 13-theme right-click context menu engine using flat multicolor var(--ico-*) SVGs
   const StormContextMenu = (function () {
     const ICONS = {
@@ -5271,7 +5442,7 @@
       }
 
       function openAt(x, y, spec) {
-        const payload = spec && Array.isArray(spec.items) ? spec : { header: "STORM MONOLITH", items: [] };
+        const payload = spec && Array.isArray(spec.items) ? spec : { header: "STORM PRISM", items: [] };
         menuEl.setAttribute("aria-label", tr("ctx_menu_aria", "Context menu"));
         menuEl.innerHTML = "";
         if (payload.header) {
@@ -5408,11 +5579,11 @@
     return { ICONS, createContextMenu, bindUniversalContextMenus: createContextMenu };
   })();
 
-  function cycleMonolithTheme() {
+  function cyclePrismTheme() {
     const cur = normalizeTheme(state && state.settings && state.settings.theme);
     const list = THEMES.map(t => t[0]);
     const idx = list.indexOf(cur);
-    const next = list[(idx + 1 + list.length) % list.length] || "day";
+    const next = list[(idx + 1 + list.length) % list.length] || "midnight";
     state.settings.theme = next;
     applyThemeSettings();
     if (activePage === "settings") renderSettingsControls();
@@ -5550,7 +5721,7 @@
           { label: tr("ctx_add_pkg", "Add PKG"), icon: "add", action: () => ipc("pick_files", { mode: "pkg" }) },
           { label: tr("ctx_open_settings", "Open settings"), icon: "settings", kbd: "Ctrl+,", action: () => { switchPage("settings"); switchSettingsTab("appearance"); } },
           { sep: true },
-          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMonolithTheme() }
+          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cyclePrismTheme() }
         ]
       };
     }
@@ -5574,7 +5745,7 @@
         header: tr("ctx_zone_settings", "Settings"),
         items: [
           { label: tr("ctx_copy_text", "Copy text"), icon: "copy", disabled: !labelTxt, action: () => copyToClipboard(labelTxt) },
-          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMonolithTheme() },
+          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cyclePrismTheme() },
           { label: tr("ctx_hotkeys", "Hotkeys"), icon: "hotkeys", kbd: "F1", action: () => openHotkeyMapModal() },
           { sep: true },
           { label: tr("ctx_reset_focus", "Clear focus"), icon: "close", kbd: "Esc", action: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } }
@@ -5585,7 +5756,7 @@
     const isAbout = Boolean(el && el.closest("#stab-about, #aboutSysGrid, .about-ack-card, .about-header"));
     const sel = String(window.getSelection ? window.getSelection() : "").trim();
     return {
-      header: isAbout ? tr("ctx_zone_about", "About") : tr("ctx_zone_workspace", "STORM MONOLITH"),
+      header: isAbout ? tr("ctx_zone_about", "About") : tr("ctx_zone_workspace", "STORM PRISM"),
       items: [
         { label: tr("ctx_copy_selection", "Copy selection"), icon: "copy", kbd: "Ctrl+C", disabled: !sel, action: () => copyToClipboard(sel) },
         { label: tr("ctx_add_pkg", "Add PKG"), icon: "add", action: () => ipc("pick_files", { mode: "pkg" }) },
@@ -5612,6 +5783,29 @@
   stormUniversalCtx.ICONS = StormContextMenu.ICONS;
   stormUniversalCtx.createContextMenu = StormContextMenu.createContextMenu;
   window.StormContextMenu = stormUniversalCtx;
+
+  if (window.StormCrashShield && typeof window.StormCrashShield.install === "function") {
+    window.StormCrashShield.install();
+  }
+  if (window.StormTooltip && typeof window.StormTooltip.bind === "function") {
+    window.StormTooltip.bind(document);
+  } else if (window.StormTooltip && typeof window.StormTooltip.bindDelegated === "function") {
+    window.StormTooltip.bindDelegated(document);
+  }
+  document.addEventListener("pointerover", ev => {
+    const el = ev.target && ev.target.closest ? ev.target.closest("[data-storm-tip]") : null;
+    if (!el || !el.dataset.stormTip) return;
+    if (window.StormTooltip && typeof window.StormTooltip.show === "function") {
+      window.StormTooltip.show(el, el.dataset.stormTip);
+    }
+  }, { passive: true });
+  document.addEventListener("pointerout", ev => {
+    const el = ev.target && ev.target.closest ? ev.target.closest("[data-storm-tip]") : null;
+    if (!el) return;
+    if (window.StormTooltip && typeof window.StormTooltip.hide === "function") {
+      window.StormTooltip.hide();
+    }
+  }, { passive: true });
 
   if (window.StormRemotePlay) {
     window.StormRemotePlay.init({

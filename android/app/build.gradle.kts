@@ -32,8 +32,8 @@ android {
         applicationId = "com.storm.ps4pkgsender"
         targetSdk = 36
         minSdk = 26
-        versionCode = 20700
-        versionName = "2.7.0"
+        versionCode = 20800
+        versionName = "2.8.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }

@@ -160,10 +160,29 @@ pub async fn tcp_open(ip: &str, port: u16, timeout_ms: u64) -> bool {
 }
 
 fn http_client(timeout_sec: u64) -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout_sec))
-        .build()
-        .unwrap_or_default()
+    static SHARED_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let base = SHARED_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .pool_max_idle_per_host(8)
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(4))
+            .build()
+            .unwrap_or_default()
+    });
+    let _ = timeout_sec;
+    base.clone()
+}
+
+fn check_ps4_status_ok(val: Value, action: &str) -> Result<Value> {
+    if let Some(st) = val.get("status").and_then(|v| v.as_str()) {
+        if st.eq_ignore_ascii_case("fail") || st.eq_ignore_ascii_case("failed") || st.eq_ignore_ascii_case("error") {
+            let msg = val.get("error").or_else(|| val.get("message"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("PS4 receiver returned failure status");
+            return Err(anyhow!("{action}: {msg}"));
+        }
+    }
+    Ok(val)
 }
 
 pub async fn probe_console(ip: &str) -> DiscoveredConsole {
@@ -376,6 +395,10 @@ fn parse_arp_neighbor_ips() -> Vec<String> {
 /// Discover PS4 consoles via multi-NIC UDP 12814 beacons (including Direct Ethernet 169.254.x.x),
 /// ARP neighbor probing, and parallel LAN scan across all active interfaces.
 pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
+    discover_consoles_with_catalog(8899).await
+}
+
+pub async fn discover_consoles_with_catalog(default_catalog_port: u16) -> Vec<DiscoveredConsole> {
     let mut found_ips = std::collections::HashSet::<String>::new();
     let mut results = Vec::<DiscoveredConsole>::new();
     let local_v4s = list_local_ipv4_addrs();
@@ -404,9 +427,9 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
             let mut hits = Vec::<(String, Value)>::new();
             let Ok(sock) = UdpSocket::bind(&bind_addr).await else { return hits; };
             let _ = sock.set_broadcast(true);
-            let msg = b"STORM_PS4_DISCOVER";
+            let msg = format!("STORM_PS4_DISCOVER:{default_catalog_port}");
             for t in &targets {
-                let _ = sock.send_to(msg, t).await;
+                let _ = sock.send_to(msg.as_bytes(), t).await;
             }
             let mut buf = [0u8; 4096];
             let deadline = Instant::now() + Duration::from_millis(650);
@@ -1008,8 +1031,8 @@ pub async fn fetch_installed_apps(ip: &str, manual_port: Option<u16>) -> Result<
     let client = http_client(6);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
-    let resp = client.get(format!("http://{ip}:{port}/apps/list")).send().await?;
-    Ok(resp.json::<Value>().await?)
+    let resp = client.get(format!("http://{ip}:{port}/apps/list")).timeout(Duration::from_secs(6)).send().await?;
+    check_ps4_status_ok(resp.json::<Value>().await?, "List apps failed")
 }
 
 pub async fn fetch_app_details(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
@@ -1024,8 +1047,8 @@ pub async fn fetch_app_details(ip: &str, manual_port: Option<u16>, title_id: &st
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
-    let resp = client.get(format!("http://{ip}:{port}/apps/title/{tid}")).send().await?;
-    Ok(resp.json::<Value>().await?)
+    let resp = client.get(format!("http://{ip}:{port}/apps/title/{tid}")).timeout(Duration::from_secs(5)).send().await?;
+    check_ps4_status_ok(resp.json::<Value>().await?, "App details failed")
 }
 
 pub async fn remove_component(ip: &str, manual_port: Option<u16>, title_id: &str, kind: &str, component_id: &str) -> Result<Value> {
@@ -1041,8 +1064,8 @@ pub async fn remove_component(ip: &str, manual_port: Option<u16>, title_id: &str
         "componentId": component_id,
         "content_id": component_id,
     });
-    let resp = client.post(format!("http://{ip}:{port}/apps/remove")).json(&body).send().await?;
-    Ok(resp.json::<Value>().await?)
+    let resp = client.post(format!("http://{ip}:{port}/apps/remove")).timeout(Duration::from_secs(8)).json(&body).send().await?;
+    check_ps4_status_ok(resp.json::<Value>().await?, "Remove component failed")
 }
 
 /// Launch an installed game on PS4 via `/api/launch`. Strictly requires `"launched": true`.
@@ -1096,10 +1119,10 @@ pub async fn send_tv_notification(ip: &str, manual_port: Option<u16>, message: &
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
-    let resp = client.post(format!("http://{ip}:{port}/api/notify"))
+    let resp = client.post(format!("http://{ip}:{port}/api/notify")).timeout(Duration::from_secs(5))
         .json(&json!({ "message": message }))
         .send().await?;
-    Ok(resp.json::<Value>().await?)
+    check_ps4_status_ok(resp.json::<Value>().await?, "Notification failed")
 }
 
 pub async fn console_power(ip: &str, manual_port: Option<u16>, mode: &str) -> Result<Value> {
@@ -1107,14 +1130,10 @@ pub async fn console_power(ip: &str, manual_port: Option<u16>, mode: &str) -> Re
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
-    let resp = client.post(format!("http://{ip}:{port}/api/power"))
+    let resp = client.post(format!("http://{ip}:{port}/api/power")).timeout(Duration::from_secs(5))
         .json(&json!({ "mode": mode }))
         .send().await?;
-    let val = resp.json::<Value>().await?;
-    if val.get("status").and_then(|v| v.as_str()) == Some("fail") {
-        return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or("Power command failed")));
-    }
-    Ok(val)
+    check_ps4_status_ok(resp.json::<Value>().await?, "Power command failed")
 }
 
 pub async fn clear_finished_tasks(ip: &str, manual_port: Option<u16>) -> Result<Value> {
@@ -1122,9 +1141,9 @@ pub async fn clear_finished_tasks(ip: &str, manual_port: Option<u16>) -> Result<
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
-    let resp = client.post(format!("http://{ip}:{port}/api/tasks/clear_finished"))
+    let resp = client.post(format!("http://{ip}:{port}/api/tasks/clear_finished")).timeout(Duration::from_secs(5))
         .send().await?;
-    Ok(resp.json::<Value>().await?)
+    check_ps4_status_ok(resp.json::<Value>().await?, "Clear tasks failed")
 }
 
 /// Scan installed games, patch versions, and DLC folders via HTTP companion first,
@@ -1269,13 +1288,13 @@ pub async fn task_action(ip: &str, port: u16, action: &str, task_id: i64) -> Res
         _ => "/api/tasks",
     };
     let client = http_client(5);
-    let resp = client.post(format!("http://{ip}:{port}{path}")).json(&json!({ "task_id": task_id })).send().await?;
-    Ok(resp.json::<Value>().await?)
+    let resp = client.post(format!("http://{ip}:{port}{path}")).timeout(Duration::from_secs(5)).json(&json!({ "task_id": task_id })).send().await?;
+    check_ps4_status_ok(resp.json::<Value>().await?, &format!("Task {action} failed"))
 }
 
 pub async fn fetch_remote_tasks(ip: &str, port: u16) -> Result<Value> {
     validate_ps4_ip(ip)?;
     let client = http_client(4);
-    let resp = client.get(format!("http://{ip}:{port}/api/tasks")).send().await?;
-    Ok(resp.json::<Value>().await?)
+    let resp = client.get(format!("http://{ip}:{port}/api/tasks")).timeout(Duration::from_secs(4)).send().await?;
+    check_ps4_status_ok(resp.json::<Value>().await?, "Fetch remote tasks failed")
 }

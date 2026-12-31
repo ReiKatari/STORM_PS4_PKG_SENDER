@@ -137,6 +137,20 @@
     if (glState && glState.failed) return null;
     const canvas = $("rpVideoCanvas");
     if (!canvas) return null;
+    if (!canvas._stormCtxLossBound) {
+      canvas._stormCtxLossBound = true;
+      canvas.addEventListener("webglcontextlost", ev => {
+        ev.preventDefault();
+        glState = null;
+        hasCurrFrame = false;
+        hasPrevFrame = false;
+      }, false);
+      canvas.addEventListener("webglcontextrestored", () => {
+        glState = null;
+        hasCurrFrame = false;
+        hasPrevFrame = false;
+      }, false);
+    }
     let gl = null;
     try {
       gl = canvas.getContext("webgl2", {
@@ -480,6 +494,9 @@
     if (audioDecoder) {
       try { audioDecoder.close(); } catch (err) { console.debug("[RemotePlay:closeAudioDecoder]", err); }
       audioDecoder = null;
+    }
+    if (audioCtx && audioCtx.state === "running") {
+      try { audioCtx.suspend().catch(err => console.debug("[RemotePlay:audioSuspend]", err)); } catch (err) { console.debug("[RemotePlay:audioSuspend]", err); }
     }
     nextAudioTime = 0;
   }
@@ -856,13 +873,13 @@
     const parts = [];
     profiles.forEach(p => {
       const act = p.id === selectedProfileId ? "active" : "";
-      parts.push(`<div class="rp-profile-pill ${act}" data-rpp="${esc(p.id)}" title="${esc(t("dblclick_open_hint"))}">
+      parts.push(`<div class="rp-profile-pill ${act}" data-rpp="${esc(p.id)}" data-storm-tip="${esc(t("dblclick_open_hint"))}">
         <span class="dot ok"></span>
         <b>${esc(p.name || p.ip)}</b>
         <span class="mono muted">${esc(p.ip)}</span>
         <span class="badge xs cyan">${esc(p.resolution || "720p")}</span>
-        <button class="icon-btn xs" data-rpwake="${esc(p.id)}" title="${esc(t("rp_btn_wakeup"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/></svg></button>
-        <button class="icon-btn xs del" data-rpdel="${esc(p.id)}" title="${esc(t("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg></button>
+        <button class="icon-btn xs" data-rpwake="${esc(p.id)}" data-storm-tip="${esc(t("rp_btn_wakeup"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/></svg></button>
+        <button class="icon-btn xs del" data-rpdel="${esc(p.id)}" data-storm-tip="${esc(t("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg></button>
       </div>`);
     });
     discoveredHosts.forEach(h => {

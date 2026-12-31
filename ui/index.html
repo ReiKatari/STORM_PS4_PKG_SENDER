@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
-  <meta name="color-scheme" content="only light"/>
-  <meta name="theme-color" content="#f8fafd"/>
+  <meta name="color-scheme" content="only dark"/>
+  <meta name="theme-color" content="#0a091c"/>
   <title>STORM PS4 PKG SENDER</title>
   <link rel="icon" type="image/png" href="/assets/icon_128.png"/>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
 </head>
-<body class="theme-day" data-struct="s1" data-view="flagship" data-icon-pack="studio_3d" data-design-system="STORM MONOLITH">
+<body class="theme-midnight" data-theme="t03" data-struct="s1" data-view="flagship" data-icon-pack="prism_crystal_3d">
+  <a class="storm-skip-link" href="#mainView">Skip to main content</a>
   <div class="resize-grip n" data-resize="resize_n"></div>
   <div class="resize-grip s" data-resize="resize_s"></div>
   <div class="resize-grip e" data-resize="resize_e"></div>
@@ -28,33 +29,33 @@
     </div>
   </div>
 
-  <!-- Titlebar (STORM MONOLITH + DEF-014 Unified Framed Window Controls) -->
+  <!-- Titlebar (STORM PRISM 5.0.0 + DEF-014 Unified Framed Window Controls) -->
   <header class="titlebar">
     <div class="titlebar-left">
-      <button class="tb-icon-btn" id="btnToggleSidebar" data-i18n-title="toggle_sidebar" title="Menu">
+      <button class="tb-icon-btn" id="btnToggleSidebar" data-i18n-tip="toggle_sidebar" data-storm-tip="Menu">
         <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6" stroke="var(--ico-violet)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="3" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/></svg>
       </button>
       <div class="tb-brand">
         <img class="tb-logo" src="/assets/icon_128.png" alt="Logo"/>
         <span><span class="brand-storm">STORM</span> PS4 PKG SENDER</span>
-        <span class="tb-ver" id="tbVersion"></span>
+        <span class="storm-version-badge tb-ver" id="tbVersion" data-version="2.8.0">2.8.0</span>
       </div>
     </div>
     <div class="tb-drag" id="tbDrag"></div>
-    <button class="hyp-cmd-trigger" id="btnCmdPalette" title="Ctrl+K">
+    <button class="hyp-cmd-trigger" id="btnCmdPalette" data-storm-tip="Ctrl+K">
       <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/></svg>
       <span class="cmd-lbl" data-i18n="search"></span>
       <kbd class="hyp-kbd">Ctrl+K</kbd>
     </button>
     <div class="win-controls" id="winControls">
-      <button class="tb-win" id="btnMin" data-i18n-title="win_min">
+      <button class="tb-win" id="btnMin" data-i18n-tip="win_min">
         <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="8.5" x2="13" y2="8.5" stroke="var(--ico-sky)"/></svg>
       </button>
-      <button class="tb-win" id="btnMax" data-i18n-title="win_max">
+      <button class="tb-win" id="btnMax" data-i18n-tip="win_max">
         <svg class="ico-max" viewBox="0 0 16 16" fill="none" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.14" stroke="var(--ico-cyan)"/></svg>
         <svg class="ico-restore hidden" viewBox="0 0 16 16" fill="none" stroke-width="1.5"><rect x="4.5" y="2.5" width="9" height="9" rx="1.2" stroke="var(--ico-sky)"/><rect x="2.5" y="4.5" width="9" height="9" rx="1.2" fill="var(--surface-solid)" stroke="var(--ico-cyan)"/></svg>
       </button>
-      <button class="tb-win close" id="btnClose" data-i18n-title="close">
+      <button class="tb-win close" id="btnClose" data-i18n-tip="close">
         <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="var(--ico-rose)"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="var(--ico-rose)"/></svg>
       </button>
     </div>
@@ -104,7 +105,7 @@
           <div class="tb-group" style="width:100%;justify-content:space-between;padding-top:3px;border-top:1px solid var(--grid-h)">
             <div class="tb-group">
               <div id="ddSortWrap"></div>
-              <button class="icon-btn" id="btnSortDir" data-i18n-title="sort_dir_tip">
+              <button class="icon-btn" id="btnSortDir" data-i18n-tip="sort_dir_tip">
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>
               </button>
               <div id="ddPostQueueWrap"></div>
@@ -120,7 +121,7 @@
         <div class="toolbar-card" id="senderPlayBar">
           <div class="tb-group">
             <div id="ddTransportWrap"></div>
-            <span class="badge xs cyan clickable" id="senderActiveFlagsBadge" title=""></span>
+            <span class="badge xs cyan clickable" id="senderActiveFlagsBadge" data-storm-tip=""></span>
           </div>
           <div class="grow"></div>
           <div class="tb-group">
@@ -142,7 +143,7 @@
           <div class="tb-group">
             <button class="btn xs" id="btnBannerErrDetails" data-i18n="btn_err_details"></button>
             <button class="btn xs primary desktop-only" id="btnBannerFixFirewall" data-i18n="btn_fix_firewall"></button>
-            <button class="icon-btn xs" id="btnDismissSenderErr" data-i18n-title="close">
+            <button class="icon-btn xs" id="btnDismissSenderErr" data-i18n-tip="close">
               <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>
             </button>
           </div>
@@ -163,11 +164,11 @@
           <button class="btn primary" id="btnRtSearch" data-i18n="search"></button>
           <label class="chk-pill"><input type="checkbox" id="chkRtRusOnly"/><span>RUS</span></label>
           <div class="view-switch" id="rtViewSwitch">
-            <button type="button" class="vs-btn active" id="btnRtViewGrid" data-i18n-title="rt_view_grid">
+            <button type="button" class="vs-btn active" id="btnRtViewGrid" data-i18n-tip="rt_view_grid">
               <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/></svg>
               <span data-i18n="rt_view_grid"></span>
             </button>
-            <button type="button" class="vs-btn" id="btnRtViewTable" data-i18n-title="rt_view_table">
+            <button type="button" class="vs-btn" id="btnRtViewTable" data-i18n-tip="rt_view_table">
               <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-cyan)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-emerald)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-cyan)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-indigo)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-emerald)" stroke="none"/></svg>
               <span data-i18n="rt_view_table"></span>
             </button>
@@ -345,7 +346,7 @@
             <div class="card" id="consoleMaintCard" style="display:flex;flex-direction:column;gap:7px">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
                 <b data-i18n="fan_threshold_lbl"></b>
-                <span class="mono badge cyan" id="lblFanVal">70 C</span>
+                <span class="mono badge cyan" id="lblFanVal">70 °C</span>
               </div>
               <div style="display:flex;align-items:center;gap:8px">
                 <input type="range" id="rngFanThreshold" min="60" max="79" value="70" style="flex:1"/>
@@ -709,7 +710,7 @@
               <span data-i18n="ftp_local_title"></span>
               <div class="tb-group">
                 <div id="ddLocalDriveWrap" style="min-width:80px"></div>
-                <button class="btn xs" id="btnLocalUp" data-i18n-title="ftp_up">
+                <button class="btn xs" id="btnLocalUp" data-i18n-tip="ftp_up">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/><line x1="12" y1="9" x2="12" y2="20" stroke="var(--ico-cyan)"/></svg>
                 </button>
                 <button class="btn xs ok" id="btnLocalToQueue" data-i18n="ftp_to_queue"></button>
@@ -731,7 +732,7 @@
             <div class="ftp-head">
               <span data-i18n="ftp_remote_title"></span>
               <div class="tb-group">
-                <button class="btn xs" id="btnFtpUp" data-i18n-title="ftp_up">
+                <button class="btn xs" id="btnFtpUp" data-i18n-tip="ftp_up">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/><line x1="12" y1="9" x2="12" y2="20" stroke="var(--ico-cyan)"/></svg>
                 </button>
                 <button class="btn xs" id="btnFtpMkdir" data-i18n="btn_mkdir"></button>
@@ -847,7 +848,7 @@
         <div class="guide-shell" id="guideShell"></div>
       </section>
 
-      <!-- 10. CANONICAL SETTINGS (STORM MONOLITH - Structured Equal-Column Grids + Switch Cards) -->
+      <!-- 10. CANONICAL SETTINGS (STORM PRISM - Structured Equal-Column Grids + Switch Cards) -->
       <section class="page" id="page-settings">
         <div class="sub-tabs" id="settingsSubTabs">
           <button class="sub-tab active" data-stab="appearance">
@@ -869,7 +870,7 @@
         </div>
 
         <div class="settings-scroll">
-          <!-- Appearance (STORM MONOLITH: 13 Themes, 13 Accents, 11 Fonts, 5 Structures, 5 Icon Packs, 4 Views) -->
+          <!-- Appearance (STORM PRISM: 13 Themes, 13 Accents, 11 Fonts, 5 Structures, 8 Icon Packs, 4 Views) -->
           <div class="stab-pane" id="stab-appearance" style="display:flex;flex-direction:column;gap:10px">
             <div class="settings-section-card">
               <div class="settings-grid">
@@ -896,14 +897,15 @@
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
                   <span data-i18n="preview_title"></span>
                 </span>
-                <span class="preview-state-badge" id="previewStateBadge">STORM DAY - #8B5CF6 - Century Gothic</span>
+                <span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span>
+                <span class="preview-state-badge" id="previewStateBadge">STORM MIDNIGHT - #8B5CF6 - Century Gothic</span>
               </div>
-              <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="day">
+              <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="midnight">
                 <div class="ap-titlebar">
                   <div class="ap-tb-left">
                     <span class="ap-logo-dot"></span>
                     <span>STORM PS4 PKG SENDER</span>
-                    <span class="ap-live-pill">MONOLITH</span>
+                    <span class="ap-live-pill">STORM PRISM</span>
                   </div>
                   <div class="ap-win-dots desktop-only"><span></span><span></span><span></span></div>
                 </div>
@@ -960,7 +962,7 @@
               </div>
             </div>
 
-            <!-- STORM MONOLITH: Navigation Structure, Layout View & Icon Pack (Equal-Column Grids) -->
+            <!-- STORM PRISM: Navigation Structure, Layout View & Icon Pack (Equal-Column Grids) -->
             <div class="settings-section-card" style="display:flex;flex-direction:column;gap:12px">
               <div class="set-field desktop-only">
                 <span class="set-label set-ico-lbl">
@@ -981,7 +983,7 @@
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/></svg>
                   <span data-i18n="hyp_icon_pack_lbl"></span>
                 </span>
-                <div class="hyp-option-grid hyp-option-grid-5" id="iconPackGrid"></div>
+                <div class="hyp-option-grid hyp-option-grid-4" id="iconPackGrid"></div>
               </div>
               <div id="glassBlurCard" class="st-slider-card"><div class="st-slider-head"><label for="setGlassBlur" data-i18n="setting_glass_blur">Размытие стекла</label><span id="valGlassBlur" class="st-slider-val">18px</span></div><div class="st-range-wrap"><input type="range" id="setGlassBlur" class="st-range" min="0" max="28" step="1" value="18"><div class="st-range-ticks"><i class="is-major"></i><i></i><i class="is-major"></i><i></i><i class="is-major"></i></div></div></div>
               <div class="hyp-option-grid hyp-option-grid-2">
@@ -1158,7 +1160,7 @@
               <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER" width="64" height="64"/>
               <div class="about-header-copy">
                 <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
-                <div class="about-version-line" id="aboutVer">2.7.0</div>
+                <div class="about-version-line" id="aboutVer">2.8.0</div>
                 <p class="about-desc" id="aboutDesc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
                   <button class="btn hv-btn-primary primary sm" id="btnCheckUpdates">
@@ -1192,6 +1194,10 @@
               </strong>
               <p class="about-ack-line" data-i18n="about_credits_body"></p>
             </div>
+            <div class="storm-legal-footer" id="aboutLegalFooter">
+              <span>STORM TEAM - STORM PRISM</span>
+              <span class="storm-checksum-badge">2.8.0</span>
+            </div>
           </div>
         </div>
       </section>
@@ -1211,7 +1217,7 @@
     <div class="sb-right" id="sbRight"></div>
   </footer>
 
-  <!-- Ctrl+K Smart Search / Command Palette (STORM MONOLITH) -->
+  <!-- Ctrl+K Smart Search / Command Palette (STORM PRISM) -->
   <div class="hyp-overlay hidden" id="cmdPaletteOverlay">
     <div class="hyp-cmd-box">
       <div class="hyp-cmd-head">
@@ -1234,6 +1240,7 @@
 
   <div class="toast-wrap" id="toastWrap"></div>
 
+  <script src="/storm_prism_runtime.js"></script>
   <script src="/storm_uniform_icon_grid.js"></script>
   <script src="/i18n.js"></script>
   <script src="/guide.js"></script>

@@ -1140,7 +1140,7 @@ pub async fn run_takion_stream(
     let mut hist_ring: VecDeque<Vec<u8>> = VecDeque::with_capacity(16);
     let mut idle_ticks: u32 = 0;
 
-    let mut cur_frame: Option<FrameAssembly> = None;
+    let mut frames_window: VecDeque<FrameAssembly> = VecDeque::with_capacity(4);
     let mut last_complete_frame: Option<u16> = None;
     let mut seen_audio_frames: HashMap<u16, ()> = HashMap::new();
     let mut audio_ring: VecDeque<u16> = VecDeque::with_capacity(64);
@@ -1210,59 +1210,64 @@ pub async fn run_takion_stream(
                         let mut data = pkt[data_off..n].to_vec();
                         gc_r.crypt_in_place(key_pos + GKCRYPT_BLOCK_SIZE as u64, &mut data);
 
-                        // Drop stale frames
-                        if let Some(ref cf) = cur_frame {
-                            if (frame_idx.wrapping_sub(cf.frame_index) as i16) < 0 {
+                        // Ignore stale frames older than last completed frame
+                        if let Some(lcf) = last_complete_frame {
+                            if (frame_idx.wrapping_sub(lcf) as i16) <= 0 {
                                 continue;
                             }
-                            if frame_idx != cf.frame_index {
-                                // Previous frame didn't finish -> report corruption and request IDR if throttled
-                                frames_dropped_window += 1;
-                                let bad_start = last_complete_frame.map(|f| f.wrapping_add(1)).unwrap_or(cf.frame_index);
-                                let _ = tr.send_data(1, 2, &pb_encode_corrupt_frame(bad_start, cf.frame_index), false).await;
-                                if last_idr_req.elapsed() > Duration::from_millis(650) {
-                                    last_idr_req = Instant::now();
-                                    let _ = tr.send_data(1, 2, &pb_encode_idr_request(), false).await;
-                                }
-                                cur_frame = None;
-                            }
                         }
-
-                        if cur_frame.is_none() {
-                            cur_frame = Some(FrameAssembly::new(frame_idx, units_total, units_fec, adaptive_idx));
-                        }
-                        if let Some(ref mut cf) = cur_frame {
-                            if cf.put(unit_idx, &data) {
-                                if let Some(raw_h264) = cf.assemble() {
-                                    let prof_changed = active_profile_idx != Some(cf.adaptive_idx);
-                                    let is_key = h264_is_keyframe(&raw_h264);
-                                    let mut payload_out = Vec::with_capacity(raw_h264.len() + 128);
-                                    if let Some(res) = si.resolutions.get(cf.adaptive_idx).or_else(|| si.resolutions.first()) {
-                                        if prof_changed {
-                                            active_profile_idx = Some(cf.adaptive_idx);
-                                            cur_w = res.width;
-                                            cur_h = res.height;
-                                            if let Ok(mut g) = cached_video_header.lock() {
-                                                *g = Some((res.width, res.height, res.video_header.clone()));
-                                            }
-                                            let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
-                                                "type": "resize",
-                                                "width": cur_w,
-                                                "height": cur_h,
-                                            }))));
-                                        }
-                                        if is_key || prof_changed {
-                                            payload_out.extend_from_slice(&res.video_header);
-                                        }
+                        // Maintain a 3-slot sliding assembly window so out-of-order UDP packets
+                        // between adjacent frames do not abort incomplete frames prematurely.
+                        let pos = match frames_window.iter().position(|f| f.frame_index == frame_idx) {
+                            Some(idx) => idx,
+                            None => {
+                                if frames_window.len() >= 3 {
+                                    let evicted = frames_window.pop_front().unwrap();
+                                    frames_dropped_window += 1;
+                                    let bad_start = last_complete_frame.map(|f| f.wrapping_add(1)).unwrap_or(evicted.frame_index);
+                                    let _ = tr.send_data(1, 2, &pb_encode_corrupt_frame(bad_start, evicted.frame_index), false).await;
+                                    if last_idr_req.elapsed() > Duration::from_millis(650) {
+                                        last_idr_req = Instant::now();
+                                        let _ = tr.send_data(1, 2, &pb_encode_idr_request(), false).await;
                                     }
-                                    payload_out.extend_from_slice(&raw_h264);
-                                    let pts_us = start_instant.elapsed().as_micros() as u32;
-                                    let _ = ws_tx.send(Arc::new(make_ws_video_frame(is_key || prof_changed, pts_us, &payload_out)));
-                                    last_complete_frame = Some(cf.frame_index);
-                                    frames_in_window += 1;
-                                    frames_total += 1;
                                 }
-                                cur_frame = None;
+                                frames_window.push_back(FrameAssembly::new(frame_idx, units_total, units_fec, adaptive_idx));
+                                frames_window.len() - 1
+                            }
+                        };
+                        let completed = frames_window[pos].put(unit_idx, &data);
+                        if completed {
+                            let cf = frames_window.remove(pos).unwrap();
+                            // Drop any older frames still waiting behind this completed frame
+                            frames_window.retain(|f| (f.frame_index.wrapping_sub(cf.frame_index) as i16) > 0);
+                            if let Some(raw_h264) = cf.assemble() {
+                                let prof_changed = active_profile_idx != Some(cf.adaptive_idx);
+                                let is_key = h264_is_keyframe(&raw_h264);
+                                let mut payload_out = Vec::with_capacity(raw_h264.len() + 128);
+                                if let Some(res) = si.resolutions.get(cf.adaptive_idx).or_else(|| si.resolutions.first()) {
+                                    if prof_changed {
+                                        active_profile_idx = Some(cf.adaptive_idx);
+                                        cur_w = res.width;
+                                        cur_h = res.height;
+                                        if let Ok(mut g) = cached_video_header.lock() {
+                                            *g = Some((res.width, res.height, res.video_header.clone()));
+                                        }
+                                        let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
+                                            "type": "resize",
+                                            "width": cur_w,
+                                            "height": cur_h,
+                                        }))));
+                                    }
+                                    if is_key || prof_changed {
+                                        payload_out.extend_from_slice(&res.video_header);
+                                    }
+                                }
+                                payload_out.extend_from_slice(&raw_h264);
+                                let pts_us = start_instant.elapsed().as_micros() as u32;
+                                let _ = ws_tx.send(Arc::new(make_ws_video_frame(is_key || prof_changed, pts_us, &payload_out)));
+                                last_complete_frame = Some(cf.frame_index);
+                                frames_in_window += 1;
+                                frames_total += 1;
                             }
                         }
                     }

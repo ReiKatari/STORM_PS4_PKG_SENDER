@@ -182,7 +182,12 @@ impl RemotePlayManager {
         fps: u8,
         bitrate_kbps: u32,
     ) -> Result<RemotePlayStatus> {
+        let had_active = self.active.lock().map(|g| g.is_some()).unwrap_or(false);
         self.stop_session();
+        if had_active {
+            // Give the previous Takion/ctrl task time to transmit disconnect & release TCP 9295 (avoids 0x8010_8b10).
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        }
 
         let ip_v4: Ipv4Addr = host_ip
             .trim()

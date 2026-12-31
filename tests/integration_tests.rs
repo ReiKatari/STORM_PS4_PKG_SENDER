@@ -1603,7 +1603,7 @@ fn test_240_hyper_velvet_normalization_and_window_settings() {
     assert_eq!(normalize_theme_id("elemental"), "elements");
     assert_eq!(normalize_theme_id("STORM DREAM"), "dream");
     assert_eq!(normalize_theme_id("city"), "city");
-    assert_eq!(normalize_theme_id("unknown_theme"), "day");
+    assert_eq!(normalize_theme_id("unknown_theme"), "midnight");
 
     // 13 canonical accents + legacy migration (#00FF66 -> #10B981)
     assert_eq!(normalize_accent_hex("#00ff66"), "#10B981");
@@ -2020,12 +2020,12 @@ fn test_260_hyperion_2026_def013_and_models() {
         save_settings, StoragePaths,
     };
 
-    // 1. Default theme is STORM DAY (STORM HYPERION 2026 3.0.0)
+    // 1. Default theme is STORM MIDNIGHT (STORM PRISM 5.0.0, DEF-038)
     let cfg = AppSettings::default_with("en", String::new(), String::new(), String::new());
-    assert_eq!(cfg.theme, "day");
+    assert_eq!(cfg.theme, "midnight");
     assert_eq!(cfg.font, "Century Gothic");
     assert_eq!(cfg.nav_structure, "s1");
-    assert_eq!(cfg.icon_pack, "studio_3d");
+    assert_eq!(cfg.icon_pack, "prism_crystal_3d");
     assert_eq!(cfg.layout_view, "flagship");
     assert!(is_light_theme("day"));
     assert!(is_light_theme("dream"));
@@ -2035,11 +2035,13 @@ fn test_260_hyperion_2026_def013_and_models() {
     assert!(!is_light_theme("midnight"));
     assert!(!is_light_theme("cyberpunk_2077"));
 
-    // 2. HYPERION normalizers clamp unknown values safely
+    // 2. STORM PRISM normalizers clamp unknown/legacy values safely
     assert_eq!(normalize_nav_structure("s5"), "s5");
     assert_eq!(normalize_nav_structure("invalid"), "s1");
-    assert_eq!(normalize_icon_pack("neon_prism"), "neon_prism");
-    assert_eq!(normalize_icon_pack("unknown"), "studio_3d");
+    assert_eq!(normalize_icon_pack("isometric_diorama_3d"), "isometric_diorama_3d");
+    assert_eq!(normalize_icon_pack("neon_prism"), "prism_crystal_3d");
+    assert_eq!(normalize_icon_pack("minimal"), "prism_crystal_3d");
+    assert_eq!(normalize_icon_pack("unknown"), "prism_crystal_3d");
     assert_eq!(normalize_layout_view("cybergrid"), "cybergrid");
     assert_eq!(normalize_layout_view("unknown"), "flagship");
 
@@ -2318,4 +2320,57 @@ fn test_260_hardware_parity_url_encoding_errors_and_firewall() {
     // 6. Law 77 fullscreen events construct cleanly
     let _e1 = UserEvent::ToggleFullscreen;
     let _e2 = UserEvent::ExitFullscreen;
+}
+
+#[test]
+fn test_270_storm_prism_audit_regressions() {
+    use storm_ps4_sender_core::models::UpdateInfo;
+    use storm_ps4_sender_core::services::cf_bypass::{decode_chunked, is_chunked_body_complete};
+    use storm_ps4_sender_core::services::ftp_client::FtpClient;
+    use storm_ps4_sender_core::services::ps4_tools::parse_netsh_firewall_output;
+    use storm_ps4_sender_core::services::updater::compare_versions;
+
+    // 1. Chunked framing: embedded "0\r\n\r\n" inside payload must NOT terminate early
+    let embedded = b"6\r\n0\r\n\r\nX\r\n";
+    assert!(!is_chunked_body_complete(embedded), "embedded terminator inside chunk data must not complete");
+    let valid_framed = b"6\r\n0\r\n\r\nX\r\n0\r\n\r\n";
+    assert!(is_chunked_body_complete(valid_framed), "valid chunked stream must complete");
+    assert!(is_chunked_body_complete(b"0\r\n\r\n"), "empty chunked body must complete");
+    assert_eq!(decode_chunked(b"0\r\n\r\n"), Vec::<u8>::new(), "empty chunked body must decode to empty bytes");
+
+    // 2. Updater pre-release ordering: 2.7.1-rc1 < 2.7.1
+    assert!(compare_versions("2.7.1-rc1", "2.7.1") < 0, "pre-release must sort before release");
+    assert!(compare_versions("2.7.1", "2.7.1-rc1") > 0, "release must sort after pre-release");
+    assert_eq!(compare_versions("2.7.0", "2.7.0"), 0);
+
+    // 3. Firewall parser: ephemeral HTTP port outside 8899/12800-12820 must NOT falsely match
+    let netsh_fixed = "\
+Rule Name: STORM PS4 PKG SENDER HTTP\r\n\
+Enabled: Yes\r\n\
+Direction: In\r\n\
+Profiles: Domain,Private,Public\r\n\
+LocalPort: 8899,12800-12820\r\n\
+Action: Allow\r\n\r\n";
+    let parsed_ephemeral = parse_netsh_firewall_output(netsh_fixed.as_bytes(), 54321);
+    assert!(!parsed_ephemeral.http_port_allowed, "ephemeral port 54321 must not match 8899,12800-12820 rule");
+
+    // 4. UpdateInfo.sha256 round-trip
+    let upd = UpdateInfo {
+        current_version: "2.7.0".into(),
+        latest_version: "2.7.1".into(),
+        has_update: true,
+        download_url: "https://example.com/app.exe".into(),
+        asset_name: "app.exe".into(),
+        release_notes: "Test".into(),
+        html_url: "https://example.com".into(),
+        mirror: "github".into(),
+        size_bytes: 1234,
+        published_at: "2026-12-31T00:00:00Z".into(),
+        sha256: Some("a".repeat(64)),
+    };
+    let roundtrip: UpdateInfo = serde_json::from_str(&serde_json::to_string(&upd).unwrap()).unwrap();
+    assert_eq!(roundtrip.sha256.as_deref(), Some("a".repeat(64).as_str()));
+
+    // 5. FtpClient::connect rejects non-LAN IP before opening socket
+    assert!(FtpClient::connect("8.8.8.8", 2121, 1).is_err(), "non-LAN FTP target must be rejected");
 }

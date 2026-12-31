@@ -138,8 +138,12 @@ fn extract_archive_fast_inner(
             let sub_dest = dest_dir.join(format!("_nested_{i:02}_{stem}"));
             match extract_archive_fast_inner(&na, &sub_dest, password, profile, delete_source, cancel.clone(), on_progress.clone(), depth + 1, visited) {
                 Ok(sub) => created_files.extend(sub),
-                Err(_) => {
+                Err(e) => {
                     let _ = fs::remove_dir_all(&sub_dest);
+                    if cancel.load(Ordering::Relaxed) || e.to_string().eq_ignore_ascii_case("cancelled") {
+                        return Err(e);
+                    }
+                    eprintln!("Nested archive skipped ({}): {e}", na.display());
                 }
             }
         }
@@ -412,9 +416,23 @@ fn extract_zip_hyper(
         let out = File::create(&target)?;
         let _ = out.set_len(j.uncomp_size);
         let mut bw = BufWriter::with_capacity(BUF_SZ, out);
+        let mut hasher = crc32fast::Hasher::new();
+        let mut written_fb = 0u64;
         loop {
+            if cancel.load(Ordering::Relaxed) {
+                drop(bw);
+                let _ = fs::remove_file(&target);
+                return Err(anyhow!("Cancelled"));
+            }
             let n = reader.read(&mut buf)?;
             if n == 0 { break; }
+            written_fb += n as u64;
+            if written_fb > MAX_ARCHIVE_UNCOMPRESSED_BYTES {
+                drop(bw);
+                let _ = fs::remove_file(&target);
+                return Err(anyhow!("Archive entry exceeds max uncompressed size limit"));
+            }
+            hasher.update(&buf[..n]);
             bw.write_all(&buf[..n])?;
             let bd = bytes_done.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
             if let Some(cb) = &on_progress {
@@ -428,6 +446,14 @@ fn extract_zip_hyper(
             }
         }
         bw.flush()?;
+        if j.uncomp_size > 0 && written_fb != j.uncomp_size {
+            let _ = fs::remove_file(&target);
+            return Err(anyhow!("Size mismatch for {}", j.name));
+        }
+        if j.crc32 != 0 && hasher.finalize() != j.crc32 {
+            let _ = fs::remove_file(&target);
+            return Err(anyhow!("CRC mismatch for {}", j.name));
+        }
         files_done.fetch_add(1, Ordering::Relaxed);
         result.push(target);
     }
@@ -449,7 +475,14 @@ fn extract_7z_fast(
     let mut reader = sevenz_rust2::ArchiveReader::open(archive_path, pw)
         .map_err(|e| anyhow!("7z open error: {e}"))?;
     let total_files = reader.archive().files.len();
-    let total_bytes: u64 = reader.archive().files.iter().map(|f| f.size).sum();
+    if total_files > MAX_ARCHIVE_ENTRIES {
+        return Err(anyhow!("7z archive exceeds max entry count ({total_files} > {MAX_ARCHIVE_ENTRIES})"));
+    }
+    let total_bytes: u64 = reader.archive().files.iter().map(|f| f.size).fold(0u64, |acc, s| acc.saturating_add(s));
+    let comp_len = fs::metadata(archive_path).map(|m| m.len()).unwrap_or(1).max(1);
+    if total_bytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES || (total_bytes > 50 * 1024 * 1024 && total_bytes / comp_len > MAX_BOMB_RATIO) {
+        return Err(anyhow!("7z archive rejected by zip-bomb safety limit"));
+    }
     let mut files_done = 0usize;
     let mut bytes_done = 0u64;
     let mut out_files = Vec::new();
@@ -514,9 +547,19 @@ fn extract_rar_fast(
         if let Ok(hdr) = res {
             if !hdr.is_directory() {
                 total_files += 1;
-                total_bytes += hdr.unpacked_size;
+                if total_files > MAX_ARCHIVE_ENTRIES {
+                    return Err(anyhow!("RAR archive exceeds max entry count ({total_files} > {MAX_ARCHIVE_ENTRIES})"));
+                }
+                total_bytes = total_bytes.saturating_add(hdr.unpacked_size);
+                if total_bytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES {
+                    return Err(anyhow!("RAR archive rejected by max uncompressed size safety limit"));
+                }
             }
         }
+    }
+    let comp_len = fs::metadata(archive_path).map(|m| m.len()).unwrap_or(1).max(1);
+    if total_bytes > 50 * 1024 * 1024 && total_bytes / comp_len > MAX_BOMB_RATIO {
+        return Err(anyhow!("RAR archive rejected by zip-bomb ratio safety limit"));
     }
 
     let mut cur = if password.is_empty() {
@@ -587,6 +630,9 @@ fn extract_tar_stream<R: Read>(
     let mut buf = vec![0u8; BUF_SZ];
     for item in ar.entries()? {
         if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
+        if files_done >= MAX_ARCHIVE_ENTRIES {
+            return Err(anyhow!("TAR archive exceeds max entry count ({MAX_ARCHIVE_ENTRIES})"));
+        }
         let mut entry = item?;
         let raw_p = entry.path()?.to_string_lossy().replace('\\', "/");
         let norm = normalize_archive_name(&raw_p);
@@ -599,10 +645,20 @@ fn extract_tar_stream<R: Read>(
             let _ = out.set_len(entry.size());
             let mut bw = BufWriter::with_capacity(BUF_SZ, out);
             loop {
+                if cancel.load(Ordering::Relaxed) {
+                    drop(bw);
+                    let _ = fs::remove_file(&target);
+                    return Err(anyhow!("Cancelled"));
+                }
                 let n = entry.read(&mut buf)?;
                 if n == 0 { break; }
+                bytes_done = bytes_done.saturating_add(n as u64);
+                if bytes_done > MAX_ARCHIVE_UNCOMPRESSED_BYTES {
+                    drop(bw);
+                    let _ = fs::remove_file(&target);
+                    return Err(anyhow!("TAR archive exceeds max uncompressed size limit"));
+                }
                 bw.write_all(&buf[..n])?;
-                bytes_done += n as u64;
             }
             bw.flush()?;
             files_done += 1;

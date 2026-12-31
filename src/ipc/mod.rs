@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use crate::models::{
     ALL_PS4_FIRMWARES, APP_NAME, APP_VERSION, AppSettings, ConsoleProfile, InstalledAppInfo,
-    PipelineJob, PkgItem, UserEvent,
+    PipelineJob, PkgItem, UpdateInfo, UserEvent,
 };
 use crate::services::http_pkg_server::HttpPkgServer;
 use crate::services::{patches, portals as portals_svc, rutracker, saves, updater};
@@ -91,6 +91,9 @@ pub struct AppInner {
     pub logs: Vec<String>,
     pub http_server: Option<Arc<HttpPkgServer>>,
     pub remote_play: Arc<crate::services::remote_play::RemotePlayManager>,
+    pub pending_external_args: Vec<String>,
+    pub pending_update_info: Option<UpdateInfo>,
+    pub log_io_mutex: Arc<Mutex<()>>,
 }
 
 #[derive(Clone)]
@@ -132,6 +135,9 @@ impl AppController {
                 logs: Vec::new(),
                 http_server,
                 remote_play: Arc::new(crate::services::remote_play::RemotePlayManager::new()),
+                pending_external_args: Vec::new(),
+                pending_update_info: None,
+                log_io_mutex: Arc::new(Mutex::new(())),
             })),
             host,
             rt,
@@ -145,15 +151,26 @@ impl AppController {
                     let g = eco_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
                     storage::ecosystem_profile_path(&g.paths)
                 };
-                let mut watcher = storage::ProfileWatcherState::default();
-                watcher.seed(&eco_path);
+                let watcher = Arc::new(Mutex::new({
+                    let mut w = storage::ProfileWatcherState::default();
+                    w.seed(&eco_path);
+                    w
+                }));
                 loop {
                     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
                     let sync_on = eco_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.ecosystem_sync;
                     if !sync_on {
                         continue;
                     }
-                    if let Some(obj) = watcher.check_external_change(&eco_path) {
+                    let eco_p_read = eco_path.clone();
+                    let w_ref = Arc::clone(&watcher);
+                    let changed_obj = tokio::task::spawn_blocking(move || {
+                        w_ref.lock().unwrap_or_else(|e| e.into_inner()).check_external_change(&eco_p_read)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    if let Some(obj) = changed_obj {
                         let changed = {
                             let mut g = eco_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
                             let c = storage::apply_ecosystem_value(&obj, &mut g.settings);
@@ -290,6 +307,14 @@ impl AppController {
                                 st_bg.log("INFO", &format!("STORM TORRENT auto-imported {added} PS4 PKG(s) from {}", t.name));
                                 st_bg.toast("ok", &format!("STORM TORRENT -> +{added} PS4 PKG: {}", t.name));
                             }
+                        } else {
+                            st_bg
+                                .inner
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .imported_torrent_hashes
+                                .insert(t.hash.clone());
+                            st_bg.log("INFO", &format!("STORM TORRENT skipped non-PKG archive: {}", t.name));
                         }
                     }
                 }
@@ -380,13 +405,32 @@ impl AppController {
     pub fn log(&self, level: &str, msg: &str) {
         let ts = chrono::Local::now().format("%H:%M:%S");
         let line = format!("[{ts}] [{level}] {msg}");
-        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        storage::append_log(&g.paths, level, msg);
-        g.logs.push(line);
-        if g.logs.len() > 500 {
-            let drain = g.logs.len() - 500;
-            g.logs.drain(0..drain);
+        let (paths, log_mu) = {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            g.logs.push(line);
+            if g.logs.len() > 500 {
+                let drain = g.logs.len() - 500;
+                g.logs.drain(0..drain);
+            }
+            (g.paths.clone(), g.log_io_mutex.clone())
+        };
+        let _io = log_mu.lock().unwrap_or_else(|e| e.into_inner());
+        storage::append_log(&paths, level, msg);
+    }
+
+    pub fn queue_external_arg(&self, arg: String) {
+        {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if !g.pending_external_args.contains(&arg) {
+                g.pending_external_args.push(arg.clone());
+            }
         }
+        self.host.emit_event(UserEvent::ExternalArg(arg));
+    }
+
+    pub fn take_pending_external_args(&self) -> Vec<String> {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::take(&mut g.pending_external_args)
     }
 
     fn read_telemetry_json(&self) -> Value {
@@ -435,6 +479,8 @@ impl AppController {
         let pipe_c = g.pipeline_jobs.clone();
         let logs_c: Vec<String> = g.logs.iter().rev().take(120).cloned().collect();
         let patches_c = g.patches_cache.clone();
+        let pending_args = g.pending_external_args.clone();
+        let pending_upd = g.pending_update_info.clone();
         let rt_idx_count = rutracker::cached_offline_index_len();
         drop(g);
 
@@ -457,6 +503,8 @@ impl AppController {
             "queue": queue_c,
             "pipelineJobs": pipe_c,
             "logs": logs_c,
+            "pendingExternalArgs": pending_args,
+            "pendingUpdateInfo": pending_upd,
         })
     }
 
@@ -495,8 +543,11 @@ impl AppController {
                         return Some(b.clone());
                     }
                 }
-                if let Ok(b) = fs::read(g.paths.icons_cache_dir.join(format!("{tid}.png"))) {
-                    return Some(b);
+                let safe_tid: String = tid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+                if !safe_tid.is_empty() {
+                    if let Ok(b) = fs::read(g.paths.icons_cache_dir.join(format!("{safe_tid}.png"))) {
+                        return Some(b);
+                    }
                 }
             }
         }
@@ -790,6 +841,10 @@ impl AppController {
                 let _manual = b("manual", false);
                 let info = updater::check_for_updates(is_android, &mirror).await;
                 if info.has_update {
+                    {
+                        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        g.pending_update_info = Some(info.clone());
+                    }
                     self.host.emit_event(UserEvent::UpdateCheckDone(info.clone()));
                 }
                 IpcResponse::ok(json!(info))

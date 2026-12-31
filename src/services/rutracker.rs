@@ -291,7 +291,7 @@ pub fn load_delta_cache(cache_dir: &Path) {
             if let Some(&idx) = by_id.get(&item.topic_id) {
                 if item.seeds > 0 { w[idx].seeds = item.seeds; }
                 if !item.info_hash.is_empty() { w[idx].info_hash = item.info_hash; }
-                if !item.title.is_empty() && w[idx].title.is_empty() { w[idx].title = item.title; }
+                if !item.title.is_empty() && (w[idx].title.is_empty() || (item.title.contains('[') && !w[idx].title.contains('['))) { w[idx].title = item.title; }
             } else {
                 by_id.insert(item.topic_id.clone(), w.len());
                 w.push(item);
@@ -441,6 +441,7 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
         HashMap::new()
     };
 
+    let mut enriched_items: Vec<RuTrackerPs4Topic> = Vec::new();
     if !api_titles.is_empty() {
         if let Ok(mut w) = index_store().write() {
             for item in w.iter_mut() {
@@ -454,6 +455,7 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
                         let (hr, lg) = detect_topic_language(full_t, &item.title_id);
                         item.has_rus = hr;
                         item.language = lg;
+                        enriched_items.push(item.clone());
                         changed += 1;
                     }
                 }
@@ -527,10 +529,10 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
         }
     }
 
-    if changed > 0 && !delta.is_empty() {
+    if changed > 0 && (!delta.is_empty() || !enriched_items.is_empty()) {
         let _ = std::fs::create_dir_all(cache_dir);
         let dst = cache_dir.join("rutracker_ps4_delta.json");
-        // Merge existing persisted delta with incoming delta and write atomically (MoveFileExW on Windows)
+        // Merge existing persisted delta with incoming delta and enriched API titles atomically
         let mut merged_map: HashMap<String, RuTrackerPs4Topic> = std::fs::read_to_string(&dst)
             .ok()
             .and_then(|s| serde_json::from_str::<Vec<RuTrackerPs4Topic>>(&s).ok())
@@ -538,6 +540,9 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
             .into_iter()
             .map(|t| (t.topic_id.clone(), t))
             .collect();
+        for item in enriched_items {
+            merged_map.insert(item.topic_id.clone(), item);
+        }
         for item in delta {
             merged_map.insert(item.topic_id.clone(), item);
         }
@@ -818,6 +823,8 @@ pub async fn fetch_torrent_bytes_fast(
     cookie: &str,
     cf_clearance: &str,
     user_agent: &str,
+    proxy: &str,
+    use_doh: bool,
     cache_dir: &Path,
 ) -> Option<Vec<u8>> {
     let tid = topic_id.trim().trim_start_matches('t');
@@ -864,7 +871,7 @@ pub async fn fetch_torrent_bytes_fast(
         let ref_u = format!("{m}/forum/viewtopic.php?t={tid}");
         let mut hdrs = vec![("User-Agent", ua), ("Referer", &ref_u)];
         if !ck.is_empty() { hdrs.push(("Cookie", &ck)); }
-        if let Ok((200, raw)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, "", true, 9).await {
+        if let Ok((200, raw)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, proxy, use_doh, 9).await {
             if validate_torrent_hash(&raw, &ih) {
                 let _ = std::fs::write(&cached, &raw);
                 return Some(raw);
@@ -880,6 +887,8 @@ pub async fn fetch_topic_magnet_and_clouds(
     cookie: &str,
     cf_clearance: &str,
     user_agent: &str,
+    proxy: &str,
+    use_doh: bool,
 ) -> Result<(String, Vec<CloudLink>, bool)> {
     let tid = topic_id.trim().trim_start_matches('t');
     let known_ih = lookup_info_hash(tid);
@@ -898,7 +907,7 @@ pub async fn fetch_topic_magnet_and_clouds(
 
     for m in mirror_list(mirror) {
         let url = format!("{m}/forum/viewtopic.php?t={tid}");
-        if let Ok((status, bytes)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, "", true, 8).await {
+        if let Ok((status, bytes)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, proxy, use_doh, 8).await {
             let html = decode_cp1251_or_utf8(&bytes);
             if status == 403 || html.contains("cf-challenge") {
                 needs_browser = true;

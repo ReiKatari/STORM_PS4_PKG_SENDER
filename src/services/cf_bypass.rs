@@ -47,6 +47,7 @@ enum RouteMode {
 }
 
 const ROUTE_CACHE_TTL: Duration = Duration::from_secs(1800);
+const MAX_CACHE_ENTRIES: usize = 512;
 
 fn route_cache() -> &'static RwLock<HashMap<String, (Instant, RouteMode)>> {
     HOST_ROUTE_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
@@ -60,6 +61,13 @@ fn get_cached_route(host: &str) -> Option<RouteMode> {
 
 fn set_cached_route(host: &str, mode: RouteMode) {
     if let Ok(mut w) = route_cache().write() {
+        if w.len() >= MAX_CACHE_ENTRIES {
+            w.retain(|_, (ts, _)| ts.elapsed() < ROUTE_CACHE_TTL);
+            if w.len() >= MAX_CACHE_ENTRIES {
+                let oldest = w.iter().min_by_key(|(_, (ts, _))| *ts).map(|(k, _)| k.clone());
+                if let Some(k) = oldest { w.remove(&k); }
+            }
+        }
         w.insert(host.to_string(), (Instant::now(), mode));
     }
 }
@@ -231,6 +239,9 @@ impl Resolve for StormDohResolver {
                                 .unwrap_or_default();
                             if !ips.is_empty() {
                                 if let Ok(mut w) = doh_cache().write() {
+                                    if w.len() >= MAX_CACHE_ENTRIES {
+                                        w.clear();
+                                    }
                                     w.insert(host.clone(), ips.clone());
                                 }
                                 let addrs: Addrs = Box::new(
@@ -307,6 +318,7 @@ pub struct TlsSplitStream<S> {
     pending: Vec<u8>,
     pending_pos: usize,
     first_write_done: bool,
+    pending_hello_len: Option<usize>,
     delay_until: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
@@ -319,6 +331,7 @@ impl<S> TlsSplitStream<S> {
             pending: Vec::new(),
             pending_pos: 0,
             first_write_done: false,
+            pending_hello_len: None,
             delay_until: None,
         }
     }
@@ -430,7 +443,15 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TlsSplitStream<S> {
             }
             self.pending.clear();
             self.pending_pos = 0;
-            // Pending ClientHello tail is now drained; write the caller's actual `buf` instead of dropping it.
+        }
+        // If `buf` was the exact ClientHello whose first chunk hit Poll::Pending
+        // (even if poll_read/poll_flush already drained self.pending), do NOT re-write `buf`.
+        if let Some(hello_len) = self.pending_hello_len.take() {
+            if buf.len() == hello_len {
+                return Poll::Ready(Ok(hello_len));
+            }
+        }
+        if self.first_write_done {
             return Pin::new(&mut self.inner).poll_write(cx, buf);
         }
 
@@ -449,6 +470,7 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TlsSplitStream<S> {
                     Poll::Pending => {
                         self.pending = framed[written..].to_vec();
                         self.pending_pos = 0;
+                        self.pending_hello_len = Some(buf.len());
                         return Poll::Pending;
                     }
                 }
@@ -508,9 +530,10 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-fn decode_chunked(raw: &[u8]) -> Vec<u8> {
+pub fn decode_chunked(raw: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut pos = 0usize;
+    let mut saw_valid_chunk = false;
     while pos < raw.len() {
         let Some(rel_nl) = raw[pos..].windows(2).position(|w| w == b"\r\n") else {
             break;
@@ -520,15 +543,24 @@ fn decode_chunked(raw: &[u8]) -> Vec<u8> {
         let Ok(sz) = usize::from_str_radix(hex, 16) else {
             break;
         };
+        saw_valid_chunk = true;
         if sz == 0 {
-            break;
+            return out;
         }
         pos += rel_nl + 2;
-        let end = (pos + sz).min(raw.len());
-        out.extend_from_slice(&raw[pos..end]);
-        pos = (end + 2).min(raw.len());
+        if pos + sz > raw.len() {
+            out.extend_from_slice(&raw[pos..]);
+            return out;
+        }
+        out.extend_from_slice(&raw[pos..pos + sz]);
+        pos += sz;
+        if raw.get(pos..pos + 2) == Some(b"\r\n") {
+            pos += 2;
+        } else {
+            break;
+        }
     }
-    if out.is_empty() { raw.to_vec() } else { out }
+    if saw_valid_chunk { out } else { raw.to_vec() }
 }
 
 fn maybe_gunzip(body: Vec<u8>, is_gzip_hdr: bool) -> Vec<u8> {
@@ -542,9 +574,43 @@ fn maybe_gunzip(body: Vec<u8>, is_gzip_hdr: bool) -> Vec<u8> {
     body
 }
 
-/// Returns true as soon as an HTTP/1.1 Transfer-Encoding: chunked body hits its terminating zero-length chunk.
+/// Returns true as soon as an HTTP/1.1 Transfer-Encoding: chunked body parses cleanly through its zero-length chunk.
 pub fn is_chunked_body_complete(body: &[u8]) -> bool {
-    body == b"0\r\n\r\n" || body.ends_with(b"\r\n0\r\n\r\n") || body.starts_with(b"0\r\n\r\n")
+    let mut pos = 0usize;
+    while pos < body.len() {
+        let Some(rel_nl) = body[pos..].windows(2).position(|w| w == b"\r\n") else {
+            return false;
+        };
+        let line = match std::str::from_utf8(&body[pos..pos + rel_nl]) {
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+        let hex = line.split(';').next().unwrap_or("").trim();
+        if hex.is_empty() {
+            return false;
+        }
+        let Ok(sz) = usize::from_str_radix(hex, 16) else {
+            return false;
+        };
+        pos += rel_nl + 2;
+        if sz == 0 {
+            if body.get(pos..pos + 2) == Some(b"\r\n") {
+                return true;
+            }
+            return body[pos..].windows(4).any(|w| w == b"\r\n\r\n");
+        }
+        let Some(next) = pos.checked_add(sz).and_then(|v| v.checked_add(2)) else {
+            return false;
+        };
+        if next > body.len() {
+            return false;
+        }
+        if body.get(pos + sz..pos + sz + 2) != Some(b"\r\n") {
+            return false;
+        }
+        pos = next;
+    }
+    false
 }
 
 /// Raw HTTPS/1.1 request routed directly to a Cloudflare Edge IP with TLS ClientHello fragmentation.
@@ -615,12 +681,10 @@ pub async fn cf_https_request_on_ip(
     let mut sep_pos: Option<usize> = None;
     let mut expected_cl: Option<usize> = None;
     let mut is_chunked_hdr = false;
-    let mut read_aborted = false;
 
     while raw.len() < 16 * 1024 * 1024 {
         let rem = deadline.saturating_duration_since(tokio::time::Instant::now());
         if rem.is_zero() {
-            read_aborted = true;
             break;
         }
         match tokio::time::timeout(rem, tls.read(&mut buf)).await {
@@ -657,7 +721,6 @@ pub async fn cf_https_request_on_ip(
                 }
             }
             Ok(Err(_)) | Err(_) => {
-                read_aborted = true;
                 break;
             }
         }
@@ -674,7 +737,7 @@ pub async fn cf_https_request_on_ip(
                 raw_body_slice.len()
             ));
         }
-    } else if read_aborted && is_chunked_hdr && !is_chunked_body_complete(raw_body_slice) {
+    } else if is_chunked_hdr && !is_chunked_body_complete(raw_body_slice) {
         return Err(anyhow!("Truncated chunked HTTP response from {host}@{edge_ip}"));
     }
     let hdr_txt = String::from_utf8_lossy(&raw[..sp]);

@@ -683,7 +683,12 @@ pub fn parse_netsh_firewall_output(raw: &[u8], http_port: u16) -> WindowsFirewal
             exe_allowed = true;
             if has_pub { public_ok = true; }
         }
-        if (!port_s.is_empty() && block.contains(&port_s)) || block.contains("8899") || block.contains("12800-12820") {
+        let port_match = if http_port == 8899 || (12800..=12820).contains(&http_port) {
+            (!port_s.is_empty() && block.contains(&port_s)) || block.contains("8899") || block.contains("12800-12820")
+        } else {
+            !port_s.is_empty() && block.contains(&port_s)
+        };
+        if port_match {
             http_port_allowed = true;
             if has_pub { public_ok = true; }
         }

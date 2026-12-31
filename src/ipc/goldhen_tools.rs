@@ -51,11 +51,31 @@ impl AppController {
                             {
                                 let conn = rusqlite::Connection::open(&tmp_db)
                                     .map_err(|e| anyhow::anyhow!("open app.db failed: {e}"))?;
-                                conn.execute(
-                                    "UPDATE tbl_appbrowse_0000000001 SET titleName = ?1 WHERE titleId = ?2",
-                                    rusqlite::params![new_title, tid],
-                                )
-                                .map_err(|e| anyhow::anyhow!("update app.db failed: {e}"))?;
+                                let mut tbls = Vec::<String>::new();
+                                {
+                                    let mut stmt = conn.prepare(
+                                        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tbl_appbrowse_%'",
+                                    )?;
+                                    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                                    for r in rows.flatten() {
+                                        if r.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                                            tbls.push(r);
+                                        }
+                                    }
+                                }
+                                if tbls.is_empty() {
+                                    return Err(anyhow::anyhow!("No tbl_appbrowse_* table found in app.db"));
+                                }
+                                let mut updated_any = false;
+                                for tbl in tbls {
+                                    let sql = format!("UPDATE {tbl} SET titleName = ?1 WHERE titleId = ?2");
+                                    if let Ok(n) = conn.execute(&sql, rusqlite::params![new_title, tid]) {
+                                        if n > 0 { updated_any = true; }
+                                    }
+                                }
+                                if !updated_any {
+                                    return Err(anyhow::anyhow!("Title ID {tid} not found in app.db"));
+                                }
                             }
                             let updated = fs::read(&tmp_db)?;
                             ftp.upload_bytes("/system_data/priv/mms/app.db", &updated)
@@ -77,7 +97,9 @@ impl AppController {
 
 
             "discover_consoles" => {
-                let found = ps4_client::discover_consoles().await;
+                let cat_port = self.inner.lock().unwrap_or_else(|e| e.into_inner())
+                    .http_server.as_ref().map(|s| s.port).unwrap_or(8899);
+                let found = ps4_client::discover_consoles_with_catalog(cat_port).await;
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 for c in &found {
                     if let Some(existing) = g.settings.consoles.iter_mut().find(|x| x.ip == c.ip) {
@@ -753,6 +775,9 @@ impl AppController {
             "klog_start" => {
                 let ip = self.active_ip(&s("ip"));
                 if ip.is_empty() { return Some(IpcResponse::err("PS4 offline")); }
+                if let Err(e) = ps4_client::validate_ps4_ip(&ip) {
+                    return Some(IpcResponse::err(e));
+                }
                 let port = match parse_port_u16(payload, "port", 3232) {
                     Ok(p) => p,
                     Err(e) => return Some(IpcResponse::err(e)),

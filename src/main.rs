@@ -503,7 +503,11 @@ unsafe fn save_window_placement(hwnd: HWND, ctrl: &AppController, persist_disk: 
     } else {
         clamp_window_to_monitor(rc.left, rc.top, w, h)
     };
-    let mut g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = match ctrl.inner.try_lock() {
+        Ok(guard) => guard,
+        Err(_) if !persist_disk => return,
+        Err(_) => ctrl.inner.lock().unwrap_or_else(|e| e.into_inner()),
+    };
     g.settings.window_x = Some(cx);
     g.settings.window_y = Some(cy);
     g.settings.window_w = cw as u32;
@@ -618,9 +622,9 @@ unsafe extern "system" fn snap_overlay_wndproc(
         }
         WM_NCLBUTTONDBLCLK => {
             if wparam == HTMAXBUTTON as usize {
+                // Single-click WM_NCLBUTTONUP already toggles maximize; swallow dblclk to prevent double toggle.
                 if let Some(sc) = SUBCLASS_STATE.get() {
                     reset_snap_interaction(sc);
-                    let _ = sc.proxy.send_event(UserEvent::ToggleMaximizeWindow);
                 }
                 return 0;
             }
@@ -914,9 +918,9 @@ fn handle_cli_or_uri_args(ctrl: &AppController, args: Vec<String>) {
                     } else if k.eq_ignore_ascii_case("tab") {
                         let t = v.trim().to_ascii_lowercase();
                         if t == "about" {
-                            ctrl.host.emit_event(UserEvent::ExternalArg("open_about".to_string()));
+                            ctrl.queue_external_arg("open_about".to_string());
                         } else if is_allowed_deep_link_tab(&t) {
-                            ctrl.host.emit_event(UserEvent::ExternalArg(format!("open_tab:{t}")));
+                            ctrl.queue_external_arg(format!("open_tab:{t}"));
                         }
                     }
                 }
@@ -926,7 +930,7 @@ fn handle_cli_or_uri_args(ctrl: &AppController, args: Vec<String>) {
         }
     }
     if !local_paths.is_empty() {
-        ctrl.add_paths_to_queue(local_paths);
+        ctrl.add_paths_to_queue_bg(local_paths);
     }
 }
 
@@ -1100,10 +1104,12 @@ impl HostBridge for WinHost {
     fn install_update_file(&self, path: String) {
         let trimmed = path.trim();
         if trimmed.is_empty() || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+            let _ = self.proxy.send_event(UserEvent::Toast { kind: "err".into(), text: "Update file rejected: invalid path".into() });
             return;
         }
         let p = std::path::Path::new(trimmed);
         if !p.is_file() {
+            let _ = self.proxy.send_event(UserEvent::Toast { kind: "err".into(), text: "Update file not found".into() });
             return;
         }
         let is_exe = p
@@ -1112,9 +1118,11 @@ impl HostBridge for WinHost {
             .map(|e| e.eq_ignore_ascii_case("exe"))
             .unwrap_or(false);
         if !is_exe {
+            let _ = self.proxy.send_event(UserEvent::Toast { kind: "err".into(), text: "Update file rejected: expected .exe installer".into() });
             return;
         }
-        if storm_ps4_sender_core::services::updater::verify_authenticode_signature(p).is_err() {
+        if let Err(e) = storm_ps4_sender_core::services::updater::verify_authenticode_signature(p) {
+            let _ = self.proxy.send_event(UserEvent::Toast { kind: "err".into(), text: format!("Update signature verification failed: {e}") });
             return;
         }
         let _ = std::process::Command::new(p).spawn();
@@ -1263,7 +1271,7 @@ fn main() {
         .with_resizable(true)
         .with_visible(false)
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
-        .with_min_inner_size(LogicalSize::new(480.0, 620.0))
+        .with_min_inner_size(LogicalSize::new(480.0, 460.0))
         .with_window_icon(load_icon())
         .build(&event_loop)
         .expect("create window");
@@ -1293,15 +1301,13 @@ fn main() {
             );
         }
 
-        // Restore saved normal bounds strictly clamped to monitor rcWork before showing
-        let sw = if saved_win_w >= 480 { saved_win_w as i32 } else { 1280 };
-        let sh = if saved_win_h >= 480 { saved_win_h as i32 } else { 800 };
+        // Restore saved normal bounds strictly clamped to monitor rcWork before showing.
+        // When no geometry was saved yet, leave WindowBuilder's DPI-aware LogicalSize intact!
         if let (Some(sx), Some(sy)) = (saved_win_x, saved_win_y) {
+            let sw = if saved_win_w >= 480 { saved_win_w as i32 } else { 1280 };
+            let sh = if saved_win_h >= 460 { saved_win_h as i32 } else { 800 };
             let (cx, cy, cw, ch) = clamp_window_to_monitor(sx, sy, sw, sh);
             SetWindowPos(hwnd as HWND, ptr::null_mut(), cx, cy, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
-        } else {
-            let (_, _, cw, ch) = clamp_window_to_monitor(0, 0, sw, sh);
-            SetWindowPos(hwnd as HWND, ptr::null_mut(), 0, 0, cw, ch, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
     taskbar_ctrl.set_tooltip(hwnd, APP_NAME);

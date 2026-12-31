@@ -540,7 +540,7 @@ async fn serve_head_inner(st: &HttpPkgServerState, id: &str) -> Response {
         .header(ACCEPT_RANGES, "bytes")
         .header(CONNECTION, "close")
         .body(axum::body::Body::empty())
-        .unwrap()
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Response build error").into_response())
 }
 
 async fn serve_pkg_get(State(st): State<HttpPkgServerState>, AxPath((id, _)): AxPath<(String, String)>, hdrs: HeaderMap) -> Response {
@@ -560,13 +560,106 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
         *h.entry(id.clone()).or_insert(0) += 1;
     }
 
-    let total = match &entry.source {
+    let mut total = match &entry.source {
         PkgSource::File(p) => match tokio::fs::metadata(p).await {
             Ok(m) => m.len(),
             Err(_) => return (StatusCode::NOT_FOUND, "File missing").into_response(),
         },
         _ => entry.total_bytes,
     };
+
+    if let PkgSource::ProxyUrl { ref url, ref cookie, .. } = entry.source {
+        if crate::web::is_ssrf_blocked_async(url).await {
+            return (StatusCode::FORBIDDEN, "Blocked private/loopback proxy URL").into_response();
+        }
+        static PROXY_HTTP: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+        let client = match PROXY_HTTP.get_or_init(|| {
+            reqwest::Client::builder()
+                .pool_max_idle_per_host(8)
+                .tcp_keepalive(std::time::Duration::from_secs(30))
+                .tcp_nodelay(true)
+                .redirect(crate::web::ssrf_redirect_policy())
+                .dns_resolver(Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .build()
+                .map_err(|e| e.to_string())
+        }) {
+            Ok(c) => c,
+            Err(_) => return (StatusCode::BAD_GATEWAY, "Proxy HTTP client init error").into_response(),
+        };
+        if total == 0 {
+            let mut hreq = client.head(url);
+            if !cookie.trim().is_empty() {
+                hreq = hreq.header("Cookie", cookie.trim());
+            }
+            if let Ok(hresp) = hreq.send().await {
+                if let Some(cl) = hresp.content_length() {
+                    total = cl;
+                }
+            }
+        }
+        let range_res = if total > 0 { parse_range_strict(&hdrs, total) } else { RangeResult::NoRange };
+        let (start, end, want_range) = match range_res {
+            RangeResult::Unsatisfiable => {
+                return Response::builder()
+                    .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                    .header(CONTENT_RANGE, format!("bytes */{total}"))
+                    .header(ACCEPT_RANGES, "bytes")
+                    .body(axum::body::Body::empty())
+                    .unwrap_or_else(|_| (StatusCode::RANGE_NOT_SATISFIABLE, "Range not satisfiable").into_response());
+            }
+            RangeResult::Valid(s, e) => (s, e, true),
+            RangeResult::NoRange => (0, total.saturating_sub(1), false),
+        };
+        let mut req = client.get(url);
+        if !cookie.trim().is_empty() {
+            req = req.header("Cookie", cookie.trim());
+        }
+        if want_range {
+            req = req.header("Range", format!("bytes={start}-{end}"));
+        }
+        let Ok(resp) = req.send().await else {
+            return (StatusCode::BAD_GATEWAY, "Upstream proxy error").into_response();
+        };
+        let up_status = resp.status();
+        if !up_status.is_success() {
+            return (StatusCode::BAD_GATEWAY, format!("Upstream HTTP {up_status}")).into_response();
+        }
+        let is_206 = want_range && up_status == reqwest::StatusCode::PARTIAL_CONTENT;
+        let out_status = if is_206 { StatusCode::PARTIAL_CONTENT } else { StatusCode::OK };
+        let out_len = if is_206 {
+            end - start + 1
+        } else {
+            resp.content_length().unwrap_or(total)
+        };
+        let cursor_init = if is_206 { start } else { 0 };
+        let cursor = Arc::new(Mutex::new(cursor_init));
+        let tele = st.telemetry.clone();
+        let id_c = id.clone();
+        let tele_total = if total > 0 { total } else { out_len };
+        let stream = resp.bytes_stream().map(move |chunk_res| {
+            if let Ok(ref b) = chunk_res {
+                let mut c = cursor.lock().unwrap_or_else(|e| e.into_inner());
+                *c += b.len() as u64;
+                record_telemetry(&tele, &id_c, tele_total, b.len() as u64, *c);
+            }
+            chunk_res.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
+        });
+        let mut builder = Response::builder()
+            .status(out_status)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .header(ACCEPT_RANGES, if is_206 { "bytes" } else { "none" })
+            .header(CONNECTION, "close");
+        if out_len > 0 {
+            builder = builder.header(CONTENT_LENGTH, out_len.to_string());
+        }
+        if is_206 {
+            builder = builder.header(CONTENT_RANGE, format!("bytes {start}-{end}/{total}"));
+        }
+        return builder
+            .body(axum::body::Body::from_stream(stream))
+            .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Response build error").into_response());
+    }
 
     let range_res = parse_range_strict(&hdrs, total);
     let (start, end, status, range) = match range_res {
@@ -576,7 +669,7 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
                 .header(CONTENT_RANGE, format!("bytes */{total}"))
                 .header(ACCEPT_RANGES, "bytes")
                 .body(axum::body::Body::empty())
-                .unwrap();
+                .unwrap_or_else(|_| (StatusCode::RANGE_NOT_SATISFIABLE, "Range not satisfiable").into_response());
         }
         RangeResult::Valid(s, e) => (s, e, StatusCode::PARTIAL_CONTENT, Some((s, e))),
         RangeResult::NoRange => (0, total.saturating_sub(1), StatusCode::OK, None),
@@ -684,48 +777,8 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
             );
             axum::body::Body::from_stream(stream)
         }
-        PkgSource::ProxyUrl { url, cookie, .. } => {
-            if crate::web::is_ssrf_blocked_async(&url).await {
-                return (StatusCode::FORBIDDEN, "Blocked private/loopback proxy URL").into_response();
-            }
-            static PROXY_HTTP: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
-            let client = match PROXY_HTTP.get_or_init(|| {
-                reqwest::Client::builder()
-                    .pool_max_idle_per_host(8)
-                    .tcp_keepalive(std::time::Duration::from_secs(30))
-                    .tcp_nodelay(true)
-                    .redirect(crate::web::ssrf_redirect_policy())
-                    .dns_resolver(Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
-                    .connect_timeout(std::time::Duration::from_secs(10))
-                    .build()
-                    .map_err(|e| e.to_string())
-            }) {
-                Ok(c) => c,
-                Err(_) => return (StatusCode::BAD_GATEWAY, "Proxy HTTP client init error").into_response(),
-            };
-            let mut req = client.get(&url);
-            if !cookie.trim().is_empty() {
-                req = req.header("Cookie", cookie.trim());
-            }
-            if range.is_some() {
-                req = req.header("Range", format!("bytes={start}-{end}"));
-            }
-            let Ok(resp) = req.send().await else {
-                return (StatusCode::BAD_GATEWAY, "Upstream proxy error").into_response();
-            };
-            if !resp.status().is_success() {
-                return (StatusCode::BAD_GATEWAY, format!("Upstream HTTP {}", resp.status())).into_response();
-            }
-            let cursor = Arc::new(Mutex::new(start));
-            let stream = resp.bytes_stream().map(move |chunk_res| {
-                if let Ok(ref b) = chunk_res {
-                    let mut c = cursor.lock().unwrap_or_else(|e| e.into_inner());
-                    *c += b.len() as u64;
-                    record_telemetry(&tele, &id_c, total, b.len() as u64, *c);
-                }
-                chunk_res.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))
-            });
-            axum::body::Body::from_stream(stream)
+        PkgSource::ProxyUrl { .. } => {
+            return (StatusCode::BAD_GATEWAY, "Proxy handled above").into_response();
         }
     };
 

@@ -27,6 +27,7 @@ use crate::services::{cf_bypass, pkg, portals};
 
 const UI_INDEX_HTML: &str = include_str!("../ui/index.html");
 const UI_STYLES_CSS: &str = include_str!("../ui/styles.css");
+const UI_STORM_PRISM_JS: &str = include_str!("../ui/storm_prism_runtime.js");
 const UI_ICON_GRID_JS: &str = include_str!("../ui/storm_uniform_icon_grid.js");
 const UI_I18N_JS: &str = include_str!("../ui/i18n.js");
 const UI_GUIDE_JS: &str = include_str!("../ui/guide.js");
@@ -105,7 +106,11 @@ fn is_img_failed_cached(key: &str) -> bool {
 fn mark_img_failed(key: String) {
     if let Ok(mut w) = img_fail_cache().write() {
         if w.len() > 2000 {
-            w.clear();
+            w.retain(|_, ts| ts.elapsed() < Duration::from_secs(600));
+            if w.len() > 2000 {
+                let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(k, _)| k.clone());
+                if let Some(k) = oldest { w.remove(&k); }
+            }
         }
         w.insert(key, Instant::now());
     }
@@ -366,6 +371,7 @@ pub fn start_server(
             .route("/styles.css", get(|| async { bytes_resp("text/css; charset=utf-8", UI_STYLES_CSS.as_bytes().to_vec()) }))
             .route("/fonts.css", get(|| async { bytes_resp("text/css; charset=utf-8", embedded_fonts::UI_FONTS_CSS.as_bytes().to_vec()) }))
             .route("/fonts/{name}", get(serve_font))
+            .route("/storm_prism_runtime.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_STORM_PRISM_JS.as_bytes().to_vec()) }))
             .route("/storm_uniform_icon_grid.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_ICON_GRID_JS.as_bytes().to_vec()) }))
             .route("/i18n.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_I18N_JS.as_bytes().to_vec()) }))
             .route("/guide.js", get(|| async { bytes_resp("application/javascript; charset=utf-8", UI_GUIDE_JS.as_bytes().to_vec()) }))
@@ -442,11 +448,19 @@ async fn handle_events(State(st): State<WebState>, hdrs: HeaderMap, Query(q): Qu
         return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
     let rx = st.events_tx.subscribe();
-    let stream = unfold(rx, |mut rx| async move {
+    let ctrl_ref = st.ctrl.clone();
+    let stream = unfold((rx, ctrl_ref), |(mut rx, ctrl_ref)| async move {
         loop {
             match rx.recv().await {
-                Ok(msg) => return Some((Ok::<Event, Infallible>(Event::default().data(msg)), rx)),
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Ok(msg) => return Some((Ok::<Event, Infallible>(Event::default().data(msg)), (rx, ctrl_ref))),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                    let ctrl_opt = ctrl_ref.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    if let Some(ctrl) = ctrl_opt {
+                        let snap = serde_json::json!({ "type": "state", "data": ctrl.snapshot() }).to_string();
+                        return Some((Ok::<Event, Infallible>(Event::default().data(snap)), (rx, ctrl_ref)));
+                    }
+                    continue;
+                }
                 Err(_) => return None,
             }
         }

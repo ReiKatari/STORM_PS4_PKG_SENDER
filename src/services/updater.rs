@@ -20,24 +20,42 @@ fn clean_ver(s: &str) -> &str {
     s.trim().trim_start_matches(['v', 'V'])
 }
 
-/// Normalize versions to 3 components (Major.Minor.Build) and compare strictly.
+/// Normalize versions to 3 components (Major.Minor.Build) plus pre-release flag and compare strictly.
 pub fn compare_versions(a: &str, b: &str) -> i32 {
-    let parse3 = |s: &str| -> [u32; 3] {
-        let parts: Vec<u32> = clean_ver(s).split('.').filter_map(|x| x.parse().ok()).collect();
-        [
-            parts.first().copied().unwrap_or(0),
-            parts.get(1).copied().unwrap_or(0),
-            parts.get(2).copied().unwrap_or(0),
-        ]
+    let parse_ver = |s: &str| -> ([u32; 3], bool) {
+        let cleaned = clean_ver(s);
+        let (core, pre) = match cleaned.split_once('-') {
+            Some((c, p)) => (c, !p.is_empty()),
+            None => (cleaned, false),
+        };
+        let parts: Vec<u32> = core
+            .split('.')
+            .filter_map(|x| {
+                let digits: String = x.chars().take_while(|c| c.is_ascii_digit()).collect();
+                digits.parse().ok()
+            })
+            .collect();
+        (
+            [
+                parts.first().copied().unwrap_or(0),
+                parts.get(1).copied().unwrap_or(0),
+                parts.get(2).copied().unwrap_or(0),
+            ],
+            pre,
+        )
     };
-    let pa = parse3(a);
-    let pb = parse3(b);
+    let (pa, pre_a) = parse_ver(a);
+    let (pb, pre_b) = parse_ver(b);
     for i in 0..3 {
         if pa[i] != pb[i] {
             return if pa[i] > pb[i] { 1 } else { -1 };
         }
     }
-    0
+    match (pre_a, pre_b) {
+        (true, false) => -1,
+        (false, true) => 1,
+        _ => 0,
+    }
 }
 
 fn format_iso_date(iso: &str) -> String {
@@ -103,6 +121,7 @@ fn parse_release_value(val: &Value, is_android: bool, mirror: &str) -> Option<Up
     let mut download_url = String::new();
     let mut asset_name = String::new();
     let mut size_bytes = 0u64;
+    let mut sha256: Option<String> = None;
 
     if let Some(assets) = obj.get("assets").or_else(|| obj.get("files")).and_then(|v| v.as_array()) {
         for a in assets {
@@ -123,6 +142,12 @@ fn parse_release_value(val: &Value, is_android: bool, mirror: &str) -> Option<Up
                     dl.to_string()
                 };
                 size_bytes = a.get("size").or_else(|| a.get("size_bytes")).and_then(|v| v.as_u64()).unwrap_or(0);
+                if let Some(d) = a.get("digest").or_else(|| a.get("sha256")).and_then(|v| v.as_str()) {
+                    let clean_d = d.trim().strip_prefix("sha256:").unwrap_or(d.trim()).to_ascii_lowercase();
+                    if clean_d.len() == 64 && clean_d.chars().all(|c| c.is_ascii_hexdigit()) {
+                        sha256 = Some(clean_d);
+                    }
+                }
                 break;
             }
         }
@@ -140,6 +165,7 @@ fn parse_release_value(val: &Value, is_android: bool, mirror: &str) -> Option<Up
         mirror: mirror.to_string(),
         size_bytes,
         published_at,
+        sha256,
     })
 }
 
@@ -155,6 +181,7 @@ pub async fn check_for_updates(is_android: bool, preferred_mirror: &str) -> Upda
         mirror: preferred_mirror.to_string(),
         size_bytes: 0,
         published_at: String::new(),
+        sha256: None,
     };
 
     let Ok(client) = reqwest::Client::builder()

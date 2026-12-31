@@ -78,10 +78,18 @@ impl AppController {
     }
 
 
+    pub fn add_paths_to_queue_bg(&self, paths: Vec<String>) {
+        let ctrl = self.clone();
+        self.rt.spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || ctrl.add_paths_to_queue(paths)).await;
+        });
+    }
+
     pub fn add_paths_to_queue(&self, paths: Vec<String>) -> usize {
         let mut added = 0usize;
         let mut pkg_files = Vec::new();
         let mut zip_files = Vec::new();
+        let mut skipped_errors = Vec::<String>::new();
         for raw in paths {
             let p = PathBuf::from(&raw);
             let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -135,24 +143,121 @@ impl AppController {
             }
         }
 
-        let mut missing_cover_tids = Vec::<String>::new();
-        let icons_cache_dir = {
-            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-            let cache_dir = g.paths.icons_cache_dir.clone();
+        // Parse ALL files, extract icons, and inspect ZIPs OUTSIDE AppInner mutex so UI/runtime never stall.
+        struct ParsedCandidate {
+            meta: pkg::PkgMetadata,
+            icon_opt: Option<Vec<u8>>,
+            source_kind: String,
+            split_parts: Vec<String>,
+            arc_off: u64,
+            arc_sz: u64,
+        }
+        let mut candidates = Vec::<ParsedCandidate>::new();
+        for p in plain_files {
+            match pkg::parse_pkg_metadata(&p) {
+                Ok(meta) => {
+                    let icon_bytes = pkg::extract_pkg_icon_png(&p);
+                    candidates.push(ParsedCandidate {
+                        meta,
+                        icon_opt: icon_bytes,
+                        source_kind: "file".into(),
+                        split_parts: Vec::new(),
+                        arc_off: 0,
+                        arc_sz: 0,
+                    });
+                }
+                Err(e) => {
+                    skipped_errors.push(format!("{}: {e}", p.display()));
+                }
+            }
+        }
+        for (disp, plist) in virtual_splits {
+            let total_sz: u64 = plist.iter().map(|(_, s)| *s).sum();
+            let fname = Path::new(&disp).file_name().and_then(|n| n.to_str()).unwrap_or("split.pkg").to_string();
+            let mut reader = SplitPkgReader::new(plist.clone());
+            match pkg::parse_pkg_metadata_from_reader(&mut reader, total_sz, &disp, &fname) {
+                Ok(meta) => {
+                    let parts_str: Vec<String> = plist.into_iter().map(|(fp, _)| fp.to_string_lossy().to_string()).collect();
+                    candidates.push(ParsedCandidate {
+                        meta,
+                        icon_opt: None,
+                        source_kind: "split".into(),
+                        split_parts: parts_str,
+                        arc_off: 0,
+                        arc_sz: 0,
+                    });
+                }
+                Err(e) => skipped_errors.push(format!("{disp}: {e}")),
+            }
+        }
+        for zp in zip_files {
+            match fs::File::open(&zp).and_then(|zf| zip::ZipArchive::new(zf).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))) {
+                Ok(mut arc) => {
+                    for i in 0..arc.len() {
+                        if let Ok(entry) = arc.by_index(i) {
+                            let en = entry.name().to_string();
+                            if en.to_ascii_lowercase().ends_with(".pkg") && entry.compression() == zip::CompressionMethod::Stored {
+                                let d_off = entry.data_start();
+                                let d_sz = entry.size();
+                                drop(entry);
+                                if let Ok(mut sr) = ZipSliceReader::open(&zp, d_off, d_sz) {
+                                    let fname = en.rsplit('/').next().unwrap_or(&en).to_string();
+                                    let disp = zp.to_string_lossy().to_string();
+                                    match pkg::parse_pkg_metadata_from_reader(&mut sr, d_sz, &disp, &fname) {
+                                        Ok(meta) => candidates.push(ParsedCandidate {
+                                            meta,
+                                            icon_opt: None,
+                                            source_kind: "zip_store".into(),
+                                            split_parts: Vec::new(),
+                                            arc_off: d_off,
+                                            arc_sz: d_sz,
+                                        }),
+                                        Err(e) => skipped_errors.push(format!("{disp}::{en}: {e}")),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(e) => skipped_errors.push(format!("{}: {e}", zp.display())),
+            }
+        }
 
-            let mut push_meta = |meta: pkg::PkgMetadata, icon_opt: Option<Vec<u8>>, source_kind: String, split_parts: Vec<String>, arc_off: u64, arc_sz: u64, proxy_url: String| {
+        // Write extracted icons to cache outside mutex
+        let icons_cache_dir = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone();
+        let mut cached_icon_reads: HashMap<String, Vec<u8>> = HashMap::new();
+        for cand in &candidates {
+            let safe_tid: String = cand.meta.title_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+            if safe_tid.is_empty() || safe_tid == "Unknown" {
+                continue;
+            }
+            let icon_p = icons_cache_dir.join(format!("{safe_tid}.png"));
+            if let Some(ref png) = cand.icon_opt {
+                let _ = crate::storage::atomic_write(&icon_p, png);
+            } else if !cached_icon_reads.contains_key(&cand.meta.title_id) {
+                if let Ok(b) = fs::read(&icon_p) {
+                    cached_icon_reads.insert(cand.meta.title_id.clone(), b);
+                }
+            }
+        }
+
+        let mut missing_cover_tids = Vec::<String>::new();
+        {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            for cand in candidates {
+                let meta = cand.meta;
                 let ps = meta.path.clone();
                 if g.queue.iter().any(|x| x.path.eq_ignore_ascii_case(&ps) && x.file_name == meta.file_name) {
-                    return;
+                    continue;
                 }
                 let id = format!("{:08x}", rand::random::<u32>());
-                let mut icon_bytes = icon_opt;
+                let mut icon_bytes = cand.icon_opt;
                 if icon_bytes.is_none() && !meta.title_id.is_empty() && meta.title_id != "Unknown" {
                     if let Some(sib_id) = g.queue.iter().find(|x| x.title_id == meta.title_id && x.has_icon).map(|x| x.id.clone()) {
                         icon_bytes = g.pkg_icons.get(&sib_id).cloned();
                     }
                     if icon_bytes.is_none() {
-                        icon_bytes = fs::read(cache_dir.join(format!("{}.png", meta.title_id))).ok();
+                        icon_bytes = cached_icon_reads.get(&meta.title_id).cloned();
                     }
                 }
                 let has_icon = if let Some(png) = icon_bytes {
@@ -165,10 +270,6 @@ impl AppController {
                         for sid in sib_ids {
                             g.pkg_icons.entry(sid).or_insert_with(|| png.clone());
                         }
-                        let _ = crate::storage::atomic_write(
-                            &cache_dir.join(format!("{}.png", meta.title_id)),
-                            &png,
-                        );
                     }
                     true
                 } else {
@@ -205,11 +306,11 @@ impl AppController {
                     hdr_support: meta.hdr_support,
                     keystone_present: meta.keystone_present,
                     keystone_sha256: meta.keystone_sha256,
-                    source_kind,
-                    split_parts,
-                    archive_entry_offset: arc_off,
-                    archive_entry_size: arc_sz,
-                    proxy_url,
+                    source_kind: cand.source_kind,
+                    split_parts: cand.split_parts,
+                    archive_entry_offset: cand.arc_off,
+                    archive_entry_size: cand.arc_sz,
+                    proxy_url: String::new(),
                     marriage_status: "unknown".into(),
                     marriage_note: String::new(),
                     queue_warnings: Vec::new(),
@@ -234,53 +335,20 @@ impl AppController {
                     valid: meta.valid,
                 });
                 added += 1;
-            };
-
-            for p in plain_files {
-                let Ok(meta) = pkg::parse_pkg_metadata(&p) else { continue };
-                let icon_bytes = pkg::extract_pkg_icon_png(&p);
-                push_meta(meta, icon_bytes, "file".into(), Vec::new(), 0, 0, String::new());
-            }
-            for (disp, plist) in virtual_splits {
-                let total_sz: u64 = plist.iter().map(|(_, s)| *s).sum();
-                let fname = Path::new(&disp).file_name().and_then(|n| n.to_str()).unwrap_or("split.pkg").to_string();
-                let mut reader = SplitPkgReader::new(plist.clone());
-                if let Ok(meta) = pkg::parse_pkg_metadata_from_reader(&mut reader, total_sz, &disp, &fname) {
-                    let parts_str: Vec<String> = plist.into_iter().map(|(fp, _)| fp.to_string_lossy().to_string()).collect();
-                    push_meta(meta, None, "split".into(), parts_str, 0, 0, String::new());
-                }
-            }
-            // Zero-Temp Store-ZIP streaming: detect uncompressed `.pkg` entries inside `.zip`
-            for zp in zip_files {
-                if let Ok(zf) = fs::File::open(&zp) {
-                    if let Ok(mut arc) = zip::ZipArchive::new(zf) {
-                        for i in 0..arc.len() {
-                            if let Ok(entry) = arc.by_index(i) {
-                                let en = entry.name().to_string();
-                                if en.to_ascii_lowercase().ends_with(".pkg") && entry.compression() == zip::CompressionMethod::Stored {
-                                    let d_off = entry.data_start();
-                                    let d_sz = entry.size();
-                                    drop(entry);
-                                    if let Ok(mut sr) = ZipSliceReader::open(&zp, d_off, d_sz) {
-                                        let fname = en.rsplit('/').next().unwrap_or(&en).to_string();
-                                        let disp = zp.to_string_lossy().to_string();
-                                        if let Ok(meta) = pkg::parse_pkg_metadata_from_reader(&mut sr, d_sz, &disp, &fname) {
-                                            push_meta(meta, None, "zip_store".into(), Vec::new(), d_off, d_sz, String::new());
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
             g.queue.sort_by_key(|i| {
                 let pin_rank = if i.pinned { 0 } else { 1 };
                 let cat_rank = match i.category.as_str() { "GAME" => 0, "UPDATE" => 1, "DLC" => 2, "THEME" => 3, _ => 4 };
                 (pin_rank, cat_rank, i.title.to_lowercase())
             });
-            cache_dir
-        };
+        }
+
+        if !skipped_errors.is_empty() {
+            for err in skipped_errors.iter().take(5) {
+                self.log("WARN", &format!("Skipped unreadable PKG/ZIP: {err}"));
+            }
+            self.toast("err", &format!("Skipped {} unreadable PKG/ZIP file(s): {}", skipped_errors.len(), skipped_errors[0]));
+        }
 
         if added > 0 {
             self.recompute_all_advisories();
@@ -358,27 +426,44 @@ impl AppController {
         let resp = match cmd {
             "add_paths" => {
                 let paths: Vec<String> = payload.get("paths").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-                let n = self.add_paths_to_queue(paths);
+                let ctrl = self.clone();
+                let n = tokio::task::spawn_blocking(move || ctrl.add_paths_to_queue(paths)).await.unwrap_or(0);
                 IpcResponse::ok(json!({ "added": n }))
             }
 
 
             "queue_remove" => {
                 let id = s("id");
-                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                g.queue.retain(|x| x.id != id);
-                g.pkg_icons.remove(&id);
-                drop(g);
+                let srv_opt = {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    g.queue.retain(|x| x.id != id);
+                    g.pkg_icons.remove(&id);
+                    g.item_controls.remove(&id);
+                    g.http_server.clone()
+                };
+                if let Some(srv) = srv_opt {
+                    srv.remove_file(&id);
+                }
                 self.push_state();
                 IpcResponse::ok(json!({}))
             }
 
 
             "queue_clear" => {
-                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                g.queue.clear();
-                g.pkg_icons.clear();
-                drop(g);
+                let (removed_ids, srv_opt) = {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let ids: Vec<String> = g.queue.iter().map(|x| x.id.clone()).collect();
+                    g.queue.clear();
+                    g.pkg_icons.clear();
+                    g.item_controls.clear();
+                    (ids, g.http_server.clone())
+                };
+                if let Some(srv) = srv_opt {
+                    for id in removed_ids {
+                        srv.remove_file(&id);
+                    }
+                    srv.clear_catalog();
+                }
                 self.push_state();
                 IpcResponse::ok(json!({}))
             }
@@ -662,8 +747,10 @@ impl AppController {
                         _ => {}
                     }
                     let mut remote_tid = None;
+                    let mut item_via_port = 0u16;
                     if let Some(it) = g.queue.iter_mut().find(|x| x.id == id) {
                         remote_tid = it.task_id;
+                        item_via_port = it.message.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(0);
                         it.status = match cmd {
                             "pause_item" => "PAUSED".into(),
                             "resume_item" => "QUEUED".into(),
@@ -672,7 +759,14 @@ impl AppController {
                         };
                     }
                     let c = g.settings.active_console().cloned();
-                    (c.as_ref().map(|x| x.ip.clone()).unwrap_or_default(), c.as_ref().map(|x| x.storm_port).unwrap_or(12813), remote_tid)
+                    let resolved_port = if item_via_port > 0 {
+                        item_via_port
+                    } else if g.settings.manual_port > 0 {
+                        g.settings.manual_port
+                    } else {
+                        c.as_ref().map(|x| x.storm_port).filter(|&p| p > 0).unwrap_or(12813)
+                    };
+                    (c.as_ref().map(|x| x.ip.clone()).unwrap_or_default(), resolved_port, remote_tid)
                 };
                 if let (false, Some(rtid)) = (ip.is_empty(), tid_opt) {
                     let act = if cmd == "pause_item" { "pause" } else if cmd == "resume_item" { "resume" } else { "cancel" };
@@ -725,8 +819,20 @@ impl AppController {
 
 
             "pause_all" | "resume_all" | "cancel_all" => {
-                let (ip, port, tids) = if cmd == "cancel_all" {
-                    self.cancel_all_tasks()
+                let (ip, _port, tids) = if cmd == "cancel_all" {
+                    let (ip, def_port, raw_tids) = self.cancel_all_tasks();
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let paired: Vec<(i64, u16)> = raw_tids
+                        .into_iter()
+                        .map(|rtid| {
+                            let via_p = g.queue.iter()
+                                .find(|it| it.task_id == Some(rtid))
+                                .and_then(|it| it.message.rsplit(':').next()?.parse::<u16>().ok())
+                                .unwrap_or(def_port);
+                            (rtid, via_p)
+                        })
+                        .collect();
+                    (ip, def_port, paired)
                 } else {
                     let res = {
                         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -736,8 +842,16 @@ impl AppController {
                             _ => {}
                         }
                         let mut out = Vec::new();
+                        let def_port = if g.settings.manual_port > 0 {
+                            g.settings.manual_port
+                        } else {
+                            g.settings.active_console().map(|x| x.storm_port).filter(|&p| p > 0).unwrap_or(12813)
+                        };
                         for it in g.queue.iter_mut() {
-                            if let Some(rtid) = it.task_id { out.push(rtid); }
+                            if let Some(rtid) = it.task_id {
+                                let via_p: u16 = it.message.rsplit(':').next().and_then(|p| p.parse().ok()).unwrap_or(def_port);
+                                out.push((rtid, via_p));
+                            }
                             if cmd == "pause_all" && matches!(it.status.as_str(), "QUEUED" | "INSTALLING") {
                                 it.status = "PAUSED".into();
                             } else if cmd == "resume_all" && it.status == "PAUSED" {
@@ -745,15 +859,15 @@ impl AppController {
                             }
                         }
                         let c = g.settings.active_console().cloned();
-                        (c.as_ref().map(|x| x.ip.clone()).unwrap_or_default(), c.as_ref().map(|x| x.storm_port).unwrap_or(12813), out)
+                        (c.as_ref().map(|x| x.ip.clone()).unwrap_or_default(), def_port, out)
                     };
                     self.push_state();
                     res
                 };
                 if !ip.is_empty() {
                     let act = if cmd == "pause_all" { "pause" } else if cmd == "resume_all" { "resume" } else { "cancel" };
-                    for rtid in tids {
-                        let _ = ps4_client::task_action(&ip, port, act, rtid).await;
+                    for (rtid, p) in tids {
+                        let _ = ps4_client::task_action(&ip, p, act, rtid).await;
                     }
                 }
                 IpcResponse::ok(json!({ "ok": true }))
@@ -1126,6 +1240,11 @@ impl AppController {
             }
         }
 
+        let effective_size = if temp_bp_path.is_some() {
+            fs::metadata(&serve_path).map(|m| m.len()).unwrap_or(item.size_bytes)
+        } else {
+            item.size_bytes
+        };
         let v_src = if temp_bp_path.is_some() {
             PkgSource::File(serve_path.clone())
         } else {
@@ -1143,7 +1262,7 @@ impl AppController {
                 },
                 "proxy_url" => PkgSource::ProxyUrl {
                     url: item.proxy_url.clone(),
-                    total_len: item.size_bytes,
+                    total_len: effective_size,
                     cookie: String::new(),
                 },
                 _ => PkgSource::File(serve_path.clone()),
@@ -1155,7 +1274,7 @@ impl AppController {
             title_id: item.title_id.clone(),
             category: item.category.clone(),
             file_name: item.file_name.clone(),
-            total_bytes: item.size_bytes,
+            total_bytes: effective_size,
             source: v_src,
         });
         {
@@ -1174,7 +1293,7 @@ impl AppController {
             &item.title,
             &item.content_id,
             &item.category,
-            item.size_bytes,
+            effective_size,
             icon.as_deref(),
             transport,
             manual_port,
@@ -1203,7 +1322,11 @@ impl AppController {
                 let mut err_msg = String::new();
                 // Wait for HTTP serve telemetry on ALL transports (including payload 9090) so delete_after / cleanup_bp never fire prematurely
                 {
-                    let started = std::time::Instant::now();
+                    let mut active_elapsed_sec = 0.0f64;
+                    let mut active_idle_sec = 0.0f64;
+                    let mut last_sent_max = 0u64;
+                    let mut last_tick = std::time::Instant::now();
+                    let mut was_paused = false;
                     let mut last_ps4_poll = std::time::Instant::now();
                     let mut seen_bytes = false;
                     loop {
@@ -1212,15 +1335,49 @@ impl AppController {
                             break;
                         }
                         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                        let dt = last_tick.elapsed().as_secs_f64();
+                        last_tick = std::time::Instant::now();
 
-                        let mut idle_sec = started.elapsed().as_secs_f64();
+                        if q_paused.load(Ordering::SeqCst) || item_paused.load(Ordering::SeqCst) {
+                            was_paused = true;
+                            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                                it.speed_mbps = 0.0;
+                                if it.status == "INSTALLING" || it.status == "QUEUED" {
+                                    it.status = "PAUSED".into();
+                                }
+                            }
+                            drop(g);
+                            self.push_state();
+                            continue;
+                        }
+                        if was_paused {
+                            was_paused = false;
+                            active_idle_sec = 0.0;
+                            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                                if it.status == "PAUSED" || it.status == "QUEUED" {
+                                    it.status = "INSTALLING".into();
+                                }
+                            }
+                            drop(g);
+                            self.push_state();
+                        }
+                        active_elapsed_sec += dt;
+                        active_idle_sec += dt;
+
+                        let mut idle_sec = active_idle_sec;
                         let mut pct_now = 0.0f32;
                         let mut speed_now = 0.0f64;
                         let mut eta_now = 0u64;
                         let mut done_by_http = false;
 
-                        if let Some((sent_max, total, bps, idle)) = srv.get_telemetry(&item.id) {
-                            idle_sec = idle;
+                        if let Some((sent_max, total, bps, _raw_idle)) = srv.get_telemetry(&item.id) {
+                            if sent_max > last_sent_max {
+                                last_sent_max = sent_max;
+                                active_idle_sec = 0.0;
+                            }
+                            idle_sec = active_idle_sec;
                             if sent_max > 0 {
                                 seen_bytes = true;
                                 pct_now = if total > 0 { ((sent_max as f32 / total as f32) * 100.0).min(99.9) } else { 0.0 };
@@ -1290,7 +1447,7 @@ impl AppController {
                             break;
                         }
                         let eff_stall = if ps4_preparing { stall_timeout.max(35) } else { stall_timeout.max(25) };
-                        if !seen_bytes && started.elapsed().as_secs() >= eff_stall {
+                        if !seen_bytes && active_elapsed_sec >= eff_stall as f64 {
                             let hits = srv.get_hit_count(&item.id);
                             if hits == 0 {
                                 let health_url = format!("http://{local_ip}:{}/health", srv.port);
@@ -1368,6 +1525,7 @@ impl AppController {
                 }
             }
         }
+        srv.remove_file(&item.id);
         if cleanup_bp {
             if let Some(tp) = temp_bp_path {
                 let _ = fs::remove_file(&tp);

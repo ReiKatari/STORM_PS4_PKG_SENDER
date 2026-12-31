@@ -117,6 +117,7 @@ pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_startServer(
         let (port, token, web_state) = web::start_server(rt.clone(), events_tx.clone());
         let data_root = PathBuf::from(&ddir);
         crate::storage::init_secret_key_dir(&data_root);
+        crate::storage::set_android_os_language(&lang);
         let paths = StoragePaths::resolve(Some(&data_root));
         let host: Arc<dyn HostBridge> = Arc::new(AndroidHostBridge { events_tx });
         let ctrl = AppController::new(paths, Some(&lang), host, rt);

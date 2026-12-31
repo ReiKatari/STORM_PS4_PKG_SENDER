@@ -135,7 +135,7 @@ pub fn sanitize_tag(tag: &str) -> String {
 
 fn detect_fw_from_bin_name(name: &str) -> String {
     let low = name.to_ascii_lowercase();
-    let re_compact = Regex::new(r"(?:^|[_-])(\d{3,4})(?:\.bin$|[_-])").ok();
+    let re_compact = Regex::new(r"(?-u)(?:^|[_-])(\d{3,4})(?:\.bin$|[_-])").ok();
     if let Some(re) = re_compact {
         if let Some(caps) = re.captures(&low) {
             let digits = &caps[1];
@@ -542,7 +542,7 @@ pub async fn download_and_extract_goldhen(
     let low = safe_name.to_ascii_lowercase();
     if low.ends_with(".bin") {
         let dst = extract_dir.join(&safe_name);
-        let _ = fs::copy(&archive_path, &dst);
+        fs::copy(&archive_path, &dst)?;
     } else {
         let arch_c = archive_path.clone();
         let ex_c = extract_dir.clone();
@@ -594,12 +594,12 @@ pub fn import_goldhen_archive(tag: &str, source_path: &Path, storage_dir: &Path)
     fs::create_dir_all(&extract_dir)?;
     let dst_archive = rel_dir.join(&fname);
     if source_path != dst_archive {
-        let _ = fs::copy(source_path, &dst_archive);
+        fs::copy(source_path, &dst_archive)?;
     }
 
     let low = fname.to_ascii_lowercase();
     if low.ends_with(".bin") {
-        let _ = fs::copy(source_path, extract_dir.join(&fname));
+        fs::copy(source_path, extract_dir.join(&fname))?;
     } else {
         let _ = extract_archive_fast(
             &dst_archive,

@@ -4,7 +4,6 @@
 //! - Restore & Direct Console-to-Console Transfer (checks Account ID match!)
 use std::collections::HashMap;
 use std::fs::{self, File};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
@@ -61,12 +60,17 @@ pub fn sanitize_save_segment(v: &str) -> String {
 /// Lists all saves from a PS4 console via INSTALLER 2.0.0 `/api/saves/list` (fast)
 /// with automatic fallback to direct GoldHEN FTP `2121` scan, and caches `icon0.png` covers.
 pub async fn list_console_saves(ip: &str, ftp_port: u16, icons_cache_dir: &Path) -> Result<Vec<Ps4SaveEntry>> {
+    list_console_saves_with_port(ip, 12813, ftp_port, icons_cache_dir).await
+}
+
+pub async fn list_console_saves_with_port(ip: &str, http_port: u16, ftp_port: u16, icons_cache_dir: &Path) -> Result<Vec<Ps4SaveEntry>> {
     crate::services::ps4_client::validate_ps4_ip(ip)?;
+    let port = if http_port == 0 { 12813 } else { http_port };
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build()?;
     let mut entries = Vec::new();
 
-    // 1. Try fast INSTALLER 2.0.0 API first
-    if let Ok(resp) = client.get(format!("http://{ip}:12813/api/saves/list")).send().await {
+    // 1. Try fast INSTALLER 2.0.0+ API first
+    if let Ok(resp) = client.get(format!("http://{ip}:{port}/api/saves/list")).send().await {
         if let Ok(val) = resp.json::<Value>().await {
             if let Some(users) = val.get("users").and_then(|v| v.as_array()) {
                 for u in users {
@@ -252,6 +256,11 @@ pub async fn backup_saves(
             if c.is_empty() { "unknown".to_string() } else { c }
         };
         for s in &sel_c {
+            if !(s.remote_path.starts_with("/user/home/") || s.remote_path.starts_with("/mnt/"))
+                || s.remote_path.contains("..")
+            {
+                return Err(anyhow!("Invalid remote save path: {}", s.remote_path));
+            }
             let suid = safe_seg(&s.user_id);
             let stid = safe_seg(&s.title_id);
             let local_save = bdir_c.join("user").join("home").join(&suid).join("savedata").join(&stid);
@@ -298,6 +307,7 @@ pub async fn backup_saves(
         let bdir_z = backup_dir.clone();
         let zp = zip_path.clone();
         tokio::task::spawn_blocking(move || zip_folder(&bdir_z, &zp)).await??;
+        let _ = fs::remove_dir_all(&backup_dir);
         return Ok(zip_path);
     }
     Ok(backup_dir)
@@ -436,15 +446,19 @@ pub async fn restore_local_backup(
     if backup_path.is_file() && backup_path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("zip")).unwrap_or(false) {
         let tmp = std::env::temp_dir().join(format!("storm_restore_{}", rand::random::<u64>()));
         _restore_guard.0 = Some(tmp.clone());
-        crate::archive::fast_extract::extract_archive_fast(
-            backup_path,
-            &tmp,
-            "",
-            crate::archive::scheduler::ResourceProfile::Turbo,
-            false,
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            None,
-        )?;
+        let bp_c = backup_path.to_path_buf();
+        let tmp_c = tmp.clone();
+        tokio::task::spawn_blocking(move || {
+            crate::archive::fast_extract::extract_archive_fast(
+                &bp_c,
+                &tmp_c,
+                "",
+                crate::archive::scheduler::ResourceProfile::Turbo,
+                false,
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                None,
+            )
+        }).await??;
         work_dir = tmp.clone();
         temp_cleanup = Some(tmp);
     }
@@ -560,15 +574,13 @@ fn zip_folder(src: &Path, zip_path: &Path) -> Result<()> {
     let file = File::create(zip_path)?;
     let mut zw = zip::ZipWriter::new(file);
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    let mut buf = Vec::new();
     for entry in walkdir::WalkDir::new(src).into_iter().filter_map(|e| e.ok()) {
         let p = entry.path();
         if !p.is_file() { continue; }
         let rel = p.strip_prefix(src).unwrap_or(p).to_string_lossy().replace('\\', "/");
         zw.start_file(rel, opts)?;
-        buf.clear();
-        File::open(p)?.read_to_end(&mut buf)?;
-        zw.write_all(&buf)?;
+        let mut f = File::open(p)?;
+        std::io::copy(&mut f, &mut zw)?;
     }
     zw.finish()?;
     Ok(())

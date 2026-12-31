@@ -893,17 +893,29 @@ async fn load_cheat_title_maps(
     );
     let mut by_file = HashMap::new();
     let mut by_tid = HashMap::new();
-    for r in [r_json, r_shn] {
-        if let Ok(resp) = r {
-            if resp.status().is_success() {
-                if let Ok(txt) = resp.text().await {
-                    let (bf, bt) = parse_goldhen_index_lines(&txt);
-                    for (k, v) in bf { by_file.entry(k).or_insert(v); }
-                    for (k, v) in bt { by_tid.entry(k).or_insert(v); }
+        let max_bytes: usize = 4 * 1024 * 1024;
+        for r in [r_json, r_shn] {
+            if let Ok(mut resp) = r {
+                if resp.status().is_success() {
+                    let mut buf = Vec::new();
+                    let mut ok_cap = true;
+                    while let Ok(Some(chunk)) = resp.chunk().await {
+                        if buf.len().saturating_add(chunk.len()) > max_bytes {
+                            ok_cap = false;
+                            break;
+                        }
+                        buf.extend_from_slice(&chunk);
+                    }
+                    if ok_cap {
+                        if let Ok(txt) = String::from_utf8(buf) {
+                            let (bf, bt) = parse_goldhen_index_lines(&txt);
+                            for (k, v) in bf { by_file.entry(k).or_insert(v); }
+                            for (k, v) in bt { by_tid.entry(k).or_insert(v); }
+                        }
+                    }
                 }
             }
         }
-    }
     if !by_tid.is_empty() {
         if let Some(ref dp) = disk_path {
             if let Some(par) = dp.parent() {
@@ -1143,9 +1155,16 @@ pub async fn fetch_patches_and_cheats(
                 let url = format!("{GOLDHEN_PATCH_RAW_BASE}{}", path.replace(' ', "%20"));
                 handles.push(tokio::spawn(async move {
                     let _permit = sem_c.acquire().await.ok()?;
-                    let resp = cl.get(&url).send().await.ok()?;
+                    let mut resp = cl.get(&url).send().await.ok()?;
                     if !resp.status().is_success() { return None; }
-                    let txt = resp.text().await.ok()?;
+                    let mut buf = Vec::new();
+                    while let Ok(Some(chunk)) = resp.chunk().await {
+                        if buf.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
+                            return None;
+                        }
+                        buf.extend_from_slice(&chunk);
+                    }
+                    let txt = String::from_utf8(buf).ok()?;
                     let mut meta = parse_goldhen_patch_xml_meta(&txt, &fname);
                     meta.sha = sha;
                     Some((path, meta))
