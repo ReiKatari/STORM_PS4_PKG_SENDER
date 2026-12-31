@@ -423,7 +423,7 @@
         return `<button type="button" class="mob-nav-btn ${mobileDrawerOpen ? "active" : ""}" data-mob="__menu">${SVG.menu}<span>${esc(t("mob_menu"))}</span></button>`;
       }
       const n = it.nav;
-      return `<button type="button" class="mob-nav-btn ${activePage === it.id && !mobileDrawerOpen ? "active" : ""}" data-mob="${it.id}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.svg}</svg><span>${esc(t(it.mobKey))}</span></button>`;
+      return `<button type="button" class="mob-nav-btn ${activePage === it.id && !mobileDrawerOpen ? "active" : ""}" data-mob="${it.id}">${renderNavIcon(n, state.settings.iconPack)}<span>${esc(t(it.mobKey))}</span></button>`;
     }).join("");
     bar.querySelectorAll("[data-mob]").forEach(btn => btn.onclick = () => {
       const id = btn.dataset.mob;
