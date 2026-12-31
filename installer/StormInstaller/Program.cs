@@ -44,6 +44,7 @@ namespace StormPs4PkgSender.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
@@ -130,6 +131,7 @@ namespace StormPs4PkgSender.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
@@ -163,7 +165,8 @@ namespace StormPs4PkgSender.Installer
             var baseFlags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak |
                             (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
             var measured = TextRenderer.MeasureText(g, Text, Font, new Size(textW, Height + 20), baseFlags);
-            if (measured.Height <= Font.Height + 4)
+            var singleLineH = TextRenderer.MeasureText(g, "Ag", Font, new Size(textW, Height + 20), TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Height;
+            if (measured.Height <= singleLineH + 4)
             {
                 var singleRect = new Rectangle(textX, 0, textW, Height);
                 var singleFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
@@ -202,6 +205,7 @@ namespace StormPs4PkgSender.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
@@ -328,6 +332,7 @@ namespace StormPs4PkgSender.Installer
 
         protected override void OnPaint(PaintEventArgs pevent)
         {
+            if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
@@ -2273,8 +2278,7 @@ namespace StormPs4PkgSender.Installer
                 }
                 else
                 {
-                    using var ff = new FontFamily(spec.SystemName);
-                    f = new Font(ff, 8.8f, FontStyle.Regular);
+                    f = new Font(spec.SystemName, 8.8f, FontStyle.Regular);
                 }
                 _dropdownFontCache[index] = f;
                 return f;
@@ -2349,9 +2353,12 @@ namespace StormPs4PkgSender.Installer
                 }
                 else
                 {
-                    using var ff = new FontFamily(spec.SystemName);
-                    FontStyle actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
-                    f = new Font(ff, size, actual);
+                    FontStyle actual;
+                    using (var ff = new FontFamily(spec.SystemName))
+                    {
+                        actual = ff.IsStyleAvailable(style) ? style : FontStyle.Regular;
+                    }
+                    f = new Font(spec.SystemName, size, actual);
                 }
             }
             catch (Exception ex)
@@ -2585,7 +2592,11 @@ namespace StormPs4PkgSender.Installer
         public static GraphicsPath GetRoundedRectPath(Rectangle rect, int radius)
         {
             var path = new GraphicsPath();
-            int d = radius * 2;
+            if (rect.Width <= 0 || rect.Height <= 0) return path;
+            int maxR = Math.Min(rect.Width, rect.Height) / 2;
+            int r = Math.Clamp(radius, 0, Math.Max(0, maxR));
+            if (r <= 0) { path.AddRectangle(rect); return path; }
+            int d = r * 2;
             path.AddArc(rect.X, rect.Y, d, d, 180, 90);
             path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
             path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
@@ -2647,6 +2658,7 @@ namespace StormPs4PkgSender.Installer
                 Text = AppDisplayName,
                 Font = new Font("Century Gothic", 15.0f, FontStyle.Bold),
                 ForeColor = Color.White,
+                BackColor = Color.Transparent,
                 AutoSize = true,
                 UseMnemonic = false,
                 Location = new Point(22, 18)
@@ -2658,6 +2670,7 @@ namespace StormPs4PkgSender.Installer
                 Text = $"Setup wizard - {AppVersion}",
                 Font = new Font("Century Gothic", 9.0f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(167, 139, 250),
+                BackColor = Color.Transparent,
                 AutoSize = true,
                 UseMnemonic = false,
                 Location = new Point(24, 48)
@@ -2785,7 +2798,7 @@ namespace StormPs4PkgSender.Installer
                 }
             };
 
-            lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(724, 22) };
+            lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(724, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
             rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(720, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
@@ -2796,7 +2809,7 @@ namespace StormPs4PkgSender.Installer
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
-            lblPathTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblPathTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 82), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblPathTitle);
 
             txtInstallPath = new StormTextBox
@@ -2815,10 +2828,10 @@ namespace StormPs4PkgSender.Installer
             btnBrowse.Click += BtnBrowse_Click;
             bodyPanel.Controls.Add(btnBrowse);
 
-            lblDropHint = new Label { Font = new Font("Century Gothic", 8.4f, FontStyle.Italic), Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
+            lblDropHint = new Label { Font = new Font("Century Gothic", 8.4f, FontStyle.Italic), BackColor = Color.Transparent, Location = new Point(4, 138), UseMnemonic = false, AutoSize = false, Size = new Size(788, 20) };
             bodyPanel.Controls.Add(lblDropHint);
 
-            lblOptionsTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
+            lblOptionsTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 164), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblOptionsTitle);
 
             // Single vertical column (STORM Law 62): canonical 5 options first, unique options strictly below
@@ -2852,7 +2865,7 @@ namespace StormPs4PkgSender.Installer
             };
             bodyPanel.Controls.Add(progressBar);
 
-            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(708, 24), Font = new Font("Century Gothic", 9.0f, FontStyle.Bold), UseMnemonic = false, Visible = false };
+            lblStatus = new Label { Text = "", Location = new Point(4, 360 + extraH), Size = new Size(708, 24), Font = new Font("Century Gothic", 9.0f, FontStyle.Bold), BackColor = Color.Transparent, UseMnemonic = false, Visible = false };
             bodyPanel.Controls.Add(lblStatus);
 
             lblPercent = new Label
@@ -2861,6 +2874,7 @@ namespace StormPs4PkgSender.Installer
                 Location = new Point(712, 360 + extraH),
                 Size = new Size(80, 24),
                 Font = new Font("Century Gothic", 9.0f, FontStyle.Bold),
+                BackColor = Color.Transparent,
                 TextAlign = ContentAlignment.TopRight,
                 UseMnemonic = false,
                 Visible = false
@@ -3051,6 +3065,34 @@ namespace StormPs4PkgSender.Installer
             bottomPanel.Invalidate();
         }
 
+        private static void CollectLiveFonts(Control root, HashSet<Font> live)
+        {
+            if (root.Font != null) live.Add(root.Font);
+            if (root is StormComboBox scb && scb.RenderFont != null) live.Add(scb.RenderFont);
+            foreach (Control child in root.Controls)
+                CollectLiveFonts(child, live);
+        }
+
+        private void RetainLiveFontsAndDisposeUnused(List<Font> bucket, List<Font> candidates)
+        {
+            var live = new HashSet<Font>(ReferenceEqualityComparer.Instance);
+            CollectLiveFonts(this, live);
+            var kept = new List<Font>();
+            var seen = new HashSet<Font>(ReferenceEqualityComparer.Instance);
+            foreach (var f in bucket)
+            {
+                if (live.Contains(f)) { if (seen.Add(f)) kept.Add(f); }
+                else f.Dispose();
+            }
+            foreach (var f in candidates)
+            {
+                if (live.Contains(f)) { if (seen.Add(f)) kept.Add(f); }
+                else f.Dispose();
+            }
+            bucket.Clear();
+            bucket.AddRange(kept);
+        }
+
         private void ApplyFont(string fontLabel, bool isPreview = false)
         {
             if (!isPreview) _committedFont = fontLabel;
@@ -3079,9 +3121,7 @@ namespace StormPs4PkgSender.Installer
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
                 cmb.RenderFont = renderF;
 
-            foreach (var old in _contentFonts) old.Dispose();
-            _contentFonts.Clear();
-            _contentFonts.AddRange(nextContent);
+            RetainLiveFontsAndDisposeUnused(_contentFonts, nextContent);
 
             bool anyDropped = cmbLang.DroppedDown || cmbTheme.DroppedDown || cmbAccent.DroppedDown || cmbFont.DroppedDown;
             if (!isPreview && !anyDropped)
@@ -3093,9 +3133,7 @@ namespace StormPs4PkgSender.Installer
                 cmbTheme.Font = cmbF;
                 cmbAccent.Font = cmbF;
                 cmbFont.Font = cmbF;
-                foreach (var old in _chromeFonts) old.Dispose();
-                _chromeFonts.Clear();
-                _chromeFonts.AddRange(nextChrome);
+                RetainLiveFontsAndDisposeUnused(_chromeFonts, nextChrome);
             }
 
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
