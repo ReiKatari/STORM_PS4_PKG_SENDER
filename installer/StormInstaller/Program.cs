@@ -1374,7 +1374,6 @@ namespace StormPs4PkgSender.Installer
         private VolumetricButton btnInstall = null!;
 
         private Bitmap? _headerLogoBitmap;
-        private Bitmap? _stormBrandBitmap;
         private bool isInstalling = false;
         private bool isCompleted = false;
         private bool isDayTheme = true;
@@ -2382,8 +2381,6 @@ namespace StormPs4PkgSender.Installer
                 _dropdownFontCache.Clear();
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
-                _stormBrandBitmap?.Dispose();
-                _stormBrandBitmap = null;
             }
             base.Dispose(disposing);
         }
@@ -2472,68 +2469,6 @@ namespace StormPs4PkgSender.Installer
                 }
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:LoadEmbeddedAssets] {ex.Message}"); }
-            _stormBrandBitmap = CreateStormBrandBitmap(54);
-        }
-
-        private static Bitmap CreateStormBrandBitmap(int size)
-        {
-            int hi = size * 4;
-            using var raw = new Bitmap(hi, hi, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (var g = Graphics.FromImage(raw))
-            {
-                g.SmoothingMode = SmoothingMode.HighQuality;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.Clear(Color.Transparent);
-
-                // Clean frameless red-black STORM SOFT hexagonal shield + crimson lightning bolt (Rule 4)
-                var hex = new PointF[]
-                {
-                    new(hi * 0.50f, hi * 0.05f),
-                    new(hi * 0.90f, hi * 0.27f),
-                    new(hi * 0.90f, hi * 0.73f),
-                    new(hi * 0.50f, hi * 0.95f),
-                    new(hi * 0.10f, hi * 0.73f),
-                    new(hi * 0.10f, hi * 0.27f),
-                };
-                using (var bgGrad = new LinearGradientBrush(new RectangleF(0, 0, hi, hi),
-                    Color.FromArgb(255, 26, 10, 14), Color.FromArgb(255, 8, 8, 12), 135f))
-                {
-                    g.FillPolygon(bgGrad, hex);
-                }
-                using (var rimPen = new Pen(Color.FromArgb(255, 220, 38, 38), hi * 0.042f))
-                {
-                    rimPen.LineJoin = LineJoin.Round;
-                    g.DrawPolygon(rimPen, hex);
-                }
-                var bolt = new PointF[]
-                {
-                    new(hi * 0.57f, hi * 0.16f),
-                    new(hi * 0.30f, hi * 0.54f),
-                    new(hi * 0.49f, hi * 0.54f),
-                    new(hi * 0.42f, hi * 0.85f),
-                    new(hi * 0.71f, hi * 0.45f),
-                    new(hi * 0.52f, hi * 0.45f),
-                };
-                using (var boltGrad = new LinearGradientBrush(new RectangleF(hi * 0.28f, hi * 0.16f, hi * 0.45f, hi * 0.70f),
-                    Color.FromArgb(255, 255, 56, 76), Color.FromArgb(255, 185, 28, 28), 90f))
-                {
-                    g.FillPolygon(boltGrad, bolt);
-                }
-                using (var hiPen = new Pen(Color.FromArgb(200, 255, 180, 186), hi * 0.015f))
-                {
-                    hiPen.LineJoin = LineJoin.Round;
-                    g.DrawPolygon(hiPen, bolt);
-                }
-            }
-            var dst = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (var dg = Graphics.FromImage(dst))
-            {
-                dg.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                dg.SmoothingMode = SmoothingMode.HighQuality;
-                dg.Clear(Color.Transparent);
-                dg.DrawImage(raw, 0, 0, size, size);
-            }
-            return dst;
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -2646,8 +2581,7 @@ namespace StormPs4PkgSender.Installer
                 }
                 if (_headerLogoBitmap != null)
                 {
-                    // App icon strictly in top-right of header, clean without frame/border (Rule 4)
-                    e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(766, 18, 54, 54));
+                    e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(20, 18, 54, 54));
                 }
                 using var p = new Pen(currentAccent, 2f);
                 e.Graphics.DrawLine(p, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
@@ -2661,7 +2595,7 @@ namespace StormPs4PkgSender.Installer
                 BackColor = Color.Transparent,
                 AutoSize = true,
                 UseMnemonic = false,
-                Location = new Point(22, 18)
+                Location = new Point(88, 18)
             };
             headerPanel.Controls.Add(lblTitle);
 
@@ -2673,14 +2607,14 @@ namespace StormPs4PkgSender.Installer
                 BackColor = Color.Transparent,
                 AutoSize = true,
                 UseMnemonic = false,
-                Location = new Point(24, 48)
+                Location = new Point(90, 48)
             };
             headerPanel.Controls.Add(lblSubtitle);
 
             cmbLang = new StormComboBox
             {
-                Location = new Point(358, 16),
-                Size = new Size(192, 24),
+                Location = new Point(432, 16),
+                Size = new Size(194, 24),
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White
             };
@@ -2699,8 +2633,8 @@ namespace StormPs4PkgSender.Installer
 
             cmbTheme = new StormComboBox
             {
-                Location = new Point(556, 16),
-                Size = new Size(190, 24),
+                Location = new Point(632, 16),
+                Size = new Size(188, 24),
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
@@ -2721,8 +2655,8 @@ namespace StormPs4PkgSender.Installer
 
             cmbAccent = new StormComboBox
             {
-                Location = new Point(358, 48),
-                Size = new Size(192, 24),
+                Location = new Point(432, 48),
+                Size = new Size(194, 24),
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
                 SwatchIsCircle = true,
@@ -2748,8 +2682,8 @@ namespace StormPs4PkgSender.Installer
 
             cmbFont = new StormComboBox
             {
-                Location = new Point(556, 48),
-                Size = new Size(190, 24),
+                Location = new Point(632, 48),
+                Size = new Size(188, 24),
                 BackColor = Color.FromArgb(30, 24, 56),
                 ForeColor = Color.White,
                 ItemFontResolver = GetDropdownItemFont
@@ -2789,23 +2723,16 @@ namespace StormPs4PkgSender.Installer
                         e.Graphics.FillRectangle(dotBrush, x, y, 2, 2);
                     }
                 }
-                if (_stormBrandBitmap != null)
-                {
-                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    // Red-black STORM SOFT logo strictly aligned under header app icon (22 + 744 = 766), exact same 54x54 size, frameless (Rule 4)
-                    e.Graphics.DrawImage(_stormBrandBitmap, new Rectangle(744, 14, 54, 54));
-                }
             };
 
-            lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(724, 22) };
+            lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
-            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(720, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
             rbStandard.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbStandard);
 
-            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(720, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 

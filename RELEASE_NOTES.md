@@ -190,7 +190,7 @@
 <summary><b>Файлы и вложения к релизу (нажмите, чтобы развернуть)</b></summary>
 
 - **Прикрепленные файлы**:
-  - `STORM_PS4_PKG_SENDER_2.6.0_Setup.exe` (71.69 МБ) - SHA-256: `c76bf45f7dc18d15a49537b254b07a5015c3f69b1e79003cb850d3c01f5bf8bd`
+  - `STORM_PS4_PKG_SENDER_2.6.0_Setup.exe` (71.69 МБ) - SHA-256: `b716102d35e5f3f0ab478a0e6ecc97100cffb78a6742c785e68a72e83fb7ff2d`
   - `STORM_PS4_PKG_SENDER_2.6.0_Portable.zip` (20.81 МБ) - SHA-256: `a6fd21578fddd8c8acce49afd370e236cf38363ce0f3951fb8d92987f054b2eb`
   - `STORM_PS4_PKG_SENDER_2.6.0.apk` (21.17 МБ) - SHA-256: `5fd3ea45a4e894cbd478f80ad38bd79148b107c8038f436706a6b404efcfda61`
   - `SHA256SUMS.txt` - сводный файл контрольных сумм для автоматической проверки целостности.
