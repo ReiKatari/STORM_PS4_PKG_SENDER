@@ -192,8 +192,9 @@
 - **Прикрепленные файлы**:
   - `STORM_PS4_PKG_SENDER_2.6.0_Setup.exe` (72.19 МБ) - SHA-256: `d0b1a029785a6d0c796a0a4f038acc2d2f0cc5b7b69a931ae6abf58985afa76e`
   - `STORM_PS4_PKG_SENDER_2.6.0_Portable.zip` (20.81 МБ) - SHA-256: `a6fd21578fddd8c8acce49afd370e236cf38363ce0f3951fb8d92987f054b2eb`
+  - `STORM_PS4_PKG_SENDER_2.6.0.apk` (21.17 МБ) - SHA-256: `5fd3ea45a4e894cbd478f80ad38bd79148b107c8038f436706a6b404efcfda61`
   - `SHA256SUMS.txt` - сводный файл контрольных сумм для автоматической проверки целостности.
-- **Контроль целостности**: Все исполняемые файлы Windows подписаны сертификатом `CN=STORM TEAM, O=STORM TEAM` с меткой времени DigiCert SHA-256 (`Valid`). Android-библиотеки `libstorm_ps4_sender_core.so` (`arm64-v8a` и `x86_64`) собраны в Release; подписанный APK `STORM_PS4_PKG_SENDER_2.6.0.apk` добавляется после локальной подписи релизным ключом `CN=STORM SERTIFICATE`.
+- **Контроль целостности**: Все исполняемые файлы Windows подписаны сертификатом `CN=STORM TEAM, O=STORM TEAM` с меткой времени DigiCert SHA-256 (`Valid`), Android APK подписан релизным ключом `CN=STORM SERTIFICATE` (`apksigner verify` OK, v1/v2/v3).
 - **Установка**: Скачайте соответствующий файл из списка Assets и выполните стандартную установку или распаковку.
 
 </details>
