@@ -447,7 +447,7 @@ fn map_region(cid: &str) -> String {
     else if cid.starts_with("JP") { "JP".into() }
     else if cid.starts_with("HP") { "HK".into() }
     else if cid.starts_with("KP") { "KR".into() }
-    else if cid.len() >= 2 { cid[..2].to_string() }
+    else if cid.len() >= 2 && cid.is_char_boundary(2) { cid[..2].to_string() }
     else { "-".into() }
 }
 
@@ -890,7 +890,7 @@ pub fn validate_pkg_deep(path: &Path) -> Result<PkgValidationReport> {
         let id = u32::from_be_bytes(row[0..4].try_into()?);
         let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
         let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
-        if id == 0x0001 && sz >= entry_count * 32 && off + sz as u64 <= file_size {
+        if id == 0x0001 && sz >= entry_count * 32 && off.checked_add(sz as u64).map(|end| end <= file_size).unwrap_or(false) {
             digests = vec![0u8; entry_count * 32];
             f.seek(SeekFrom::Start(off))?;
             let _ = f.read_exact(&mut digests);
@@ -904,7 +904,7 @@ pub fn validate_pkg_deep(path: &Path) -> Result<PkgValidationReport> {
         let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
         let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
         if id == 0x0001 { continue; }
-        if off + sz as u64 > file_size {
+        if off.checked_add(sz as u64).map(|end| end > file_size).unwrap_or(true) {
             issues.push(format!("Entry 0x{id:04X} extends past EOF"));
             continue;
         }

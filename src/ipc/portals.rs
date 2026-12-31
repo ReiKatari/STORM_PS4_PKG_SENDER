@@ -346,7 +346,7 @@ impl AppController {
 
             "storm_torrent_add" => {
                 let mut src = s("url");
-                let source_site = s("source");
+                let _source_site = s("source");
                 let topic_id = s("topicId");
                 let info_hash = s("infoHash");
                 let title = s("title");
@@ -376,16 +376,19 @@ impl AppController {
                         src = rutracker::build_magnet_with_trackers(&info_hash, if title.is_empty() { "PS4 Game" } else { &title });
                     }
                 } else if src.starts_with("http://") || src.starts_with("https://") {
-                    let site_ck = if source_site == "pshome" || src.contains("pshome.org") {
+                    if crate::web::is_ssrf_blocked_async(&src).await {
+                        return Some(IpcResponse::err("Blocked private/loopback torrent URL"));
+                    }
+                    let site_ck = if crate::web::site_matches_host("pshome", &src) {
                         pshome_ck
-                    } else if source_site == "dlpsgame" || src.contains("dlpsgame.com") {
+                    } else if crate::web::site_matches_host("dlpsgame", &src) {
                         dlps_ck
                     } else {
                         String::new()
                     };
                     let mut hdrs: Vec<(&str, &str)> = Vec::new();
                     if !site_ck.trim().is_empty() { hdrs.push(("Cookie", &site_ck)); }
-                    if src.contains("pshome.org") { hdrs.push(("Referer", "https://pshome.org/for-ps4/")); }
+                    if crate::web::site_matches_host("pshome", &src) { hdrs.push(("Referer", "https://pshome.org/for-ps4/")); }
                     if let Ok((200, b)) = crate::services::cf_bypass::smart_fetch_bytes(&src, &hdrs, "", true, 10).await {
                         if is_bencoded_torrent(&b) {
                             raw_bytes = Some(b);
@@ -477,8 +480,13 @@ impl AppController {
                 if found.is_empty() {
                     return Some(IpcResponse::err("No PS4 PKG or archive files found in this torrent"));
                 }
-                let job_ex = if !hash.is_empty() {
-                    ex_dir.join(format!("st_{}", hash.chars().take(8).collect::<String>()))
+                let safe_hash: String = hash
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .take(8)
+                    .collect();
+                let job_ex = if !safe_hash.is_empty() {
+                    ex_dir.join(format!("st_{safe_hash}"))
                 } else {
                     ex_dir
                 };
@@ -607,7 +615,14 @@ impl AppController {
         let mut sent_to_storm_torrent = 0usize;
         let mut sent_to_qbit = 0usize;
         let total_items = batch_items.len().max(1);
-        let client = portals::portal_client(&cookie).unwrap_or_default();
+        // Strictly cookie-free SSRF-hardened client for third-party cloud resolvers (never leak portal cookies!)
+        let cloud_client = match portals::portal_client("") {
+            Ok(c) => c,
+            Err(e) => {
+                self.set_job_stage(&job_id, "error", 0.0, &format!("HTTP client error: {e}"));
+                return;
+            }
+        };
 
         for (idx, (url, kind, label)) in batch_items.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
@@ -664,12 +679,18 @@ impl AppController {
                     }
                 }
                 if fetched.is_none() && (url.starts_with("http://") || url.starts_with("https://")) {
+                    if crate::web::is_ssrf_blocked_async(url).await {
+                        self.set_job_stage(&job_id, "error", 0.0, "Blocked private/loopback download URL");
+                        return;
+                    }
                     let mut hdrs: Vec<(&str, &str)> = Vec::new();
-                    if !cookie.trim().is_empty() { hdrs.push(("Cookie", &cookie)); }
-                    if url.contains("pshome.org") { hdrs.push(("Referer", "https://pshome.org/for-ps4/")); }
-                    else if url.contains("catorrent.net") { hdrs.push(("Referer", "https://catorrent.net/")); }
-                    else if url.contains("ps4torrent.net") { hdrs.push(("Referer", "https://ps4torrent.net/")); }
-                    else if url.contains("torfiles.ru") { hdrs.push(("Referer", "https://torfiles.ru/")); }
+                    if !cookie.trim().is_empty() && crate::web::site_matches_host(&source, url) {
+                        hdrs.push(("Cookie", &cookie));
+                    }
+                    if crate::web::site_matches_host("pshome", url) { hdrs.push(("Referer", "https://pshome.org/for-ps4/")); }
+                    else if crate::web::site_matches_host("catorrent", url) { hdrs.push(("Referer", "https://catorrent.net/")); }
+                    else if crate::web::site_matches_host("ps4torrent", url) { hdrs.push(("Referer", "https://ps4torrent.net/")); }
+                    else if crate::web::site_matches_host("torfiles", url) { hdrs.push(("Referer", "https://torfiles.ru/")); }
                     if let Ok((200, b)) = crate::services::cf_bypass::smart_fetch_bytes(url, &hdrs, "", true, 12).await {
                         if is_bencoded(&b) {
                             fetched = Some(b);
@@ -724,7 +745,11 @@ impl AppController {
             }
 
             // Expand cloud folders (GoFile, Yandex.Disk dir, PixelDrain list) into all contained files
-            let resolved_list = rutracker::resolve_cloud_direct_urls(&client, url)
+            if crate::web::is_ssrf_blocked_async(url).await {
+                self.set_job_stage(&job_id, "error", 0.0, "Blocked private/loopback download URL");
+                return;
+            }
+            let resolved_list = rutracker::resolve_cloud_direct_urls(&cloud_client, url)
                 .await
                 .unwrap_or_else(|_| vec![(label.clone(), url.clone())]);
             let sub_total = resolved_list.len().max(1);

@@ -29,9 +29,15 @@ pub const ALL_PS4_FIRMWARES: &[&str] = &[
 pub struct StorageVolumeInfo {
     pub id: String,
     pub path: String,
+    #[serde(default)]
+    pub name: String,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub used_bytes: u64,
+    #[serde(default)]
+    pub free_gb: f64,
+    #[serde(default)]
+    pub total_gb: f64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -135,9 +141,20 @@ fn default_payload_port() -> u16 { 9090 }
 fn default_true() -> bool { true }
 fn default_http_port() -> u16 { 8899 }
 fn default_language() -> String { "auto".to_string() }
-fn default_theme() -> String { "midnight".to_string() }
+fn default_theme() -> String { "day".to_string() }
 fn default_accent() -> String { "#8B5CF6".to_string() }
 fn default_font() -> String { "Century Gothic".to_string() }
+fn default_nav_structure() -> String { "s1".to_string() }
+fn default_icon_pack() -> String { "studio_3d".to_string() }
+fn default_layout_view() -> String { "flagship".to_string() }
+fn default_glass_blur() -> u8 { 18 }
+fn deserialize_glass_blur<'de, D>(deserializer: D) -> std::result::Result<u8, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = f64::deserialize(deserializer)?;
+    Ok(v.round().clamp(0.0, 28.0) as u8)
+}
 fn default_torrent_client_mode() -> String { "auto".to_string() }
 fn default_storm_torrent_url() -> String { "http://127.0.0.1:18090".to_string() }
 fn default_ui_scale() -> u32 { 100 }
@@ -170,6 +187,22 @@ pub struct AppSettings {
     pub ui_scale: u32,
     #[serde(default = "default_scale_mode")]
     pub ui_scale_mode: String,
+    #[serde(default = "default_nav_structure")]
+    pub nav_structure: String, // "s1", "s2", "s3", "s4", "s5"
+    #[serde(default = "default_icon_pack")]
+    pub icon_pack: String, // "minimal", "studio_3d", "neon_prism", "jewel_craft", "aurora_glass"
+    #[serde(default = "default_layout_view")]
+    pub layout_view: String, // "flagship", "compact", "minimal", "cybergrid"
+    #[serde(default)]
+    pub icon_only_nav: bool,
+    #[serde(default)]
+    pub reduced_motion: bool,
+    #[serde(default = "default_glass_blur", deserialize_with = "deserialize_glass_blur")]
+    pub glass_blur: u8,
+    #[serde(default = "default_true")]
+    pub glass_enabled: bool,
+    #[serde(default = "default_true")]
+    pub dot_grid_enabled: bool,
     #[serde(default = "default_true")]
     pub ecosystem_sync: bool,
     #[serde(default)]
@@ -261,8 +294,6 @@ pub struct AppSettings {
     #[serde(default = "default_backup_interval")]
     pub auto_backup_interval_min: u32,
     #[serde(default)]
-    pub pkg_folders: Vec<String>,
-    #[serde(default)]
     pub pinned_paths: Vec<String>,
     #[serde(default)]
     pub aliases: HashMap<String, String>,
@@ -325,11 +356,19 @@ impl AppSettings {
         Self {
             version: APP_VERSION.to_string(),
             language: lang.to_string(),
-            theme: "midnight".to_string(),
-            accent: "#8B5CF6".to_string(),
-            font: "Century Gothic".to_string(),
-            ui_scale: 100,
-            ui_scale_mode: "auto".to_string(),
+            theme: default_theme(),
+            accent: default_accent(),
+            font: default_font(),
+            ui_scale: default_ui_scale(),
+            ui_scale_mode: default_scale_mode(),
+            nav_structure: default_nav_structure(),
+            icon_pack: default_icon_pack(),
+            layout_view: default_layout_view(),
+            icon_only_nav: false,
+            reduced_motion: false,
+            glass_blur: default_glass_blur(),
+            glass_enabled: true,
+            dot_grid_enabled: true,
             ecosystem_sync: true,
             window_x: None,
             window_y: None,
@@ -375,7 +414,6 @@ impl AppSettings {
             extract_profile: "turbo".to_string(),
             auto_backup_enabled: false,
             auto_backup_interval_min: 60,
-            pkg_folders: Vec::new(),
             pinned_paths: Vec::new(),
             aliases: HashMap::new(),
             rutracker_mirror: "https://rutracker.org".to_string(),
@@ -411,6 +449,12 @@ impl AppSettings {
             }
         }
         self.consoles.first()
+    }
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self::default_with("auto", String::new(), String::new(), String::new())
     }
 }
 
@@ -613,6 +657,11 @@ pub enum UserEvent {
     CatalogSynced { site: String, added: usize, total: usize, updated_at: i64 },
     OpenKofiGoldHen { tag: String, url: String },
     WindowCmd(String),
+    EvalJs(String),
+    ToggleMaximizeWindow,
+    ToggleFullscreen,
+    ExitFullscreen,
+    SyncSnapMaxRect { x: i32, y: i32, w: i32, h: i32, visible: bool },
     TrayOpen,
     TrayCheckUpdates,
     TrayExit,

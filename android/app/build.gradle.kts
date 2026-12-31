@@ -32,8 +32,8 @@ android {
         applicationId = "com.storm.ps4pkgsender"
         targetSdk = 36
         minSdk = 26
-        versionCode = 20500
-        versionName = "2.5.0"
+        versionCode = 20600
+        versionName = "2.6.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
@@ -64,7 +64,8 @@ android {
             signingConfig = signingConfigs.getByName("stormUnifiedRelease")
         }
         debug {
-            signingConfig = signingConfigs.getByName("stormUnifiedRelease")
+            val unified = signingConfigs.getByName("stormUnifiedRelease")
+            signingConfig = if (unified.storeFile != null) unified else signingConfigs.getByName("debug")
         }
     }
 

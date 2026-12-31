@@ -59,6 +59,9 @@ pub trait HostBridge: Send + Sync {
     fn install_update_file(&self, path: String);
     fn set_clipboard(&self, text: String);
     fn show_in_folder(&self, path: String);
+    fn open_path(&self, path: String) {
+        self.show_in_folder(path);
+    }
 }
 
 pub struct AppInner {
@@ -73,6 +76,8 @@ pub struct AppInner {
     pub queue_paused: Arc<AtomicBool>,
     pub queue_cancelled: Arc<AtomicBool>,
     pub item_controls: HashMap<String, (Arc<AtomicBool>, Arc<AtomicBool>)>,
+    pub in_flight_send_ids: HashSet<String>,
+    pub last_send_trigger: HashMap<String, std::time::Instant>,
     pub klog_stop: Option<Arc<AtomicBool>>,
     pub imported_torrent_hashes: HashSet<String>,
     pub first_catalog_loaded: Arc<AtomicBool>,
@@ -112,6 +117,8 @@ impl AppController {
                 queue_paused: Arc::new(AtomicBool::new(false)),
                 queue_cancelled: Arc::new(AtomicBool::new(false)),
                 item_controls: HashMap::new(),
+                in_flight_send_ids: HashSet::new(),
+                last_send_trigger: HashMap::new(),
                 klog_stop: None,
                 imported_torrent_hashes: HashSet::new(),
                 first_catalog_loaded: Arc::new(AtomicBool::new(false)),
@@ -124,6 +131,38 @@ impl AppController {
             rt,
         };
         ctrl.log("INFO", &format!("{APP_NAME} {APP_VERSION} started ({})", ctrl.host.platform()));
+        // DEF-013: live watcher for explicit user appearance updates in sibling STORM apps
+        {
+            let eco_bg = ctrl.clone();
+            ctrl.rt.spawn(async move {
+                let eco_path = {
+                    let g = eco_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    storage::ecosystem_profile_path(&g.paths)
+                };
+                let mut watcher = storage::ProfileWatcherState::default();
+                watcher.seed(&eco_path);
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+                    let sync_on = eco_bg.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.ecosystem_sync;
+                    if !sync_on {
+                        continue;
+                    }
+                    if let Some(obj) = watcher.check_external_change(&eco_path) {
+                        let changed = {
+                            let mut g = eco_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            let c = storage::apply_ecosystem_value(&obj, &mut g.settings);
+                            if c {
+                                let _ = storage::save_settings(&g.paths, &g.settings);
+                            }
+                            c
+                        };
+                        if changed {
+                            eco_bg.push_state();
+                        }
+                    }
+                }
+            });
+        }
         // Spawn background scheduled auto-backup loop (restoring 1.4.0 BackupThread)
         let bg = ctrl.clone();
         ctrl.rt.spawn(async move {
@@ -438,10 +477,6 @@ impl AppController {
     }
 
 
-    pub fn get_pkg_icon(&self, id: &str) -> Option<Vec<u8>> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).pkg_icons.get(id).cloned()
-    }
-
     pub fn get_pkg_icon_or_cached(&self, id: &str) -> Option<Vec<u8>> {
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(b) = g.pkg_icons.get(id) {
@@ -531,12 +566,46 @@ impl AppController {
 
             "save_settings" => {
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let prev_app = (
+                    (
+                        g.settings.language.clone(),
+                        g.settings.theme.clone(),
+                        g.settings.accent.clone(),
+                        g.settings.font.clone(),
+                        g.settings.ui_scale,
+                        g.settings.ui_scale_mode.clone(),
+                        g.settings.nav_structure.clone(),
+                        g.settings.icon_pack.clone(),
+                        g.settings.layout_view.clone(),
+                        g.settings.icon_only_nav,
+                        g.settings.reduced_motion,
+                    ),
+                    (
+                        g.settings.glass_blur,
+                        g.settings.glass_enabled,
+                        g.settings.dot_grid_enabled,
+                    ),
+                );
                 if let Some(v) = payload.get("language").and_then(|x| x.as_str()) { g.settings.language = storage::normalize_setting_lang(v); }
                 if let Some(v) = payload.get("theme").and_then(|x| x.as_str()) { g.settings.theme = storage::normalize_theme_id(v); }
                 if let Some(v) = payload.get("accent").and_then(|x| x.as_str()) { g.settings.accent = storage::normalize_accent_hex(v); }
                 if let Some(v) = payload.get("font").and_then(|x| x.as_str()) { g.settings.font = v.to_string(); }
                 if let Some(v) = payload.get("uiScale").and_then(|x| x.as_u64()) { g.settings.ui_scale = (v as u32).clamp(75, 200); }
                 if let Some(v) = payload.get("uiScaleMode").and_then(|x| x.as_str()) { g.settings.ui_scale_mode = if v == "manual" { "manual".into() } else { "auto".into() }; }
+                if let Some(v) = payload.get("navStructure").and_then(|x| x.as_str()) { g.settings.nav_structure = storage::normalize_nav_structure(v); }
+                if let Some(v) = payload.get("iconPack").and_then(|x| x.as_str()) { g.settings.icon_pack = storage::normalize_icon_pack(v); }
+                if let Some(v) = payload.get("layoutView").and_then(|x| x.as_str()) { g.settings.layout_view = storage::normalize_layout_view(v); }
+                if let Some(v) = payload.get("iconOnlyNav").and_then(|x| x.as_bool()) { g.settings.icon_only_nav = v; }
+                if let Some(v) = payload.get("reducedMotion").and_then(|x| x.as_bool()) { g.settings.reduced_motion = v; }
+                if let Some(v) = payload.get("glassBlur").and_then(|x| {
+                    x.as_u64()
+                        .or_else(|| x.as_i64().map(|n| n.max(0) as u64))
+                        .or_else(|| x.as_f64().map(|f| f.round().max(0.0) as u64))
+                }) {
+                    g.settings.glass_blur = v.min(28) as u8;
+                }
+                if let Some(v) = payload.get("glassEnabled").and_then(|x| x.as_bool()) { g.settings.glass_enabled = v; }
+                if let Some(v) = payload.get("dotGridEnabled").and_then(|x| x.as_bool()) { g.settings.dot_grid_enabled = v; }
                 if let Some(v) = payload.get("ecosystemSync").and_then(|x| x.as_bool()) { g.settings.ecosystem_sync = v; }
                 if let Some(v) = payload.get("postQueueAction").and_then(|x| x.as_str()) { g.settings.post_queue_action = v.to_string(); }
                 if let Some(v) = payload.get("fanThresholdC").and_then(|x| x.as_u64()) { g.settings.fan_threshold_c = (v as u8).clamp(60, 79); }
@@ -629,11 +698,53 @@ impl AppController {
                         g.settings.consoles = parsed;
                     }
                 }
+                let appearance_changed = prev_app != (
+                    (
+                        g.settings.language.clone(),
+                        g.settings.theme.clone(),
+                        g.settings.accent.clone(),
+                        g.settings.font.clone(),
+                        g.settings.ui_scale,
+                        g.settings.ui_scale_mode.clone(),
+                        g.settings.nav_structure.clone(),
+                        g.settings.icon_pack.clone(),
+                        g.settings.layout_view.clone(),
+                        g.settings.icon_only_nav,
+                        g.settings.reduced_motion,
+                    ),
+                    (
+                        g.settings.glass_blur,
+                        g.settings.glass_enabled,
+                        g.settings.dot_grid_enabled,
+                    ),
+                );
                 let _ = storage::save_settings(&g.paths, &g.settings);
+                let explicit_user = payload
+                    .get("changeSource")
+                    .and_then(|x| x.as_str())
+                    .map(|cs| !cs.eq_ignore_ascii_case("background"))
+                    .unwrap_or(true);
+                if appearance_changed && explicit_user {
+                    storage::sync_ecosystem_profile_user_appearance(&g.paths, &g.settings);
+                }
                 drop(g);
                 self.recompute_all_advisories();
                 self.push_state();
                 IpcResponse::ok(json!({ "saved": true }))
+            }
+
+
+            "sync_snap_max_rect" => {
+                let dpr = payload.get("dpr").and_then(|v| v.as_f64()).filter(|d| *d >= 0.5 && *d <= 6.0).unwrap_or(1.0);
+                let x = (payload.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0) * dpr).round() as i32;
+                let y = (payload.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0) * dpr).round() as i32;
+                let raw_w = payload.get("w").or_else(|| payload.get("width")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let raw_h = payload.get("h").or_else(|| payload.get("height")).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let w = (raw_w * dpr).round() as i32;
+                let h = (raw_h * dpr).round() as i32;
+                let visible = b("visible", false);
+                self.host.emit_event(UserEvent::SyncSnapMaxRect { x, y, w, h, visible });
+                IpcResponse::ok(json!({}))
             }
 
 
@@ -650,6 +761,8 @@ impl AppController {
             "copy_text" => { self.host.set_clipboard(s("text")); IpcResponse::ok(json!({})) }
 
             "show_in_folder" => { self.host.show_in_folder(s("path")); IpcResponse::ok(json!({})) }
+
+            "open_path" => { self.host.open_path(s("path")); IpcResponse::ok(json!({})) }
 
 
             "app_telemetry" => IpcResponse::ok(self.read_telemetry_json()),

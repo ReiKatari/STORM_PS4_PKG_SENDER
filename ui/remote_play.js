@@ -85,7 +85,7 @@
           active: !!active,
           landscape: !!active,
         }));
-      } catch (_) {}
+      } catch (err) { console.debug("[RemotePlay:androidMode]", err); }
     }
   }
 
@@ -144,7 +144,8 @@
             frame.close();
           }
         },
-        error: () => {
+        error: err => {
+          console.debug("[RemotePlay:videoDecoder]", err);
           waitingForKey = true;
           sendWsControl({ cmd: "requestIdr" });
         },
@@ -157,14 +158,15 @@
       videoConfiguredCodec = codec;
       waitingForKey = true;
       return true;
-    } catch (_) {
+    } catch (err) {
+      console.debug("[RemotePlay:ensureVideoDecoder]", err);
       return false;
     }
   }
 
   function closeVideoDecoder() {
     if (videoDecoder) {
-      try { videoDecoder.close(); } catch (_) {}
+      try { videoDecoder.close(); } catch (err) { console.debug("[RemotePlay:closeVideoDecoder]", err); }
       videoDecoder = null;
     }
     videoConfiguredCodec = "";
@@ -182,7 +184,7 @@
         gainNode.connect(audioCtx.destination);
       }
       if (audioCtx.state === "suspended") {
-        audioCtx.resume().catch(() => {});
+        audioCtx.resume().catch(err => console.debug("[RemotePlay:audioResume]", err));
       }
       if (typeof AudioDecoder === "undefined") return;
       if (audioDecoder && audioDecoder.state === "configured") return;
@@ -219,24 +221,25 @@
             }
             src.start(nextAudioTime);
             nextAudioTime += abuf.duration;
-          } catch (_) {
+          } catch (err) {
+            console.debug("[RemotePlay:audioFrame]", err);
           } finally {
             audioData.close();
           }
         },
-        error: () => {},
+        error: err => { console.debug("[RemotePlay:audioDecoder]", err); },
       });
       audioDecoder.configure({
         codec: "opus",
         sampleRate,
         numberOfChannels: channels,
       });
-    } catch (_) {}
+    } catch (err) { console.debug("[RemotePlay:ensureAudioDecoder]", err); }
   }
 
   function closeAudioDecoder() {
     if (audioDecoder) {
-      try { audioDecoder.close(); } catch (_) {}
+      try { audioDecoder.close(); } catch (err) { console.debug("[RemotePlay:closeAudioDecoder]", err); }
       audioDecoder = null;
     }
     nextAudioTime = 0;
@@ -248,7 +251,7 @@
     const buf = new Uint8Array(1 + enc.length);
     buf[0] = 0x11;
     buf.set(enc, 1);
-    try { ws.send(buf); } catch (_) {}
+    try { ws.send(buf); } catch (err) { console.debug("[RemotePlay:sendWsControl]", err); }
   }
 
   function connectWs() {
@@ -259,7 +262,8 @@
     try {
       ws = new WebSocket(url);
       ws.binaryType = "arraybuffer";
-    } catch (_) {
+    } catch (err) {
+      console.debug("[RemotePlay:connectWs]", err);
       return;
     }
     ws.onmessage = ev => {
@@ -286,7 +290,8 @@
             timestamp: ptsUs,
             data: payload,
           }));
-        } catch (_) {
+        } catch (err) {
+          console.debug("[RemotePlay:decodeVideo]", err);
           waitingForKey = true;
           sendWsControl({ cmd: "requestIdr" });
         }
@@ -301,12 +306,12 @@
             timestamp: ptsUs,
             data: opus,
           }));
-        } catch (_) {}
+        } catch (err) { console.debug("[RemotePlay:decodeAudio]", err); }
       } else if (tag === 0x03) {
         try {
           const msg = JSON.parse(new TextDecoder().decode(bytes.subarray(1)));
           handleServerEvent(msg);
-        } catch (_) {}
+        } catch (err) { console.debug("[RemotePlay:parseWsEvent]", err); }
       }
     };
     ws.onclose = () => {
@@ -408,12 +413,12 @@
             duration: 140,
             strongMagnitude: strong,
             weakMagnitude: weak,
-          }).catch(() => {});
+          }).catch(err => console.debug("[RemotePlay:rumble]", err));
         }
       }
     }
     if (showTouch && typeof navigator !== "undefined" && typeof navigator.vibrate === "function" && (left > 35 || right > 35)) {
-      try { navigator.vibrate(Math.min(60, Math.round(Math.max(left, right) / 5))); } catch (_) {}
+      try { navigator.vibrate(Math.min(60, Math.round(Math.max(left, right) / 5))); } catch (err) { console.debug("[RemotePlay:vibrateRumble]", err); }
     }
   }
 
@@ -489,7 +494,7 @@
     if (has("KeyZ")) buttons |= BTN.L3;
     if (has("KeyC")) buttons |= BTN.R3;
     if (has("Tab")) buttons |= BTN.TOUCHPAD;
-    if (has("F1")) buttons |= BTN.SHARE;
+    if (has("F4")) buttons |= BTN.SHARE;
     if (has("F2")) buttons |= BTN.OPTIONS;
     if (has("Home") || has("F3")) buttons |= BTN.PS;
     if (has("Numpad4")) rx -= 32767;
@@ -541,7 +546,7 @@
     dv.setUint8(22, t1.id & 0x7f);
     dv.setUint16(23, Math.min(1920, Math.max(0, t1.x)), true);
     dv.setUint16(25, Math.min(942, Math.max(0, t1.y)), true);
-    try { ws.send(buf); } catch (_) {}
+    try { ws.send(buf); } catch (err) { console.debug("[RemotePlay:sendDs4Report]", err); }
   }
 
   function startInputLoop() {
@@ -588,13 +593,13 @@
     const parts = [];
     profiles.forEach(p => {
       const act = p.id === selectedProfileId ? "active" : "";
-      parts.push(`<div class="rp-profile-pill ${act}" data-rpp="${esc(p.id)}">
-        <span class="dot on"></span>
+      parts.push(`<div class="rp-profile-pill ${act}" data-rpp="${esc(p.id)}" title="${esc(t("dblclick_open_hint"))}">
+        <span class="dot ok"></span>
         <b>${esc(p.name || p.ip)}</b>
         <span class="mono muted">${esc(p.ip)}</span>
         <span class="badge xs cyan">${esc(p.resolution || "720p")}</span>
-        <button class="icon-btn xs" data-rpwake="${esc(p.id)}" title="${esc(t("rp_btn_wakeup"))}">&#9889;</button>
-        <button class="icon-btn xs" data-rpdel="${esc(p.id)}" title="${esc(t("btn_delete"))}">&times;</button>
+        <button class="icon-btn xs" data-rpwake="${esc(p.id)}" title="${esc(t("rp_btn_wakeup"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/></svg></button>
+        <button class="icon-btn xs del" data-rpdel="${esc(p.id)}" title="${esc(t("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg></button>
       </div>`);
     });
     discoveredHosts.forEach(h => {
@@ -612,18 +617,58 @@
       return;
     }
     box.innerHTML = parts.join("");
-    box.querySelectorAll("[data-rpp]").forEach(el => el.onclick = e => {
-      if (e.target.closest("button")) return;
-      selectedProfileId = el.dataset.rpp;
-      const p = profiles.find(x => x.id === selectedProfileId);
-      if (p) {
-        if ($("rpHostInput")) $("rpHostInput").value = p.ip;
-        rpQuality = p.resolution || "720p";
-        rpFps = p.fps || 60;
-        rpBitrate = p.bitrateKbps || 12000;
-        syncQualityControls();
+    box.querySelectorAll("[data-rpp]").forEach(el => {
+      const selectProf = () => {
+        selectedProfileId = el.dataset.rpp;
+        const p = profiles.find(x => x.id === selectedProfileId);
+        if (p) {
+          if ($("rpHostInput")) $("rpHostInput").value = p.ip;
+          rpQuality = p.resolution || "720p";
+          rpFps = p.fps || 60;
+          rpBitrate = p.bitrateKbps || 12000;
+          syncQualityControls();
+        }
+        box.querySelectorAll("[data-rpp]").forEach(chip => {
+          chip.classList.toggle("active", chip.dataset.rpp === selectedProfileId);
+        });
+      };
+      if (deps && typeof deps.bindDoubleAction === "function") {
+        deps.bindDoubleAction(el, () => {
+          selectProf();
+        }, () => {
+          selectProf();
+          doConnectOrDisconnect();
+        });
+      } else {
+        let lastTapAt = 0;
+        let lastDblAt = 0;
+        el.onclick = e => {
+          if (e.target && e.target.closest("button")) return;
+          selectProf();
+        };
+        el.ondblclick = e => {
+          if (e.target && e.target.closest("button")) return;
+          const now = Date.now();
+          if (now - lastDblAt < 450) return;
+          lastDblAt = now;
+          e.preventDefault();
+          selectProf();
+          doConnectOrDisconnect();
+        };
+        el.addEventListener("pointerup", e => {
+          if (e.pointerType !== "touch") return;
+          if (e.target && e.target.closest("button")) return;
+          const now = Date.now();
+          if (now - lastTapAt < 340 && now - lastDblAt >= 450) {
+            lastTapAt = 0;
+            lastDblAt = now;
+            selectProf();
+            doConnectOrDisconnect();
+          } else {
+            lastTapAt = now;
+          }
+        });
       }
-      renderProfilesStrip();
     });
     box.querySelectorAll("[data-rpfound]").forEach(el => el.onclick = () => {
       if ($("rpHostInput")) $("rpHostInput").value = el.dataset.rpfound;
@@ -667,11 +712,21 @@
     syncBitrateSlider();
   }
 
+  function syncRangePct(el) {
+    if (!el) return;
+    const min = Number(el.min || 0);
+    const max = Number(el.max || 100);
+    const val = Number(el.value || 0);
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    el.style.setProperty("--st-pct", `${pct.toFixed(1)}%`);
+    if (deps && deps.updateRangePct) deps.updateRangePct(el);
+  }
+
   function syncBitrateSlider() {
     const rng = $("rngRpBitrate");
     if (rng) {
       rng.value = String(rpBitrate);
-      if (deps && deps.updateRangePct) deps.updateRangePct(rng);
+      syncRangePct(rng);
     }
     if ($("lblRpBitrateVal")) $("lblRpBitrateVal").textContent = `${(rpBitrate / 1000).toFixed(0)} ${t("rp_unit_mbps")}`;
   }
@@ -693,11 +748,11 @@
     if ($("btnRpTouchToggle")) $("btnRpTouchToggle").classList.toggle("active-toggle", showTouch);
     if ($("rngRpTouchOpacity")) {
       $("rngRpTouchOpacity").value = String(touchOpacity);
-      if (deps && deps.updateRangePct) deps.updateRangePct($("rngRpTouchOpacity"));
+      syncRangePct($("rngRpTouchOpacity"));
     }
     if ($("rngRpTouchScale")) {
       $("rngRpTouchScale").value = String(touchScale);
-      if (deps && deps.updateRangePct) deps.updateRangePct($("rngRpTouchScale"));
+      syncRangePct($("rngRpTouchScale"));
     }
   }
 
@@ -716,11 +771,11 @@
           if (down) touchState.buttons |= BTN[bitName];
           else touchState.buttons &= ~BTN[bitName];
         }
-        if (down && navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
+        if (down && navigator.vibrate) { try { navigator.vibrate(10); } catch (err) { console.debug("[RemotePlay:touchVibrate]", err); } }
       };
       el.addEventListener("pointerdown", e => {
         e.preventDefault();
-        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        try { el.setPointerCapture(e.pointerId); } catch (err) { console.debug("[RemotePlay:btnPointerCapture]", err); }
         setActive(true);
       });
       const release = e => { e.preventDefault(); setActive(false); };
@@ -762,7 +817,7 @@
         e.preventDefault();
         activePtr = e.pointerId;
         zone.classList.add("active");
-        try { zone.setPointerCapture(e.pointerId); } catch (_) {}
+        try { zone.setPointerCapture(e.pointerId); } catch (err) { console.debug("[RemotePlay:stickPointerCapture]", err); }
         updateStick(e.clientX, e.clientY);
       });
       zone.addEventListener("pointermove", e => {
@@ -792,7 +847,7 @@
         downTs = Date.now();
         moved = false;
         pad.classList.add("pressed");
-        try { pad.setPointerCapture(e.pointerId); } catch (_) {}
+        try { pad.setPointerCapture(e.pointerId); } catch (err) { console.debug("[RemotePlay:padPointerCapture]", err); }
         const [x, y] = mapCoords(e.clientX, e.clientY);
         touchState.touches[0] = { active: true, id: 1, x, y };
       });
@@ -830,7 +885,7 @@
         <div><span class="hv-field-label">J / I</span><span>${esc(t("rp_key_sq_tri"))} (&square; / &bigtriangleup;)</span></div>
         <div><span class="hv-field-label">Q / E</span><span>L1 / R1</span></div>
         <div><span class="hv-field-label">1 / 3 (Shift / Ctrl)</span><span>L2 / R2</span></div>
-        <div><span class="hv-field-label">Tab / F1 / F2 / Home</span><span>${esc(t("rp_key_touch_sys"))}</span></div>
+        <div><span class="hv-field-label">Tab / F4 / F2 / Home</span><span>${esc(t("rp_key_touch_sys"))}</span></div>
       </div>
     `);
   }
@@ -949,14 +1004,17 @@
     const isFs = document.fullscreenElement === stage || stage.classList.contains("rp-fullscreen-fallback");
     if (!isFs) {
       if (stage.requestFullscreen) {
-        stage.requestFullscreen().catch(() => stage.classList.add("rp-fullscreen-fallback"));
+        stage.requestFullscreen().catch(err => {
+          console.debug("[RemotePlay:enterFullscreen]", err);
+          stage.classList.add("rp-fullscreen-fallback");
+        });
       } else {
         stage.classList.add("rp-fullscreen-fallback");
       }
     } else {
       stage.classList.remove("rp-fullscreen-fallback");
       if (document.fullscreenElement && document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen().catch(err => console.debug("[RemotePlay:exitFullscreen]", err));
       }
     }
   }
@@ -986,14 +1044,12 @@
       if (savedOp >= 20 && savedOp <= 95) touchOpacity = savedOp;
       const savedSc = Number(localStorage.getItem("storm_rp_touch_sc"));
       if (savedSc >= 70 && savedSc <= 130) touchScale = savedSc;
-    } catch (_) {}
+    } catch (err) { console.debug("[RemotePlay:loadTouchPrefs]", err); }
     showTouch = isTouchDevice();
 
     if ($("btnRpDiscover")) $("btnRpDiscover").onclick = doDiscover;
     if ($("btnRpConnect")) $("btnRpConnect").onclick = doConnectOrDisconnect;
-    if ($("btnRpIdleConnect")) $("btnRpIdleConnect").onclick = doConnectOrDisconnect;
     if ($("btnRpPair")) $("btnRpPair").onclick = () => togglePairingPanel();
-    if ($("btnRpIdlePair")) $("btnRpIdlePair").onclick = () => togglePairingPanel(true);
     if ($("btnRpPairSubmit")) $("btnRpPairSubmit").onclick = doPairSubmit;
     if ($("btnRpPairCancel")) $("btnRpPairCancel").onclick = () => togglePairingPanel(false);
     if ($("btnRpFullscreen")) $("btnRpFullscreen").onclick = toggleFullscreen;
@@ -1015,7 +1071,7 @@
     if ($("rngRpVolume")) $("rngRpVolume").oninput = e => {
       volume = Number(e.target.value) / 100;
       if (gainNode && !muted) gainNode.gain.value = volume;
-      if (deps && deps.updateRangePct) deps.updateRangePct(e.target);
+      syncRangePct(e.target);
     };
     if ($("rngRpBitrate")) $("rngRpBitrate").oninput = e => {
       rpBitrate = Number(e.target.value) || 12000;
@@ -1027,20 +1083,36 @@
     };
     if ($("rngRpTouchOpacity")) $("rngRpTouchOpacity").oninput = e => {
       touchOpacity = Number(e.target.value) || 72;
-      try { localStorage.setItem("storm_rp_touch_op", String(touchOpacity)); } catch (_) {}
+      try { localStorage.setItem("storm_rp_touch_op", String(touchOpacity)); } catch (err) { console.debug("[RemotePlay:saveTouchOpacity]", err); }
+      syncRangePct(e.target);
       applyTouchPrefs();
     };
     if ($("rngRpTouchScale")) $("rngRpTouchScale").oninput = e => {
       touchScale = Number(e.target.value) || 100;
-      try { localStorage.setItem("storm_rp_touch_sc", String(touchScale)); } catch (_) {}
+      try { localStorage.setItem("storm_rp_touch_sc", String(touchScale)); } catch (err) { console.debug("[RemotePlay:saveTouchScale]", err); }
+      syncRangePct(e.target);
       applyTouchPrefs();
     };
 
-    // Keyboard capture while streaming on Remote Play page
+    // Keyboard capture while streaming on active Remote Play page (never intercepts Law 77 shortcuts or open overlays)
     window.addEventListener("keydown", e => {
+      const rpPage = $("page-remoteplay");
+      if (!rpPage || !rpPage.classList.contains("active")) return;
+      if (document.querySelector(".storm-ctx-menu:not([hidden])")) return;
+      const modalOpen = $("modalBackdrop") && !$("modalBackdrop").classList.contains("hidden");
+      const cmdOpen = $("cmdPaletteOverlay") && !$("cmdPaletteOverlay").classList.contains("hidden");
+      if (modalOpen || cmdOpen || document.querySelector(".ss-portal")) return;
+      const el = document.activeElement;
+      const tag = (el && el.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (el && el.isContentEditable)) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "Enter") {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
       if (streamState !== "streaming") return;
-      const tag = (document.activeElement && document.activeElement.tagName) || "";
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.code === "F11" || e.code === "Escape" || e.code === "F1") return;
+      if (e.altKey || ((e.ctrlKey || e.metaKey) && e.code !== "ControlLeft" && e.code !== "ControlRight")) return;
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Backspace"].includes(e.code)) {
         e.preventDefault();
       }
@@ -1062,7 +1134,7 @@
     bindTouchOverlay();
     syncQualityControls();
     applyTouchPrefs();
-    if ($("rngRpVolume") && deps && deps.updateRangePct) deps.updateRangePct($("rngRpVolume"));
+    syncRangePct($("rngRpVolume"));
     renderHud();
   }
 
@@ -1085,7 +1157,24 @@
     applyTouchPrefs();
     renderProfilesStrip();
     renderHud();
-    connectWs();
+    if (streamState === "streaming" || streamState === "connecting") {
+      connectWs();
+    }
+  }
+
+  function isStageFullscreen() {
+    const stage = $("rpStageWrap");
+    return !!(stage && (document.fullscreenElement === stage || stage.classList.contains("rp-fullscreen-fallback")));
+  }
+
+  function exitStageFullscreen() {
+    const stage = $("rpStageWrap");
+    if (!stage || !isStageFullscreen()) return false;
+    stage.classList.remove("rp-fullscreen-fallback");
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(err => console.debug("[RemotePlay:exitStageFullscreen]", err));
+    }
+    return true;
   }
 
   window.StormRemotePlay = {
@@ -1093,6 +1182,8 @@
     onStateUpdate,
     onPageShow,
     isStreaming: () => streamState === "streaming",
+    isFullscreen: isStageFullscreen,
+    exitFullscreen: exitStageFullscreen,
     disconnect: () => ipc("rp_disconnect"),
   };
 })();

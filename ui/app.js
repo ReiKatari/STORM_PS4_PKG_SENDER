@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.5.0 - Unified Frontend Controller (STORM HYPER VELVET 2.0.0, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.6.0 - Unified Frontend Controller (STORM MONOLITH 4.0.0, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.5.0",
+    version: "2.6.0",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -11,16 +11,19 @@
     rutrackerIndexCount: 0,
     patchesCache: {},
     settings: {
-      language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Century Gothic",
+      language: "auto", theme: "day", accent: "#8B5CF6", font: "Century Gothic",
+      navStructure: "s1", iconPack: "studio_3d", layoutView: "flagship",
+      iconOnlyNav: false, reducedMotion: false,
+      glassBlur: 18, glassEnabled: true, dotGridEnabled: true,
       uiScale: 100, uiScaleMode: "auto", ecosystemSync: true, postQueueAction: "none", fanThresholdC: 70,
       myFirmware: "9.00", manualPort: 0, manualFtpPort: 2121,
-      manualPayloadPort: 9090, overwriteInstalled: false, hidePinned: false,
+      manualPayloadPort: 9090, overwriteInstalled: false, autoDeleteAfterInstall: false, hidePinned: false,
       concurrentInstalls: 1, sidebarCollapsed: false, autoBackportSmall: true,
       autoBackportMaxMb: 25, groupByGame: true, tourCompleted: true,
       autoCheckUpdates: true, rutrackerUseDoh: true, rutrackerProxy: "",
       torrentClientMode: "auto", stormTorrentUrl: "http://127.0.0.1:18090",
       stormTorrentPin: "", stormTorrentUser: "", stormTorrentPass: "", stormTorrentAutoImport: true,
-      hiddenColumns: [], myBackportFirmwares: ["5.05", "6.72", "9.00", "11.00"],
+      hiddenColumns: [], myBackportFirmwares: ["5.05", "6.72", "7.55", "9.00", "11.00", "12.02", "12.52"],
       updateMirror: "github", skippedVersion: "", fpkgiFeedUrls: [], consoles: [],
     },
     queue: [], pipelineJobs: [], installedApps: [], firmwares: [], logs: [], pshomeLoggedIn: false,
@@ -30,11 +33,15 @@
   let rtViewMode = (typeof localStorage !== "undefined" && localStorage.getItem("storm_rt_view")) || "grid";
   let stFilterPs4 = true;
   let stPollTimer = null;
+  let telemetryTimer = null;
   let rtSearchTimer = null;
   let rtHitsCache = [];
   let rtPage = 1;
   let rtIsLive = false;
   let rtIndexTotal = 0;
+  let rtLastQuery = null;
+  let rtLastRusOnly = null;
+  let rtLoadSeq = 0;
   let bpStartTs = 0;
   let bpTimer = null;
   let sfoCurrentPath = "";
@@ -52,6 +59,7 @@
   let portalLastQuery = "";
   let portalLoading = false;
   let portalLoadSeq = 0;
+  const portalSiteCache = Object.create(null);
   let pshomeSubCat = "";
   let fpkgiPage = 1;
   let savesCache = [];
@@ -59,6 +67,13 @@
   let goldhenFilterMyFw = false;
   let ghRepoCache = [];
   let ghRepoKind = "all";
+  let ghRepoLoadedKind = "";
+  let ghPluginsCache = [];
+  let ghPluginsIniLoaded = false;
+  let ghConfigLoaded = false;
+  let stormBgEnabled = false;
+  let stormBgSection = "NPXS20001";
+  let consoleAppsLoadedAt = 0;
   let fpkgiCache = [];
   let usbDrivesCache = [];
   let selectedUsbDrive = "";
@@ -75,7 +90,22 @@
   let localCurrentPath = "";
   let localEntriesCache = [];
   let remoteCurrentPath = "/user/home/";
+  let remoteEntriesCache = [];
+  let ftpFilterQuery = "";
   let modalDownOnBackdrop = false;
+  let isAppFullscreen = false;
+  let lastDiagData = null;
+  let dismissedErrorSig = "";
+  let lastQueueStructSig = "";
+  let queueDomDirty = false;
+  let lastChartW = 0;
+  let lastChartH = 0;
+  let klogRenderPending = false;
+  let stormUniversalCtx = null;
+  let lastSpeedMeterLit = -1;
+  const pageHistory = [];
+  const pageRedoStack = [];
+  let navigatingHistory = false;
 
   const THEMES = [
     ["day", "STORM DAY", { bg: "#f8fafd", bg2: "#edf2f8", surface: "#ffffff", surface2: "rgba(241, 245, 251, 0.96)", text: "#000000", muted: "#000000", border: "rgba(15, 23, 42, 0.18)" }],
@@ -96,7 +126,7 @@
     "#8B5CF6", "#06B6D4", "#3B82F6", "#6366F1", "#14B8A6", "#10B981", "#84CC16",
     "#F59E0B", "#F97316", "#EF4444", "#F43F5E", "#EC4899", "#E2E8F0",
   ];
-  // Canonical STORM HYPER VELVET 2.0.0 WCAG AA (>=4.5:1) deep jewel button gradients with uniform #ffffff text
+  // Canonical STORM MONOLITH WCAG AA (>=4.5:1) deep jewel button gradients with uniform #ffffff text
   const ACCENT_BTN_GRADIENTS = {
     "#8B5CF6": ["#7c3aed", "#6d28d9"],
     "#06B6D4": ["#0e7490", "#155e75"],
@@ -121,7 +151,40 @@
     if (k === "elemental") return "elements";
     if (k === "matrix" || k === "storm") return "electro";
     if (k === "dark") return "blade";
-    return "midnight";
+    return "day";
+  };
+  const isLightTheme = th => ["day", "dream", "elements", "city"].includes(normalizeTheme(th));
+  const NAV_STRUCTS = [
+    { id: "s1", key: "hyp_nav_s1" },
+    { id: "s2", key: "hyp_nav_s2" },
+    { id: "s3", key: "hyp_nav_s3" },
+    { id: "s4", key: "hyp_nav_s4" },
+    { id: "s5", key: "hyp_nav_s5" },
+  ];
+  const LAYOUT_VIEWS = [
+    { id: "flagship", key: "hyp_view_flagship" },
+    { id: "compact", key: "hyp_view_compact" },
+    { id: "minimal", key: "hyp_view_minimal" },
+    { id: "cybergrid", key: "hyp_view_cybergrid" },
+  ];
+  const ICON_PACKS = [
+    { id: "minimal", key: "hyp_pack_minimal" },
+    { id: "studio_3d", key: "hyp_pack_studio_3d" },
+    { id: "neon_prism", key: "hyp_pack_neon_prism" },
+    { id: "jewel_craft", key: "hyp_pack_jewel_craft" },
+    { id: "aurora_glass", key: "hyp_pack_aurora_glass" },
+  ];
+  const normalizeNavStruct = v => {
+    const k = String(v || "").trim().toLowerCase();
+    return NAV_STRUCTS.some(x => x.id === k) ? k : "s1";
+  };
+  const normalizeLayoutView = v => {
+    const k = String(v || "").trim().toLowerCase();
+    return LAYOUT_VIEWS.some(x => x.id === k) ? k : "flagship";
+  };
+  const normalizeIconPack = v => {
+    const k = String(v || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    return ICON_PACKS.some(x => x.id === k) ? k : "studio_3d";
   };
   const normalizeAccent = acc => {
     const k = String(acc || "").trim().toUpperCase();
@@ -172,8 +235,262 @@
     more: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.8" fill="var(--ico-sky)"/><circle cx="12" cy="12" r="1.8" fill="var(--ico-violet)"/><circle cx="19" cy="12" r="1.8" fill="var(--ico-cyan)"/></svg>',
     x: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>',
     chev: '<svg class="storm-ico" viewBox="0 0 24 24" style="width:12px;height:12px" fill="none"><polyline points="9 18 15 12 9 6" stroke="var(--ico-cyan)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    chevUp: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>',
+    chevDown: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" stroke="var(--ico-amber)"/></svg>',
     dl: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-emerald)"/><path d="M7 10l5 5 5-5" stroke="var(--ico-emerald)"/><path d="M5 21h14" stroke="var(--ico-cyan)"/></svg>',
+    folder: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>',
+    file: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-cyan)"/></svg>',
+    pkg: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><path d="M2 12l10 5 10-5" stroke="var(--ico-cyan)"/><path d="M2 17l10 5 10-5" stroke="var(--ico-emerald)"/></svg>',
+    arrowRight: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" stroke="var(--ico-cyan)"/><polyline points="12 5 19 12 12 19" stroke="var(--ico-emerald)"/></svg>',
+    arrowLeft: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" stroke="var(--ico-sky)"/><polyline points="12 19 5 12 12 5" stroke="var(--ico-violet)"/></svg>',
+    ext: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-sky)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-cyan)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-violet)"/></svg>',
+    bolt: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff"/></svg>',
+    menu: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6" stroke="var(--ico-violet)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="3" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/></svg>',
   };
+
+  // Interactive guard + unified double-click / mobile double-tap helper with 450ms debounce
+  const INTERACTIVE_SEL = "button,input,select,textarea,a,label,.badge.clickable,.grp-chevron,.icon-btn,.queue-err-line,[data-errcode]";
+  const actionInFlight = new Set();
+  let lastDblActionAt = 0;
+  let mobileDrawerOpen = false;
+  let cmdPaletteSelectedIdx = 0;
+  let uiReadyNotified = false;
+
+  async function runGuardedAction(key, fn) {
+    if (actionInFlight.has(key)) return;
+    actionInFlight.add(key);
+    try { return await fn(); } finally { actionInFlight.delete(key); }
+  }
+
+  function ensureAndroidBgService() {
+    if (state.platform === "android" && window.StormAndroid && typeof window.StormAndroid.onAction === "function") {
+      try {
+        window.StormAndroid.onAction(JSON.stringify({ action: "ensureBackgroundService" }));
+      } catch (err) {
+        console.debug("[App:androidBgService]", err);
+      }
+    }
+  }
+
+  function bindDoubleAction(el, onSingle, onDouble, allowSelf = false) {
+    if (!el) return;
+    const isBlockedTarget = e => {
+      const hit = e.target && e.target.closest && e.target.closest(INTERACTIVE_SEL);
+      return !!(hit && !(allowSelf && hit === el));
+    };
+    let lastTapAt = 0;
+    el.addEventListener("click", e => {
+      if (isBlockedTarget(e)) return;
+      if (onSingle) onSingle(e);
+    });
+    el.addEventListener("dblclick", e => {
+      if (isBlockedTarget(e)) return;
+      const now = Date.now();
+      if (now - lastDblActionAt < 450) return;
+      lastDblActionAt = now;
+      e.preventDefault();
+      if (onDouble) onDouble(e);
+    });
+    el.addEventListener("pointerup", e => {
+      if (e.pointerType !== "touch") return;
+      if (isBlockedTarget(e)) return;
+      const now = Date.now();
+      if (now - lastTapAt < 340 && now - lastDblActionAt >= 450) {
+        lastTapAt = 0;
+        lastDblActionAt = now;
+        if (onDouble) onDouble(e);
+      } else {
+        lastTapAt = now;
+      }
+    });
+  }
+
+  function postNativeIpc(obj) {
+    if (window.ipc && typeof window.ipc.postMessage === "function") {
+      try {
+        window.ipc.postMessage(JSON.stringify(obj));
+        return true;
+      } catch (err) {
+        console.debug("[App:nativeIpc]", err);
+      }
+    }
+    return false;
+  }
+
+  function syncSnapMaxRect() {
+    if (state.platform === "android") return;
+    const btn = $("btnMax");
+    if (!btn) return;
+    const modalOpen = $("modalBackdrop") && !$("modalBackdrop").classList.contains("hidden");
+    const cmdOpen = $("cmdPaletteOverlay") && !$("cmdPaletteOverlay").classList.contains("hidden");
+    const portalOpen = !!document.querySelector(".ss-portal");
+    const tourOpen = !!(window.StormTour && window.StormTour.isActive());
+    const ctxOpen = !!(stormUniversalCtx && stormUniversalCtx.isOpen());
+    const r = btn.getBoundingClientRect();
+    const visible = !isAppFullscreen && !modalOpen && !cmdOpen && !portalOpen && !tourOpen && !ctxOpen && r.width > 0 && r.height > 0;
+    postNativeIpc({
+      cmd: "sync_snap_max_rect",
+      x: r.left,
+      y: r.top,
+      w: r.width,
+      h: r.height,
+      width: r.width,
+      height: r.height,
+      dpr: window.devicePixelRatio || 1,
+      visible,
+    });
+  }
+  const syncWinMaxSnapRect = () => syncSnapMaxRect();
+  window.__stormSyncSnapRect = syncSnapMaxRect;
+
+  window.__stormFullscreenChanged = function (active) {
+    isAppFullscreen = !!active;
+    document.body.classList.toggle("is-fullscreen", isAppFullscreen);
+    setTimeout(() => {
+      syncSnapMaxRect();
+      drawSpeedChart();
+    }, 30);
+  };
+
+  function notifyUiReady() {
+    if (uiReadyNotified) return;
+    uiReadyNotified = true;
+    postNativeIpc({ cmd: "ui_ready" });
+    setTimeout(syncSnapMaxRect, 60);
+  }
+
+  window.__stormSnapMaxState = function (st) {
+    const btn = $("btnMax");
+    if (!btn) return;
+    btn.classList.toggle("snap-hover", st === "hover" || st === "down" || st === "active");
+    btn.classList.toggle("snap-active", st === "down" || st === "active");
+  };
+
+  window.__stormWinMaximized = function (isMax) {
+    const btn = $("btnMax");
+    if (!btn) return;
+    const im = btn.querySelector(".ico-max");
+    const ir = btn.querySelector(".ico-restore");
+    if (im) im.classList.toggle("hidden", !!isMax);
+    if (ir) ir.classList.toggle("hidden", !isMax);
+    setTimeout(syncSnapMaxRect, 40);
+  };
+
+  window.__stormDropState = function (phase) {
+    const ov = $("dropOverlay");
+    if (!ov) return;
+    const show = phase === "enter" || phase === "over";
+    ov.classList.toggle("hidden", !show);
+  };
+
+  window.__stormApplyInsets = function (top, right, bottom, left) {
+    const root = document.documentElement.style;
+    root.setProperty("--sa-top", `${Math.max(0, Number(top || 0))}px`);
+    root.setProperty("--sa-right", `${Math.max(0, Number(right || 0))}px`);
+    root.setProperty("--sa-bottom", `${Math.max(0, Number(bottom || 0))}px`);
+    root.setProperty("--sa-left", `${Math.max(0, Number(left || 0))}px`);
+  };
+
+  function setMobileDrawer(open) {
+    mobileDrawerOpen = !!open;
+    document.body.classList.toggle("mobile-drawer-open", mobileDrawerOpen);
+    const scrim = $("sidebarScrim");
+    if (scrim) scrim.classList.toggle("hidden", !mobileDrawerOpen);
+  }
+
+  function renderMobileBottomNav() {
+    const bar = $("mobileBottomNav");
+    if (!bar) return;
+    const items = [
+      { id: "sender", nav: NAV.find(n => n.id === "sender"), mobKey: "mob_sender" },
+      { id: "rutracker", nav: NAV.find(n => n.id === "rutracker"), mobKey: "mob_rutracker" },
+      { id: "portals", nav: NAV.find(n => n.id === "portals"), mobKey: "mob_portals" },
+      { id: "console", nav: NAV.find(n => n.id === "console"), mobKey: "mob_console" },
+      { id: "__menu", mobKey: "mob_menu" },
+    ];
+    bar.innerHTML = items.map(it => {
+      if (it.id === "__menu") {
+        return `<button type="button" class="mob-nav-btn ${mobileDrawerOpen ? "active" : ""}" data-mob="__menu">${SVG.menu}<span>${esc(t("mob_menu"))}</span></button>`;
+      }
+      const n = it.nav;
+      return `<button type="button" class="mob-nav-btn ${activePage === it.id && !mobileDrawerOpen ? "active" : ""}" data-mob="${it.id}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.svg}</svg><span>${esc(t(it.mobKey))}</span></button>`;
+    }).join("");
+    bar.querySelectorAll("[data-mob]").forEach(btn => btn.onclick = () => {
+      const id = btn.dataset.mob;
+      if (id === "__menu") setMobileDrawer(!mobileDrawerOpen);
+      else { setMobileDrawer(false); switchPage(id); }
+      renderMobileBottomNav();
+    });
+  }
+
+  function getCmdPaletteItems(query) {
+    const q = String(query || "").trim().toLowerCase();
+    const out = [];
+    NAV.forEach(item => {
+      const label = t(item.key);
+      if (!q || label.toLowerCase().includes(q) || item.id.includes(q)) {
+        out.push({ cat: t("cmd_cat_nav"), label, run: () => switchPage(item.id) });
+      }
+    });
+    const actions = [
+      { label: t("add_files"), run: () => ipc("pick_files", { mode: "pkg" }) },
+      { label: t("add_folder"), run: () => ipc("pick_folder", { target: "pkgs" }) },
+      { label: t("discover_ps4"), run: () => { switchPage("console"); switchConsoleTab("apps"); discoverPs4(); } },
+      { label: t("send_all"), run: () => { ensureAndroidBgService(); ipc("send_all", { transport: state.settings.transportMode || "auto", deleteAfter: !!state.settings.autoDeleteAfterInstall }); } },
+      { label: t("check_updates"), run: () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" }) },
+      { label: t("nav_settings"), run: () => { switchPage("settings"); switchSettingsTab("appearance"); } },
+    ];
+    actions.forEach(a => {
+      if (!q || a.label.toLowerCase().includes(q)) out.push({ cat: t("cmd_cat_action"), label: a.label, run: a.run });
+    });
+    (state.queue || []).slice(0, 60).forEach(it => {
+      const label = `${it.alias || it.title} (${it.titleId || it.fileName})`;
+      if (!q || label.toLowerCase().includes(q)) {
+        out.push({
+          cat: t("cmd_cat_queue"),
+          label,
+          run: () => { switchPage("sender"); openGamePassportModal(it); },
+        });
+      }
+    });
+    return out.slice(0, 32);
+  }
+
+  function renderCmdPalette() {
+    const listEl = $("cmdPaletteList");
+    const inp = $("cmdPaletteInput");
+    if (!listEl || !inp) return;
+    const items = getCmdPaletteItems(inp.value);
+    if (cmdPaletteSelectedIdx >= items.length) cmdPaletteSelectedIdx = 0;
+    if (!items.length) {
+      listEl.innerHTML = `<div class="empty-state" style="padding:14px">${esc(t("msg_no_results"))}</div>`;
+      return;
+    }
+    listEl.innerHTML = items.map((it, i) => `<button type="button" class="hyp-cmd-item ${i === cmdPaletteSelectedIdx ? "selected" : ""}" data-cmdi="${i}"><span>${esc(it.label)}</span><span class="badge xs">${esc(it.cat)}</span></button>`).join("");
+    listEl.querySelectorAll("[data-cmdi]").forEach(btn => btn.onclick = () => {
+      const it = items[Number(btn.dataset.cmdi)];
+      closeCmdPalette();
+      if (it && it.run) it.run();
+    });
+  }
+
+  function openCmdPalette() {
+    const ov = $("cmdPaletteOverlay");
+    const inp = $("cmdPaletteInput");
+    if (!ov || !inp) return;
+    ov.classList.remove("hidden");
+    inp.value = "";
+    cmdPaletteSelectedIdx = 0;
+    renderCmdPalette();
+    inp.focus();
+    syncSnapMaxRect();
+  }
+
+  function closeCmdPalette() {
+    const ov = $("cmdPaletteOverlay");
+    if (ov) ov.classList.add("hidden");
+    syncSnapMaxRect();
+  }
 
   // Unique multi-color --ico-* nav icons (Law 61 / Law 74, zero duplicates, dark + DAY WCAG AA)
   const NAV = [
@@ -199,25 +516,59 @@
   };
   const lang = () => window.StormI18n.resolveLang(state.settings && state.settings.language, state.osLanguage || state.resolvedLanguage);
   const t = k => window.StormI18n.t(lang(), k);
+  const tr = (k, fallback = "") => {
+    const res = t(k);
+    if (res && res !== k) return res;
+    return fallback || k;
+  };
   const fmtDt = raw => window.StormI18n.fmtDateTime(lang(), raw);
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const $ = id => document.getElementById(id);
-  // STORM HYPER VELVET 2.0.0: All harmonized semantic/primary jewel buttons strictly use #ffffff text (WCAG AA >= 4.5:1)
+  function copyToClipboard(text) {
+    const val = String(text || "");
+    if (!val) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(val).catch(err => {
+        console.debug("[App:clipboardWrite]", err);
+      });
+    }
+    ipc("copy_text", { text: val });
+    toast("ok", tr("copied_ok", "Copied"));
+  }
+  // STORM MONOLITH: All harmonized semantic/primary jewel buttons strictly use #ffffff text (WCAG AA >= 4.5:1)
   const accentFgFor = () => "#ffffff";
   const tempCls = c => c > 80 ? "temp-hot" : c >= 75 ? "temp-warn" : "temp-ok";
   const themeDef = id => THEMES.find(x => x[0] === id) || THEMES[0];
 
+  const COMMA_DECIMAL_LANGS = new Set(["ru", "be", "uk", "de", "fr", "es", "it", "pt-BR", "vi"]);
+  const fmtNum = (val, digits = 0) => {
+    const n = Number(val || 0);
+    const fixed = n.toFixed(digits);
+    const [intPart, fracPart] = fixed.split(".");
+    const useComma = COMMA_DECIMAL_LANGS.has(lang());
+    const sep = useComma ? " " : ",";
+    const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+    return fracPart != null ? `${grouped}${useComma ? "," : "."}${fracPart}` : grouped;
+  };
   const fmtBytes = b => {
     const n = Number(b || 0);
-    if (n >= 1073741824) return (n / 1073741824).toFixed(2) + " " + t("unit_gb");
-    if (n >= 1048576) return (n / 1048576).toFixed(1) + " " + t("unit_mb");
-    if (n >= 1024) return (n / 1024).toFixed(0) + " " + t("unit_kb");
-    return n + " " + t("unit_b");
+    if (n >= 1073741824) return fmtNum(n / 1073741824, 2) + " " + t("unit_gb");
+    if (n >= 1048576) return fmtNum(n / 1048576, 1) + " " + t("unit_mb");
+    if (n >= 1024) return fmtNum(n / 1024, 0) + " " + t("unit_kb");
+    return fmtNum(n, 0) + " " + t("unit_b");
   };
   const activeCon = () => (state.settings.consoles || []).find(c => c.id === state.settings.activeConsoleId) || (state.settings.consoles || [])[0] || null;
   const colHidden = k => (state.settings.hiddenColumns || []).includes(k);
-  const catLabel = c => t(`cat_${c || "GAME"}`);
-  const stLabel = s => t(`st_${s || "IDLE"}`);
+  const catLabel = c => {
+    const k = String(c || "GAME").trim().toUpperCase();
+    const mapped = (k === "PATCH" || k === "GP") ? "UPDATE" : (k === "GD" ? "GAME" : (k === "AC" ? "DLC" : (k === "TH" ? "THEME" : k)));
+    return t(`cat_${mapped}`);
+  };
+  const stLabel = s => {
+    const k = String(s || "IDLE").trim().toUpperCase();
+    const mapped = (k === "COMPLETED" || k === "DONE") ? "INSTALLED" : k;
+    return t(`st_${mapped}`);
+  };
   const stageLabel = s => t(`stage_${s || "queued"}`);
   const portLabel = (m, mp) => {
     const p = Number(mp || 0);
@@ -225,49 +576,139 @@
     if (!m || m === "auto") return t("port_auto");
     return m.toUpperCase();
   };
-  const imgOrigin = () => (location.hostname === "127.0.0.1" && location.port) ? `http://localhost:${location.port}` : "";
+  const imgOrigin = () => "";
   const proxyCover = (site, url) => {
     if (!url) return "/assets/icon_128.png";
     if (url.startsWith("/") || url.startsWith("data:")) return url;
     return `${imgOrigin()}/api/img-proxy?site=${encodeURIComponent(site || "")}&url=${encodeURIComponent(url)}&token=${encodeURIComponent(TOKEN)}`;
   };
   const rtCoverUrl = h => `${imgOrigin()}/api/title-cover?tid=${encodeURIComponent(h.titleId || "")}&title=${encodeURIComponent(h.title || "")}&token=${encodeURIComponent(TOKEN)}`;
-  function getGridPageSize(gridEl, minW = 175, estH = 290, chromeH = 112) {
+  function debounce(fn, waitMs = 120) {
+    let timer = null;
+    return function (...args) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn.apply(this, args);
+      }, waitMs);
+    };
+  }
+  const prewarmedUrls = new Set();
+  function prewarmImages(urls) {
+    if (!Array.isArray(urls) || !urls.length) return;
+    const todo = urls.filter(u => u && !prewarmedUrls.has(u)).slice(0, 24);
+    if (!todo.length) return;
+    const run = () => {
+      if (document.hidden) return;
+      todo.forEach(u => {
+        if (prewarmedUrls.size > 400) prewarmedUrls.clear();
+        prewarmedUrls.add(u);
+        const img = new Image();
+        img.decoding = "async";
+        img.src = u;
+      });
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(run, { timeout: 1500 });
+    } else {
+      setTimeout(run, 180);
+    }
+  }
+  let gridRefitRaf = null;
+  const gridRefitPending = new Set();
+  function scheduleGridRefit(kind) {
+    if (!kind) return;
+    gridRefitPending.add(kind);
+    if (gridRefitRaf !== null) return;
+    gridRefitRaf = requestAnimationFrame(() => {
+      gridRefitRaf = null;
+      const kinds = Array.from(gridRefitPending);
+      gridRefitPending.clear();
+      kinds.forEach(k => {
+        if (k === "rt" && activePage === "rutracker" && rtViewMode === "grid") {
+          const el = $("rtGrid");
+          const rect = el ? el.getBoundingClientRect() : null;
+          if (rect && rect.width >= 120 && rect.height >= 120) renderRuTrackerPage();
+        } else if (k === "portal" && activePage === "portals") {
+          const el = $("portalGrid");
+          const rect = el ? el.getBoundingClientRect() : null;
+          if (rect && rect.width >= 120 && rect.height >= 120) {
+            if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
+            else renderPortalBufferPage();
+          }
+        }
+      });
+    });
+  }
+  function getGridPageSize(gridEl, minW = 175, minCardH = 268, chromeH = 112) {
     if (!gridEl) return DEFAULT_PAGE_SIZE;
     const cs = getComputedStyle(gridEl);
     const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-    const w = Math.max(0, gridEl.clientWidth - padX);
-    const h = gridEl.clientHeight;
-    if (w < 120 || h < 120) return DEFAULT_PAGE_SIZE;
-    const gap = parseFloat(cs.columnGap) || 10;
+    const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+    const rect = gridEl.getBoundingClientRect();
+    const isUnconstrained = window.innerWidth <= 860 || cs.overflowY === "visible";
+    const rawH = isUnconstrained ? Math.max(360, window.innerHeight - 230) : rect.height;
+    const w = Math.max(0, rect.width - padX);
+    const h = Math.max(0, rawH - padY);
+    if (w < 120 || h < 120) {
+      const kind = gridEl.id === "rtGrid" ? "rt" : gridEl.id === "portalGrid" ? "portal" : "";
+      scheduleGridRefit(kind);
+      return DEFAULT_PAGE_SIZE;
+    }
+    const rootStyle = getComputedStyle(document.documentElement);
+    const rawScale = parseFloat(rootStyle.getPropertyValue("--storm-ui-scale"));
+    const fontFallback = (parseFloat(rootStyle.fontSize) || 16) / 16;
+    const uiScale = Math.max(0.75, Math.min(2.0, Number.isFinite(rawScale) && rawScale > 0 ? rawScale : fontFallback));
+    const effMinW = Math.round(minW * uiScale);
+    const effMinCardH = Math.round(minCardH * uiScale);
+    const effChromeH = Math.round(chromeH * uiScale);
+    const effSmallW = Math.round(140 * uiScale);
+    const effSlack = Math.round(28 * uiScale);
+    const effHeadroom = Math.round(92 * uiScale);
+    const colGap = parseFloat(cs.columnGap) || 10;
     const rowGap = parseFloat(cs.rowGap) || 10;
-    const cols = Math.max(1, Math.floor((w + gap) / (minW + gap)));
-    const rows = Math.max(2, Math.round((h + rowGap) / (estH + rowGap)));
-    const idealCardH = Math.floor((h - (rows - 1) * rowGap) / rows);
-    const coverH = Math.max(136, Math.min(212, idealCardH - chromeH));
+    const cols = w < 520
+      ? Math.max(1, Math.min(2, Math.floor((w + colGap) / (effSmallW + colGap))))
+      : Math.max(1, Math.floor((w + colGap) / (effMinW + colGap)));
+    let rows = Math.max(2, Math.floor((h + rowGap) / (effMinCardH + rowGap)));
+    const used = rows * effMinCardH + (rows - 1) * rowGap;
+    const rem = h - used;
+    if (rem > effMinCardH * 0.45 && Math.floor((h - rows * rowGap) / (rows + 1)) >= effMinCardH - effSlack) {
+      rows++;
+    }
+    const rawCardH = Math.max(effMinCardH - effSlack, Math.floor((h - (rows - 1) * rowGap) / rows));
+    const idealCardH = Math.min(effMinCardH + effHeadroom, rawCardH);
+    const coverH = Math.max(Math.round(120 * Math.min(uiScale, 1.4)), idealCardH - effChromeH);
+    gridEl.style.setProperty("--grid-cols", String(cols));
+    gridEl.style.setProperty("--grid-card-h", `${idealCardH}px`);
     gridEl.style.setProperty("--grid-cover-h", `${coverH}px`);
-    return Math.min(80, cols * rows);
+    const maxRows = Math.max(1, Math.floor(96 / cols));
+    return Math.min(96, cols * Math.min(rows, maxRows));
   }
   function getTablePageSize(wrapEl, rowH = 34) {
     if (!wrapEl) return DEFAULT_PAGE_SIZE;
-    const h = wrapEl.clientHeight;
-    if (h < 120) return DEFAULT_PAGE_SIZE;
+    const cs = getComputedStyle(wrapEl);
+    const isUnconstrained = window.innerWidth <= 860 || cs.overflowY === "visible";
+    const h = isUnconstrained ? Math.max(360, window.innerHeight - 230) : wrapEl.clientHeight;
+    if (wrapEl.clientWidth < 120 || h < 120) return DEFAULT_PAGE_SIZE;
     return Math.min(80, Math.max(14, Math.ceil((h - 34) / rowH)));
   }
   function getRtPageSize() {
     return rtViewMode === "grid"
-      ? getGridPageSize($("rtGrid"), 175, 290, 118)
+      ? getGridPageSize($("rtGrid"), 175, 300, 134)
       : getTablePageSize($("rtTableWrap"), 34);
   }
   function getPortalPageSize() {
-    return getGridPageSize($("portalGrid"), 175, activePortal === "fpkgi" ? 298 : 268, activePortal === "fpkgi" ? 124 : 94);
+    return getGridPageSize($("portalGrid"), 175, activePortal === "fpkgi" ? 308 : 276, activePortal === "fpkgi" ? 138 : 112);
   }
   function sendWindowCmd(action) {
     if (window.ipc && typeof window.ipc.postMessage === "function") {
       try {
         window.ipc.postMessage(JSON.stringify({ cmd: "window_cmd", action }));
         return;
-      } catch (_) {}
+      } catch (err) {
+        console.debug("[App:windowCmd]", err);
+      }
     }
     ipc("window_cmd", { action });
   }
@@ -277,10 +718,38 @@
   };
   const updateRangePct = el => {
     if (!el) return;
-    const min = Number(el.min || 0), max = Number(el.max || 100), val = Number(el.value || 0);
-    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
-    el.style.setProperty("--range-pct", `${pct.toFixed(1)}%`);
+    const min = el.min !== "" ? Number(el.min) : 0;
+    const max = el.max !== "" ? Number(el.max) : 100;
+    const val = el.value !== "" ? Number(el.value) : min;
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    const pctStr = `${pct.toFixed(1)}%`;
+    el.style.setProperty("--st-pct", pctStr);
+    el.style.setProperty("--range-pct", pctStr);
   };
+  function syncAllRangePcts(root) {
+    (root || document).querySelectorAll('input[type="range"]').forEach(el => {
+      updateRangePct(el);
+      if (!el.dataset.stPctBound) {
+        el.dataset.stPctBound = "1";
+        el.addEventListener("input", () => updateRangePct(el));
+      }
+    });
+  }
+  function updateSpeedMeter(speedMbs) {
+    const meter = $("stSpeedMeter");
+    if (!meter) return;
+    const sp = Math.max(0, Number(speedMbs || 0));
+    const ratio = sp <= 0 ? 0 : Math.max(0, Math.min(1, Math.log10(1 + sp) / Math.log10(101)));
+    const activeCount = sp <= 0 ? 0 : Math.max(1, Math.min(12, Math.round(ratio * 12)));
+    const segs = meter.querySelectorAll(".st-meter-seg");
+    const sig = `${activeCount}:${segs.length}`;
+    if (sig === lastSpeedMeterLit) return;
+    lastSpeedMeterLit = sig;
+    meter.setAttribute("aria-valuenow", String(Math.round(ratio * 100)));
+    segs.forEach((seg, idx) => {
+      seg.classList.toggle("is-on", idx < activeCount);
+    });
+  }
   const hexToRgb = hex => {
     const h = String(hex || "#8B5CF6").replace("#", "");
     const n = parseInt(h.length === 3 ? h.split("").map(x => x + x).join("") : h, 16);
@@ -347,9 +816,13 @@
       foot.appendChild(closeBtn);
     }
     $("modalBackdrop").classList.remove("hidden");
+    syncSnapMaxRect();
   }
 
-  function closeModal() { $("modalBackdrop").classList.add("hidden"); }
+  function closeModal() {
+    $("modalBackdrop").classList.add("hidden");
+    syncSnapMaxRect();
+  }
 
   const backdrop = $("modalBackdrop");
   backdrop.addEventListener("pointerdown", e => { modalDownOnBackdrop = (e.target === backdrop); });
@@ -361,7 +834,16 @@
   function showExitConfirm() {
     openModal("STORM PS4 PKG SENDER", `<div style="text-align:center;font-size:13.4px">${esc(t("exit_confirm"))}</div>`, [
       { label: t("cancel"), onClick: closeModal },
-      { label: t("exit_btn"), cls: "danger", onClick: () => ipc("force_quit") },
+      { label: t("exit_btn"), cls: "danger", onClick: () => {
+        if (state.platform === "android" && window.StormAndroid && typeof window.StormAndroid.onAction === "function") {
+          try {
+            window.StormAndroid.onAction(JSON.stringify({ action: "exitApp" }));
+          } catch (err) {
+            console.debug("[App:androidExit]", err);
+          }
+        }
+        ipc("force_quit");
+      } },
     ]);
   }
 
@@ -369,41 +851,265 @@
     switchPage("guide");
   }
 
-  window.__stormBack = function () {
-    if (window.StormTour && window.StormTour.isActive()) { window.StormTour.stop(); return true; }
-    if (activePage === "remoteplay" && window.StormRemotePlay && window.StormRemotePlay.isStreaming()) {
-      window.StormRemotePlay.disconnect();
-      return true;
+  function isTypingTarget(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || "").toUpperCase();
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!el.isContentEditable;
+  }
+
+  function openHotkeyMapModal() {
+    const rows = [
+      ["F11", t("hk_fullscreen")],
+      ["Esc", t("hk_esc")],
+      ["Ctrl+K", t("hk_cmd")],
+      ["Ctrl+F", t("hk_find")],
+      ["Ctrl+,", t("hk_settings")],
+      ["Ctrl+B", t("hk_sidebar")],
+      ["F1 / ?", t("hk_help")],
+      ["F5 / Ctrl+R", t("hk_refresh")],
+      ["Ctrl+S", t("hk_save")],
+      ["Ctrl+Z / Ctrl+Y", t("hk_undo_redo")],
+      ["Ctrl++ / - / 0", t("hk_zoom")],
+      ["Ctrl+1..6", t("hk_tabs")],
+      ["Alt+1..5", t("hk_subtabs")],
+    ];
+    openModal(t("hk_title"), `
+      <div class="hk-grid">
+        ${rows.map(([k, lbl]) => `<div class="hk-row"><span>${esc(lbl)}</span><kbd class="hyp-kbd">${esc(k)}</kbd></div>`).join("")}
+      </div>
+    `, [
+      { label: t("hk_open_guide"), cls: "primary", onClick: () => { closeModal(); openGuidePage(); } },
+      { label: t("close"), onClick: closeModal },
+    ]);
+  }
+
+  const SCALE_STEPS = [75, 85, 100, 115, 125, 150, 175, 200];
+  function adjustUiScale(mode) {
+    if (state.platform === "android") return;
+    if (mode === "reset") {
+      state.settings.uiScaleMode = "auto";
+      state.settings.uiScale = 100;
+    } else {
+      const cur = state.settings.uiScaleMode === "auto" ? 100 : Number(state.settings.uiScale || 100);
+      let idx = SCALE_STEPS.findIndex(v => v >= cur);
+      if (idx < 0) idx = 2;
+      idx = Math.max(0, Math.min(SCALE_STEPS.length - 1, idx + (mode === "up" ? 1 : -1)));
+      state.settings.uiScaleMode = "manual";
+      state.settings.uiScale = SCALE_STEPS[idx];
     }
+    applyThemeSettings();
+    renderSettingsControls();
+    ipc("save_settings", { uiScaleMode: state.settings.uiScaleMode, uiScale: state.settings.uiScale });
+  }
+
+  function focusActiveSearch() {
+    const map = {
+      sender: "queueSearchInput",
+      rutracker: "rtSearchInput",
+      portals: activePortal === "fpkgi" ? "fpkgiSourceInput" : "portalSearchInput",
+      console: activeConsoleTab === "ghhub" ? "ghRepoSearch" : "manualIpInput",
+      ftp: "ftpSearchInput",
+      downloads: "dlDirectUrl",
+    };
+    const el = $(map[activePage]);
+    if (el && el.offsetParent !== null) {
+      el.focus();
+      if (typeof el.select === "function") el.select();
+    } else {
+      openCmdPalette();
+    }
+  }
+
+  function refreshActiveView() {
+    if (activePage === "sender") {
+      ipc("sync_installed_apps").then(r => { if (r.ok) toast("ok", `${t("msg_synced")} ${r.data.count}`); else toast("err", r.error); });
+    } else if (activePage === "rutracker") {
+      if (rtIsLive) runRuTrackerSearch();
+      else runRuTrackerInstant();
+    } else if (activePage === "portals") {
+      if (activePortal === "fpkgi") loadFpkgiFeed();
+      else loadPortal(true);
+    } else if (activePage === "downloads") {
+      loadStormTorrentState();
+    } else if (activePage === "saves") {
+      loadSaves();
+    } else if (activePage === "console") {
+      if (activeConsoleTab === "apps") { loadConsoleApps(); refreshConsoleDiagnostics(true); }
+      else if (activeConsoleTab === "goldhen") loadGoldhenReleases();
+      else if (activeConsoleTab === "ghhub") loadGhHubAll(true);
+    } else if (activePage === "ftp") {
+      loadLocalFs(localCurrentPath || state.settings.downloadDir || "");
+      loadFtp(remoteCurrentPath || "/user/home/");
+    } else if (activePage === "backport") {
+      refreshUsbDrives();
+    }
+  }
+
+  function saveActiveView() {
+    if (activePage === "settings") {
+      if (activeSettingsTab === "network" && $("btnSaveNetSettings")) $("btnSaveNetSettings").click();
+      else if (activeSettingsTab === "downloads" && $("btnSaveSettings")) $("btnSaveSettings").click();
+      else ipc("save_settings", state.settings).then(() => toast("ok", t("msg_saved")));
+    } else if (activePage === "console" && activeConsoleTab === "ghhub") {
+      if ($("btnGhCfgSave")) $("btnGhCfgSave").click();
+    } else if (activePage === "backport" && sfoCurrentPath && $("btnSfoSaveInplace")) {
+      $("btnSfoSaveInplace").click();
+    } else {
+      ipc("save_settings", state.settings).then(() => toast("ok", t("msg_saved")));
+    }
+  }
+
+  function handleEscapeLifo() {
+    if (stormUniversalCtx && stormUniversalCtx.isOpen()) { stormUniversalCtx.close(); return true; }
+    if (window.StormTour && window.StormTour.isActive()) { window.StormTour.stop(); return true; }
+    if ($("cmdPaletteOverlay") && !$("cmdPaletteOverlay").classList.contains("hidden")) { closeCmdPalette(); return true; }
     if (document.querySelector(".ss-portal")) { closeDropdownPortal(); return true; }
     if (!backdrop.classList.contains("hidden")) { closeModal(); return true; }
-    if (document.querySelector(".s-dd-menu:not(.hidden)")) {
-      document.querySelectorAll(".s-dd-menu").forEach(m => m.classList.add("hidden"));
+    if (mobileDrawerOpen) { setMobileDrawer(false); renderMobileBottomNav(); return true; }
+    if (window.StormRemotePlay && typeof window.StormRemotePlay.exitFullscreen === "function" && window.StormRemotePlay.exitFullscreen()) {
+      return true;
+    }
+    if (isAppFullscreen && state.platform !== "android") {
+      sendWindowCmd("exit_fullscreen");
+      return true;
+    }
+    return false;
+  }
+
+  window.__stormOnBack = window.__stormBack = function () {
+    if (handleEscapeLifo()) return true;
+    if (activePage === "remoteplay" && window.StormRemotePlay && window.StormRemotePlay.isStreaming()) {
+      window.StormRemotePlay.disconnect();
       return true;
     }
     if (activePage !== "sender") { switchPage("sender"); return true; }
     showExitConfirm();
     return true;
   };
+
+  // Law 77 (DEF-021): Complete Physical e.code Hotkey Matrix (RU + EN layout parity) + F11 Fullscreen
   document.addEventListener("keydown", e => {
-    if (e.key === "F1") {
-      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    const code = e.code || "";
+    const ctrl = !!(e.ctrlKey || e.metaKey);
+    const alt = !!e.altKey;
+    const shift = !!e.shiftKey;
+    const typing = isTypingTarget(e.target);
+
+    if (code === "F11" && !ctrl && !alt && state.platform !== "android") {
       e.preventDefault();
-      openGuidePage();
+      sendWindowCmd("toggle_fullscreen");
       return;
     }
-    if (e.key === "Escape") {
-      if (window.StormTour && window.StormTour.isActive()) window.StormTour.stop();
-      else if (document.querySelector(".ss-portal")) closeDropdownPortal();
-      else if (!backdrop.classList.contains("hidden")) closeModal();
-      else if (document.querySelector(".s-dd-menu:not(.hidden)")) {
-        document.querySelectorAll(".s-dd-menu").forEach(m => m.classList.add("hidden"));
+    if (code === "Escape" || e.key === "Escape") {
+      if (handleEscapeLifo()) e.preventDefault();
+      return;
+    }
+    if (ctrl && !alt && code === "KeyK") {
+      e.preventDefault();
+      if ($("cmdPaletteOverlay") && !$("cmdPaletteOverlay").classList.contains("hidden")) closeCmdPalette();
+      else openCmdPalette();
+      return;
+    }
+    if (ctrl && !alt && code === "KeyF") {
+      e.preventDefault();
+      focusActiveSearch();
+      return;
+    }
+    if (ctrl && !alt && code === "Comma") {
+      e.preventDefault();
+      switchPage("settings");
+      return;
+    }
+    if (ctrl && !alt && !shift && code === "KeyS") {
+      e.preventDefault();
+      saveActiveView();
+      return;
+    }
+    if (ctrl && !alt && (code === "Equal" || code === "NumpadAdd")) {
+      e.preventDefault();
+      adjustUiScale("up");
+      return;
+    }
+    if (ctrl && !alt && (code === "Minus" || code === "NumpadSubtract")) {
+      e.preventDefault();
+      adjustUiScale("down");
+      return;
+    }
+    if (ctrl && !alt && (code === "Digit0" || code === "Numpad0")) {
+      e.preventDefault();
+      adjustUiScale("reset");
+      return;
+    }
+    if (typing) return;
+
+    if (code === "F1" || (!ctrl && !alt && shift && code === "Slash") || (!ctrl && !alt && e.key === "?")) {
+      e.preventDefault();
+      openHotkeyMapModal();
+      return;
+    }
+    if (ctrl && !alt && !shift && code === "KeyB") {
+      e.preventDefault();
+      if ($("btnToggleSidebar")) $("btnToggleSidebar").click();
+      return;
+    }
+    if (code === "F5" || (ctrl && !alt && code === "KeyR")) {
+      e.preventDefault();
+      refreshActiveView();
+      return;
+    }
+    if (ctrl && !alt && !shift && code === "KeyZ") {
+      if (pageHistory.length) {
+        e.preventDefault();
+        const prev = pageHistory.pop();
+        pageRedoStack.push(activePage);
+        navigatingHistory = true;
+        switchPage(prev);
+        navigatingHistory = false;
+      }
+      return;
+    }
+    if (ctrl && !alt && (code === "KeyY" || (shift && code === "KeyZ"))) {
+      if (pageRedoStack.length) {
+        e.preventDefault();
+        const next = pageRedoStack.pop();
+        pageHistory.push(activePage);
+        navigatingHistory = true;
+        switchPage(next);
+        navigatingHistory = false;
+      }
+      return;
+    }
+    if (ctrl && !alt && !shift && /^Digit[1-6]$/.test(code)) {
+      const idx = Number(code.slice(5)) - 1;
+      const pages = ["sender", "rutracker", "portals", "downloads", "saves", "console"];
+      if (pages[idx]) {
+        e.preventDefault();
+        switchPage(pages[idx]);
+      }
+      return;
+    }
+    if (alt && !ctrl && !shift && /^Digit[1-5]$/.test(code)) {
+      const idx = Number(code.slice(5)) - 1;
+      if (activePage === "console") {
+        const tabs = ["apps", "goldhen", "ghhub", "klog", "db"];
+        if (tabs[idx]) { e.preventDefault(); switchConsoleTab(tabs[idx]); }
+      } else if (activePage === "settings") {
+        const tabs = ["appearance", "network", "downloads", "about"];
+        if (tabs[idx]) { e.preventDefault(); switchSettingsTab(tabs[idx]); }
+      } else if (activePage === "portals") {
+        const sites = ["dlpsgame", "catorrent", "ps4torrent", "torfiles", "pshome"];
+        if (sites[idx]) {
+          e.preventDefault();
+          const btn = document.querySelector(`.portal-tab[data-site="${sites[idx]}"]`);
+          if (btn) btn.click();
+        }
       }
     }
   });
 
   function closeDropdownPortal() {
     document.querySelectorAll(".ss-portal").forEach(el => el.remove());
+    syncSnapMaxRect();
   }
 
   function renderDropdown(mountId, options, currentVal, onChange, title = "", iconHtml = "", opts = {}) {
@@ -454,6 +1160,7 @@
         downOnPortal = false;
       });
       document.body.appendChild(portal);
+      syncSnapMaxRect();
       const selEl = list.querySelector(".ss-item.selected");
       if (selEl && typeof selEl.scrollIntoView === "function") {
         selEl.scrollIntoView({ block: "nearest" });
@@ -522,14 +1229,14 @@
     if (jumpIn) jumpIn.onkeydown = ev => { if (ev.key === "Enter") doJump(); };
   }
 
-  // Live Appearance Preview updater (STORM HYPER VELVET 2.0.0)
+  // Live Appearance Preview updater (STORM MONOLITH 4.0.0)
   function updateAppearancePreview(overrides = null) {
     const el = $("appearancePreview");
     const badge = $("previewStateBadge");
     const sample = $("previewFontSample");
     if (!el) return;
     const s = state.settings;
-    const tId = normalizeTheme((overrides && overrides.theme) || s.theme || "midnight");
+    const tId = normalizeTheme((overrides && overrides.theme) || s.theme || "day");
     const acc = normalizeAccent((overrides && overrides.accent) || s.accent || "#8B5CF6");
     const [btnTop, btnBot] = accentBtnPair(acc);
     const fObj = fontEntry((overrides && overrides.font) || s.font || "Century Gothic");
@@ -557,6 +1264,20 @@
     }
   }
 
+  function updateSenderFlagsBadge() {
+    const b = $("senderActiveFlagsBadge");
+    if (!b) return;
+    const s = state.settings || {};
+    const parts = [];
+    if (Number(s.manualPort || 0) > 0) parts.push(`${t("port_ph")}: ${s.manualPort}`);
+    if (s.overwriteInstalled) parts.push(t("overwrite_lbl"));
+    if (s.autoBackportSmall !== false) parts.push(t("auto_bp_lbl"));
+    if (s.autoDeleteAfterInstall) parts.push(t("col_autodel"));
+    if (!parts.length) parts.push(t("nav_settings"));
+    b.textContent = parts.join(" | ");
+    b.title = t("nav_settings");
+  }
+
   function applyThemeSettings() {
     const s = state.settings;
     const activeLang = lang();
@@ -564,50 +1285,156 @@
     const acc = normalizeAccent(s.accent);
     const [btnTop, btnBot] = accentBtnPair(acc);
     const fObj = fontEntry(s.font);
+    const navStruct = normalizeNavStruct(s.navStructure);
+    const layoutView = normalizeLayoutView(s.layoutView);
+    const iconPack = normalizeIconPack(s.iconPack);
+    const rawBlur = s.glassBlur;
+    const parsedBlur = (rawBlur === null || rawBlur === undefined || rawBlur === "") ? NaN : Number(rawBlur);
+    const glassBlur = Math.max(0, Math.min(28, Number.isFinite(parsedBlur) ? Math.round(parsedBlur) : 18));
+    const glassEnabled = s.glassEnabled !== false;
+    const dotGridEnabled = s.dotGridEnabled !== false;
+    const isAndroid = state.platform === "android";
     s.theme = normTheme;
     s.accent = acc;
     s.font = fObj.id;
-    document.body.className = `theme-${normTheme.replace(/_/g, "-")}${s.sidebarCollapsed ? " sidebar-collapsed" : ""}`;
+    s.navStructure = navStruct;
+    s.layoutView = layoutView;
+    s.iconPack = iconPack;
+    s.glassBlur = glassBlur;
+    s.glassEnabled = glassEnabled;
+    s.dotGridEnabled = dotGridEnabled;
+
+    document.documentElement.classList.toggle("is-android", isAndroid);
+    const cls = [
+      `theme-${normTheme.replace(/_/g, "-")}`,
+      (s.sidebarCollapsed || s.iconOnlyNav) ? "sidebar-collapsed" : "",
+      s.reducedMotion ? "reduced-motion" : "",
+      !glassEnabled ? "st-no-glass" : "",
+      !dotGridEnabled ? "st-no-dots" : "",
+      isAndroid ? "platform-android" : "",
+      mobileDrawerOpen ? "mobile-drawer-open" : "",
+      isAppFullscreen ? "is-fullscreen" : "",
+    ].filter(Boolean).join(" ");
+    document.body.className = cls;
+    document.body.classList.toggle("st-no-glass", !glassEnabled);
+    document.body.classList.toggle("st-no-dots", !dotGridEnabled);
+    document.body.dataset.designSystem = "STORM MONOLITH";
+    document.body.dataset.struct = isAndroid ? "s1" : navStruct;
+    document.body.dataset.view = layoutView;
+    document.body.dataset.iconPack = iconPack;
+
+    const pal = themeDef(normTheme)[2];
+    const lightMode = isLightTheme(normTheme);
     document.documentElement.style.setProperty("--accent", acc);
     document.documentElement.style.setProperty("--accent-rgb", hexToRgb(acc));
     document.documentElement.style.setProperty("--accent-fg", "#ffffff");
     document.documentElement.style.setProperty("--s-btn-top", btnTop);
     document.documentElement.style.setProperty("--s-btn-bot", btnBot);
     document.documentElement.style.setProperty("--font-family", fObj.family);
+    document.documentElement.style.setProperty("--st-glass-blur", `${glassEnabled ? glassBlur : 0}px`);
+    let metaScheme = document.querySelector('meta[name="color-scheme"]');
+    if (!metaScheme) {
+      metaScheme = document.createElement("meta");
+      metaScheme.name = "color-scheme";
+      document.head.appendChild(metaScheme);
+    }
+    metaScheme.content = lightMode ? "only light" : "only dark";
+    let metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (!metaThemeColor) {
+      metaThemeColor = document.createElement("meta");
+      metaThemeColor.name = "theme-color";
+      document.head.appendChild(metaThemeColor);
+    }
+    metaThemeColor.content = pal.bg;
+
+    const gbEl = $("setGlassBlur");
+    if (gbEl) {
+      if (document.activeElement !== gbEl) gbEl.value = String(glassBlur);
+      updateRangePct(gbEl);
+    }
+    if ($("valGlassBlur")) $("valGlassBlur").textContent = `${glassBlur}px`;
+    if ($("setGlassEnabled")) $("setGlassEnabled").checked = glassEnabled;
+    if ($("setDotGridEnabled")) $("setDotGridEnabled").checked = dotGridEnabled;
+    syncAllRangePcts();
+
     const effectiveScale = s.uiScaleMode === "auto" ? 100 : Number(s.uiScale || 100);
-    document.documentElement.style.setProperty("--ui-scale", String(effectiveScale / 100));
+    const scaleStr = String(effectiveScale / 100);
+    document.documentElement.style.setProperty("--ui-scale", scaleStr);
+    document.documentElement.style.setProperty("--storm-ui-scale", scaleStr);
     document.documentElement.lang = activeLang;
     document.documentElement.dir = window.StormI18n.isRtl(activeLang) ? "rtl" : "ltr";
     document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
     document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
     document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); });
-    $("tbVersion").textContent = state.version || "";
-    $("btnToggleGroup").classList.toggle("active-toggle", groupByGame);
-    $("btnSortDir").textContent = sortAsc ? "▲" : "▼";
+    if ($("tbVersion")) $("tbVersion").textContent = state.version || "";
+    if ($("btnToggleGroup")) $("btnToggleGroup").classList.toggle("active-toggle", groupByGame);
+    if ($("btnSortDir")) $("btnSortDir").innerHTML = sortAsc ? SVG.chevUp : SVG.chevDown;
+    if ($("ghBinPortBadge")) $("ghBinPortBadge").textContent = String(s.manualPayloadPort || 9090);
+    if ($("previewSampleMeta")) $("previewSampleMeta").textContent = `${fmtNum(78.35, 2)} ${t("unit_gb")} - 68%`;
+    if ($("savesTbody") && !$("savesTbody").children.length) {
+      $("savesTbody").innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("empty_saves"))}</td></tr>`;
+    }
+    if ($("appsTbody") && !$("appsTbody").children.length) {
+      $("appsTbody").innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("console_hint"))}</td></tr>`;
+    }
+    updateSenderFlagsBadge();
+    if (isAndroid && window.StormAndroid && typeof window.StormAndroid.onAction === "function") {
+      try {
+        window.StormAndroid.onAction(JSON.stringify({
+          action: "setSystemUiTheme",
+          isLight: lightMode,
+          bg: pal.bg,
+        }));
+      } catch (err) {
+        console.debug("[App:androidSystemUi]", err);
+      }
+    }
     updateAppearancePreview(null);
     renderSidebar();
+    renderMobileBottomNav();
     renderFooter();
+    if (activePage === "console") renderConsoleDiagStrip();
     if (activePage === "guide" && window.StormGuide) {
       window.StormGuide.render($("guideShell"), activeLang, startTour);
     }
+    setTimeout(syncSnapMaxRect, 30);
   }
 
-  // Sidebar with Hamburger toggle + Rich PS4 Status Card (IP, port, FW, APU/SoC temps, volumes, services)
+  // Sidebar with Scrollable Nav Rail (.sidebar-nav-scroll) + Pinned PS4 Status Card (zero clipping at 720p/768p)
+  function updateSidebarActiveState() {
+    const nav = $("sidebar");
+    if (!nav || !nav.querySelector(".sidebar-nav-scroll")) {
+      renderSidebar();
+      return;
+    }
+    nav.querySelectorAll(".nav-item[data-nav]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.nav === activePage);
+    });
+  }
+
   function renderSidebar() {
     const nav = $("sidebar");
+    if (!nav) return;
+    const prevScrollEl = nav.querySelector(".sidebar-nav-scroll");
+    const prevScrollTop = prevScrollEl ? prevScrollEl.scrollTop : 0;
     nav.innerHTML = "";
+    const scrollBox = document.createElement("div");
+    scrollBox.className = "sidebar-nav-scroll";
     NAV.forEach(item => {
       const btn = document.createElement("button");
       btn.className = `nav-item ${activePage === item.id ? "active" : ""}`;
       btn.dataset.nav = item.id;
+      btn.dataset.tip = t(item.key);
       btn.title = t(item.key);
       btn.innerHTML = `<span class="nav-ico nav-ico-multi"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${item.svg}</svg></span><span class="nav-lbl">${esc(t(item.key))}</span>`;
-      btn.onclick = () => switchPage(item.id);
-      nav.appendChild(btn);
+      btn.onclick = () => {
+        if (mobileDrawerOpen) setMobileDrawer(false);
+        switchPage(item.id);
+      };
+      scrollBox.appendChild(btn);
     });
-    const sp = document.createElement("div");
-    sp.className = "nav-spacer";
-    nav.appendChild(sp);
+    nav.appendChild(scrollBox);
+    if (prevScrollTop > 0) scrollBox.scrollTop = prevScrollTop;
 
     const con = activeCon();
     const mp = Number(state.settings.manualPort || (con && con.customPort) || 0);
@@ -621,9 +1448,6 @@
     const hasSoc = con && typeof con.socTempC === "number" && con.socTempC >= 0;
     const tempRow = (hasCpu || hasSoc)
       ? `<div class="sidebar-status-row"><span>${esc(t("temp_apu"))} / ${esc(t("temp_soc"))}</span><b class="mono tabular"><span class="${hasCpu ? tempCls(con.cpuTempC) : ""}">${hasCpu ? con.cpuTempC + "C" : "-"}</span> / <span class="${hasSoc ? tempCls(con.socTempC) : ""}">${hasSoc ? con.socTempC + "C" : "-"}</span></b></div>`
-      : "";
-    const volRow = (con && Array.isArray(con.volumes) && con.volumes.length > 0)
-      ? con.volumes.map(v => `<div class="sidebar-status-row"><span>${esc(String(v.name || "").includes("ext") ? t("vol_extended") : t("vol_internal"))}</span><b class="mono tabular">${esc(`${Number(v.freeGb || 0).toFixed(0)} / ${Number(v.totalGb || 0).toFixed(0)} ${t("unit_gb")}`)}</b></div>`).join("")
       : "";
 
     const footer = document.createElement("div");
@@ -640,9 +1464,8 @@
         <div class="sidebar-status-row"><span>${esc(t("ssc_ip"))}</span><b class="mono tabular">${esc(con ? con.ip : "-")}</b></div>
         <div class="sidebar-status-row"><span>${esc(t("ssc_port"))}</span><b class="mono tabular">${esc(activePortStr)}</b></div>
         <div class="sidebar-status-row"><span>${esc(t("ssc_fw"))}</span><b class="mono tabular">${esc((con && con.firmware) || state.settings.myFirmware || "-")}</b></div>
-        ${!(con && Array.isArray(con.volumes) && con.volumes.length > 0) && con && con.storageTotalGb > 0 ? `<div class="sidebar-status-row"><span>${esc(t("ssc_free"))}</span><b class="mono tabular">${esc(freeStr)}</b></div>` : ""}
+        ${con && con.storageTotalGb > 0 ? `<div class="sidebar-status-row"><span>${esc(t("ssc_free"))}</span><b class="mono tabular">${esc(freeStr)}</b></div>` : ""}
         ${tempRow}
-        ${volRow}
         <div class="ssc-ports">
           <span class="svc-pill ${con && con.stormActive ? "on" : ""}">12813</span>
           <span class="svc-pill ${con && con.pkgflowActive ? "on" : ""}">12801</span>
@@ -651,14 +1474,14 @@
           <span class="svc-pill ${con && con.payloadActive ? "on" : ""}">9090</span>
         </div>
         <div class="ssc-actions">
-          <button class="btn xs primary" id="sscFind">${esc(t("discover_ps4"))}</button>
+          <button class="btn xs primary" id="sscFind"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.38"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-sky)" fill-opacity="0.28"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span>${esc(t("discover_ps4"))}</span></button>
           <button class="btn xs" id="sscEdit">${esc(t("configure_ps4"))}</button>
         </div>
       </div>
     `;
     nav.appendChild(footer);
-    footer.querySelector("#sscFind").onclick = () => { switchPage("console"); switchConsoleTab("apps"); discoverPs4(); };
-    footer.querySelector("#sscEdit").onclick = openConsoleEditModal;
+    footer.querySelector("#sscFind").onclick = () => { setMobileDrawer(false); switchPage("console"); switchConsoleTab("apps"); discoverPs4(); };
+    footer.querySelector("#sscEdit").onclick = () => { setMobileDrawer(false); openConsoleEditModal(); };
   }
 
   function renderVolumesBox() {
@@ -674,12 +1497,14 @@
     box.style.display = "grid";
     box.style.gridTemplateColumns = `repeat(${Math.min(vols.length, 3)}, minmax(0, 1fr))`;
     box.innerHTML = vols.map(v => {
-      const total = Math.max(0.01, Number(v.totalGb || 0));
-      const free = Number(v.freeGb || 0);
-      const usedPct = Math.min(100, Math.max(0, ((total - free) / total) * 100));
-      const lbl = String(v.name || "").includes("ext") ? t("vol_extended") : t("vol_internal");
+      const totalGb = Number(v.totalGb != null ? v.totalGb : (Number(v.totalBytes || 0) / 1073741824));
+      const freeGb = Number(v.freeGb != null ? v.freeGb : (Number(v.freeBytes || 0) / 1073741824));
+      const total = Math.max(0.01, totalGb);
+      const usedPct = Math.min(100, Math.max(0, ((total - freeGb) / total) * 100));
+      const vName = String(v.name || v.id || v.path || "");
+      const lbl = vName.toLowerCase().includes("ext") ? t("vol_extended") : t("vol_internal");
       return `<div style="display:flex;flex-direction:column;gap:4px">
-        <div style="display:flex;justify-content:space-between;font-size:11.2px"><b>${esc(lbl)} (${esc(v.path || v.name)})</b><span class="mono">${free.toFixed(1)} ${esc(t("vol_free_of"))} ${total.toFixed(1)} ${esc(t("unit_gb"))}</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:11.2px"><b>${esc(lbl)} (${esc(v.path || vName)})</b><span class="mono">${fmtNum(freeGb, 1)} ${esc(t("vol_free_of"))} ${fmtNum(totalGb, 1)} ${esc(t("unit_gb"))}</span></div>
         <div class="prog-track"><div class="prog-fill" style="width:${usedPct.toFixed(0)}%"></div></div>
       </div>`;
     }).join("");
@@ -707,7 +1532,15 @@
           firmware: $("ceFw").value.trim(),
           model: $("ceModel").value.trim(),
         });
-        if (r.ok) { toast("ok", t("msg_saved")); closeModal(); }
+        if (r.ok) {
+          consoleAppsLoadedAt = 0;
+          state.installedApps = [];
+          ghConfigLoaded = false;
+          ghPluginsIniLoaded = false;
+          savesCache = [];
+          toast("ok", t("msg_saved"));
+          closeModal();
+        }
         else toast("err", r.error);
       } },
     ]);
@@ -715,41 +1548,97 @@
 
   function renderFooter() {
     const httpPort = state.httpServerPort || telemetry.httpServerPort || 0;
-    $("sbDot").className = `dot ${httpPort > 0 ? "ok" : ""}`;
-    $("sbBrand").textContent = `STORM PS4 PKG SENDER ${state.version || ""}`.trim();
-    $("sbEngine").textContent = `${t("ft_http")}: ${httpPort > 0 ? httpPort : "-"}`;
+    if ($("sbDot")) $("sbDot").className = `dot ${httpPort > 0 ? "ok" : ""}`;
+    if ($("sbEngine")) $("sbEngine").textContent = `${t("ft_http")}: ${httpPort > 0 ? httpPort : "-"}`;
 
     const q = state.queue || [];
     const totalSz = q.reduce((s, i) => s + (i.sizeBytes || 0), 0);
     const instCnt = q.filter(i => ["installed", "same_version", "older_patch", "newer_patch"].includes(i.installedStatus)).length;
     const updCnt = q.filter(i => i.latestPatchVer && fwNum(i.latestPatchVer) > fwNum(i.version)).length;
     const bpCnt = q.filter(i => i.backportHint === "needs_backport" || i.backportHint === "auto_backport").length;
-    $("sbCenter").textContent = `${q.length} PKG | ${fmtBytes(totalSz)} | ${instCnt} ${t("ft_installed_short")} | ${window.StormI18n.pluralPatches(lang(), updCnt)} | ${window.StormI18n.pluralBackports(lang(), bpCnt)}`;
+    if ($("sbCenter")) $("sbCenter").textContent = `${q.length} PKG | ${fmtBytes(totalSz)} | ${instCnt} ${t("ft_installed_short")} | ${window.StormI18n.pluralPatches(lang(), updCnt)} | ${window.StormI18n.pluralBackports(lang(), bpCnt)}`;
 
     const modeLbl = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     const ram = telemetry.ramMb ? `${t("ft_ram")}: ${telemetry.ramMb} ${t("unit_mb")}` : "";
     const thr = telemetry.cpuThreads ? `${telemetry.cpuThreads} ${t("ft_threads")}` : "";
-    $("sbRight").textContent = [ram, thr, modeLbl].filter(Boolean).join(" | ");
+    if ($("sbRight")) $("sbRight").textContent = [ram, thr, modeLbl].filter(Boolean).join(" | ");
+  }
+
+  function startStPollTimer() {
+    if (stPollTimer) { clearInterval(stPollTimer); stPollTimer = null; }
+    if (activePage === "downloads" && !document.hidden) {
+      stPollTimer = setInterval(loadStormTorrentState, 2000);
+    }
+  }
+
+  function saveCurrentPortalState(siteKey = activePortal) {
+    if (!siteKey || siteKey === "fpkgi") return;
+    portalSiteCache[siteKey] = {
+      buffer: portalGamesBuffer.slice(),
+      seenUrls: new Set(portalSeenUrls),
+      remotePage: portalRemotePage,
+      hasMore: portalHasMore,
+      uiPage: portalUiPage,
+      query: portalLastQuery,
+      subCat: siteKey === "pshome" ? pshomeSubCat : "",
+    };
+  }
+
+  function hydrateConsoleAppsIfNeeded() {
+    const cached = Array.isArray(state.installedApps) ? state.installedApps : [];
+    if (cached.length > 0) renderConsoleApps(cached);
+    const isStale = !consoleAppsLoadedAt || (Date.now() - consoleAppsLoadedAt > 45000);
+    if (activeCon() && (!cached.length || isStale)) loadConsoleApps();
   }
 
   function switchPage(pageId) {
+    const prevPage = activePage;
+    if (prevPage === "portals" && pageId !== "portals") {
+      saveCurrentPortalState(activePortal);
+    }
+    if (!navigatingHistory && activePage && activePage !== pageId) {
+      pageHistory.push(activePage);
+      if (pageHistory.length > 24) pageHistory.shift();
+      pageRedoStack.length = 0;
+    }
     activePage = pageId;
     document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
     const target = $(`page-${pageId}`);
     if (target) target.classList.add("active");
     if (stPollTimer) { clearInterval(stPollTimer); stPollTimer = null; }
-    renderSidebar();
-    if (pageId === "rutracker") { requestAnimationFrame(() => runRuTrackerInstant()); }
-    if (pageId === "portals") { requestAnimationFrame(() => loadPortal()); }
+    updateSidebarActiveState();
+    renderMobileBottomNav();
+    if (pageId === "sender" && queueDomDirty) {
+      queueDomDirty = false;
+      renderQueue(true);
+    }
+    if (pageId === "rutracker") {
+      requestAnimationFrame(() => {
+        const q = $("rtSearchInput") ? $("rtSearchInput").value.trim() : "";
+        const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
+        if (rtHitsCache.length > 0 && rtLastQuery === q && rtLastRusOnly === rusOnly) {
+          renderRuTrackerPage();
+        } else {
+          runRuTrackerInstant();
+        }
+      });
+    }
+    if (pageId === "portals") { requestAnimationFrame(() => loadPortal(false)); }
+    if (pageId === "saves" && savesCache.length > 0 && $("savesTbody") && !$("savesTbody").querySelector("[data-sidx]")) {
+      renderSavesTable();
+    }
     if (pageId === "downloads") {
       loadStormTorrentState();
-      stPollTimer = setInterval(loadStormTorrentState, 2000);
+      startStPollTimer();
     }
     if (pageId === "ftp" && !localEntriesCache.length) initDualFtp();
     if (pageId === "console") {
       renderVolumesBox();
+      renderConsoleDiagStrip();
+      if (!lastDiagData && activeCon()) refreshConsoleDiagnostics(true);
+      hydrateConsoleAppsIfNeeded();
       if (activeConsoleTab === "goldhen" && !goldhenCache.length) loadGoldhenReleases();
-      if (activeConsoleTab === "ghhub" && !ghRepoCache.length) loadGhHubAll();
+      if (activeConsoleTab === "ghhub") loadGhHubAll(false);
     }
     if (pageId === "backport" && !usbDrivesCache.length) refreshUsbDrives();
     if (pageId === "remoteplay" && window.StormRemotePlay) window.StormRemotePlay.onPageShow();
@@ -760,9 +1649,12 @@
     activeConsoleTab = tab;
     document.querySelectorAll("#consoleSubTabs .sub-tab").forEach(b => b.classList.toggle("active", b.dataset.ctab === tab));
     document.querySelectorAll(".ctab-pane").forEach(p => p.classList.toggle("hidden", p.id !== `ctab-${tab}`));
-    if (tab === "apps") renderVolumesBox();
+    if (tab === "apps") {
+      renderVolumesBox();
+      hydrateConsoleAppsIfNeeded();
+    }
     if (tab === "goldhen" && !goldhenCache.length) loadGoldhenReleases();
-    if (tab === "ghhub" && !ghRepoCache.length) loadGhHubAll();
+    if (tab === "ghhub") loadGhHubAll(false);
   }
 
   function switchSettingsTab(tab) {
@@ -774,7 +1666,7 @@
 
   function sortItems(items) {
     const catRank = c => ({ GAME: 0, UPDATE: 1, DLC: 2, THEME: 3 }[c] ?? 4);
-    const stRank = s => ({ INSTALLING: 0, BACKPORTING: 1, QUEUED: 2, PAUSED: 3, IDLE: 4, UNCONFIRMED: 5, ALREADY_INSTALLED: 6, INSTALLED: 7, CANCELLED: 8, ERROR: 9 }[s] ?? 10);
+    const stRank = s => ({ INSTALLING: 0, BACKPORTING: 1, QUEUED: 2, PAUSED: 3, IDLE: 4, UNCONFIRMED: 5, ALREADY_INSTALLED: 6, INSTALLED: 7, COMPLETED: 7, DONE: 7, CANCELLED: 8, ERROR: 9 }[s] ?? 10);
     const dir = sortAsc ? 1 : -1;
     return items.slice().sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -788,14 +1680,15 @@
   }
 
   function renderQueueHeader() {
+    const prevAllChecked = !!($("chkQueueAll") && $("chkQueueAll").checked);
     const thead = $("queueThead");
-    let h = `<tr><th style="width:34px"><input type="checkbox" id="chkQueueAll"/></th>`;
+    let h = `<tr><th style="width:34px"><input type="checkbox" id="chkQueueAll"${prevAllChecked ? " checked" : ""}/></th>`;
     QUEUE_COLS.forEach(c => {
       if (colHidden(c.key)) return;
       const cls = c.sort ? ` class="sortable"` : "";
       const ds = c.sort ? ` data-sort="${c.sort}"` : "";
       const st = c.w ? ` style="width:${c.w}"` : "";
-      const arrow = c.sort && sortField === c.sort ? (sortAsc ? " ▲" : " ▼") : "";
+      const arrow = c.sort && sortField === c.sort ? (sortAsc ? " ^" : " v") : "";
       h += `<th${cls}${ds}${st}>${esc(t(c.i18n))}${arrow}</th>`;
     });
     h += `</tr>`;
@@ -849,20 +1742,73 @@
     return out.length ? `<div class="meta-strip">${out.join("")}</div>` : "";
   }
 
+  const isDoneStatus = s => s === "INSTALLED" || s === "ALREADY_INSTALLED" || s === "COMPLETED" || s === "DONE";
+
   function statusCellHtml(it) {
-    const cls = (it.status === "INSTALLED" || it.status === "ALREADY_INSTALLED") ? "ok"
+    const cls = isDoneStatus(it.status) ? "ok"
       : (it.status === "ERROR" || it.status === "CANCELLED") ? "err"
       : (it.status === "INSTALLING" || it.status === "BACKPORTING") ? "cyan"
       : (it.status === "PAUSED" || it.status === "UNCONFIRMED") ? "amber" : "";
     let extra = "";
     if (it.status === "INSTALLING" || it.status === "BACKPORTING") {
       const pct = Math.min(100, Number(it.progress || 0));
-      extra = `<div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div><div class="muted mono" style="font-size:9.8px;margin-top:2px">${pct.toFixed(0)}%${it.speedMbps > 0 ? ` | ${it.speedMbps.toFixed(1)} ${t("unit_mbs")}` : ""}</div>`;
+      extra = `<div class="prog-track"><div class="prog-fill" data-qprog="${esc(it.id || "")}" style="width:${pct}%"></div></div><div class="muted mono" data-qprogtxt="${esc(it.id || "")}" style="font-size:9.8px;margin-top:2px">${pct.toFixed(0)}%${it.speedMbps > 0 ? ` | ${fmtNum(it.speedMbps, 1)} ${t("unit_mbs")}` : ""}</div>`;
     }
     if (it.errorCode) {
       extra += `<div style="margin-top:3px"><span class="badge xs err clickable" data-errcode="${esc(it.errorCode)}" title="${esc(it.errorHint || it.message || "")}">${esc(it.errorCode)}</span></div>`;
     }
+    if (it.status === "ERROR" || it.status === "UNCONFIRMED") {
+      const detail = String(it.errorHint || it.message || "").trim();
+      if (detail) {
+        const attr = it.errorCode
+          ? ` data-errcode="${esc(it.errorCode)}"`
+          : ` data-errmsg="${esc(detail)}" data-errtitle="${esc(it.alias || it.title || stLabel(it.status))}"`;
+        extra += `<div class="queue-err-line ${it.status === "UNCONFIRMED" ? "warn" : ""}"${attr} title="${esc(detail)}">${esc(detail)}</div>`;
+      }
+    }
     return `<span class="badge ${cls}" title="${esc(it.message || "")}">${esc(stLabel(it.status))}</span>${extra}`;
+  }
+
+  function renderSenderErrorBanner() {
+    const banner = $("senderErrorBanner");
+    if (!banner) return;
+    const failed = (state.queue || []).find(it => it.status === "ERROR" || it.status === "UNCONFIRMED");
+    if (!failed) {
+      banner.classList.add("hidden");
+      dismissedErrorSig = "";
+      return;
+    }
+    const sig = `${failed.id}|${failed.status}|${failed.errorCode || ""}|${failed.message || ""}`;
+    if (dismissedErrorSig === sig) {
+      banner.classList.add("hidden");
+      return;
+    }
+    const titleEl = $("senderErrorTitle");
+    const detailEl = $("senderErrorDetail");
+    const detailBtn = $("btnBannerErrDetails");
+    const fwBtn = $("btnBannerFixFirewall");
+    const codePart = failed.errorCode ? ` (${failed.errorCode})` : "";
+    if (titleEl) titleEl.textContent = `${t("sender_err_banner_title")}: ${failed.alias || failed.title}${codePart}`;
+    if (detailEl) detailEl.textContent = String(failed.errorHint || failed.message || stLabel(failed.status));
+    if (detailBtn) {
+      detailBtn.classList.toggle("hidden", !failed.errorCode);
+      detailBtn.onclick = () => { if (failed.errorCode) openErrorDecoderModal(failed.errorCode); };
+    }
+    if (fwBtn) {
+      const txt = `${failed.errorCode || ""} ${failed.message || ""} ${failed.errorHint || ""} ${failed.status || ""}`.toUpperCase();
+      const fwLikely = state.platform !== "android" && (
+        txt.includes("FIREWALL") || txt.includes("0X8041") || txt.includes("TIMED OUT") ||
+        txt.includes("REFUSED") || txt.includes("UNCONFIRMED") || txt.includes("0X8099")
+      );
+      fwBtn.classList.toggle("hidden", !fwLikely);
+    }
+    if ($("btnDismissSenderErr")) {
+      $("btnDismissSenderErr").onclick = () => {
+        dismissedErrorSig = sig;
+        banner.classList.add("hidden");
+      };
+    }
+    banner.classList.remove("hidden");
   }
 
   function catBadge(cat) {
@@ -872,18 +1818,18 @@
 
   function renderFileRow(it, isChild = false) {
     const pinMark = it.pinned ? `<span class="badge xs amber">PIN</span> ` : "";
-    let row = `<tr class="${isChild ? "child-row" : ""}">`;
+    let row = `<tr class="${isChild ? "child-row" : ""}" data-qid="${esc(it.id)}" title="${esc(t("dblclick_send_hint"))}">`;
     row += `<td class="c-center"><input type="checkbox" class="q-chk" data-id="${esc(it.id)}"/></td>`;
-    if (!colHidden("cover")) row += `<td class="c-center"><img class="pkg-icon ${isChild ? "sm" : ""}" src="/api/pkg-icon/${esc(it.id)}" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
+    if (!colHidden("cover")) row += `<td class="c-center" data-label="${esc(t("col_cover"))}"><img class="pkg-icon ${isChild ? "sm" : ""}" data-qcover="${esc(it.id)}" title="${esc(t("dblclick_open_hint"))}" src="/api/pkg-icon/${esc(it.id)}" decoding="async" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
     if (!colHidden("title")) {
-      row += `<td class="${isChild ? "child-indent" : ""}">
+      row += `<td class="col-title${isChild ? " child-indent" : ""}" data-label="${esc(t("col_title"))}">
         <div style="font-weight:700">${pinMark}${esc(it.alias || it.title)}</div>
         <div class="muted mono" style="font-size:10px">${esc(it.fileName)}</div>
         ${advisoryBadgesHtml(it)}
       </td>`;
     }
     if (!colHidden("tid")) {
-      row += `<td class="c-center mono nowrap">
+      row += `<td class="c-center mono nowrap" data-label="${esc(t("col_tid"))}">
         <div><b>${esc(it.titleId)}</b></div>
         <div class="meta-strip" style="justify-content:center">
           <span class="lang-pill">${esc(it.region || "-")}</span>
@@ -892,23 +1838,23 @@
       </td>`;
     }
     if (!colHidden("ver")) {
-      row += `<td class="c-center mono nowrap">
+      row += `<td class="c-center mono nowrap" data-label="${esc(t("col_ver"))}">
         <div><b>${esc(it.appVer || it.version || "-")}</b></div>
         ${it.installedVer ? `<div class="muted" style="font-size:9.8px">PS4: ${esc(it.installedVer)}</div>` : ""}
         ${it.latestPatchVer ? `<div style="font-size:9.8px;color:var(--cyan)">Sony: ${esc(it.latestPatchVer)}</div>` : ""}
       </td>`;
     }
-    if (!colHidden("cat")) row += `<td class="c-center">${catBadge(it.category)}</td>`;
+    if (!colHidden("cat")) row += `<td class="c-center" data-label="${esc(t("col_cat"))}">${catBadge(it.category)}</td>`;
     if (!colHidden("fw")) {
-      row += `<td class="c-center mono nowrap">
+      row += `<td class="c-center mono nowrap" data-label="${esc(t("col_fw"))}">
         <div><b>${esc(it.minFw || "-")}</b></div>
         ${it.sdkVer && it.sdkVer !== it.minFw ? `<div class="muted" style="font-size:9.5px">SDK ${esc(it.sdkVer)}</div>` : ""}
       </td>`;
     }
-    if (!colHidden("size")) row += `<td class="c-center mono nowrap">${fmtBytes(it.sizeBytes)}</td>`;
-    if (!colHidden("status")) row += `<td class="c-center">${statusCellHtml(it)}</td>`;
+    if (!colHidden("size")) row += `<td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${fmtBytes(it.sizeBytes)}</td>`;
+    if (!colHidden("status")) row += `<td class="c-center" data-label="${esc(t("col_status"))}">${statusCellHtml(it)}</td>`;
     if (!colHidden("actions")) {
-      row += `<td class="c-center nowrap"><div class="act-row">
+      row += `<td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
         <button class="icon-btn xs play" data-start="${esc(it.id)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
         <button class="icon-btn xs pause" data-pause="${esc(it.id)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
         <button class="icon-btn xs cancel" data-cancel="${esc(it.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
@@ -922,9 +1868,7 @@
     return row;
   }
 
-  function renderQueue() {
-    renderQueueHeader();
-    const tb = $("queueTbody");
+  function renderQueue(forceRebuild = false) {
     const rawQ = state.queue || [];
     const totalSz = rawQ.reduce((s, i) => s + (i.sizeBytes || 0), 0);
     const activeSpeed = rawQ.reduce((s, i) => s + (i.status === "INSTALLING" ? Number(i.speedMbps || 0) : 0), 0);
@@ -937,9 +1881,9 @@
 
     $("statQueueCount").textContent = rawQ.length;
     $("statQueueSize").textContent = fmtBytes(totalSz);
-    $("statSpeed").textContent = `${activeSpeed.toFixed(activeSpeed > 0 ? 1 : 0)} ${t("unit_mbs")}`;
+    $("statSpeed").textContent = `${fmtNum(activeSpeed, activeSpeed > 0 ? 1 : 0)} ${t("unit_mbs")}`;
+    updateSpeedMeter(activeSpeed);
 
-    const con = activeCon();
     const mp = Number(state.settings.manualPort || 0);
     $("statConsolePort").textContent = portLabel(state.settings.transportMode, mp);
 
@@ -953,6 +1897,68 @@
       `<span class="badge amber">${esc(t("adv_bp_need"))}: ${bpCnt}</span>`,
       missCnt ? `<span class="badge err">${esc(t("adv_no_base"))}: ${missCnt}</span>` : "",
     ].filter(Boolean).join("");
+    renderSenderErrorBanner();
+    renderFooter();
+
+    if (!forceRebuild && activePage !== "sender") {
+      queueDomDirty = true;
+      return;
+    }
+
+    const structSig = JSON.stringify([
+      lang(),
+      groupByGame,
+      sortField,
+      sortAsc,
+      queueSearch.trim().toLowerCase(),
+      !!state.settings.hidePinned,
+      state.settings.hiddenColumns || [],
+      Array.from(collapsedGroups).sort(),
+      rawQ.map(it => [
+        it.id, it.alias, it.title, it.status, it.pinned, it.errorCode, it.message,
+        it.installedStatus, it.installedVer, it.latestPatchVer, it.backportHint,
+        it.marriageStatus, it.category, it.minFw, it.sizeBytes,
+      ]),
+    ]);
+    const tb = $("queueTbody");
+    if (!forceRebuild && structSig === lastQueueStructSig && tb && tb.children.length > 0) {
+      // Fast-path: patch active item & parent group progress/speed in place without rebuilding table DOM
+      const groupAgg = groupByGame ? new Map() : null;
+      rawQ.forEach(it => {
+        if (groupAgg) {
+          const tid = it.titleId && it.titleId !== "Unknown" ? it.titleId : it.id;
+          let entry = groupAgg.get(tid);
+          if (!entry) { entry = { sumProg: 0, count: 0, speed: 0, active: false }; groupAgg.set(tid, entry); }
+          entry.count++;
+          entry.sumProg += Number(it.progress || (isDoneStatus(it.status) ? 100 : 0));
+          if (it.status === "INSTALLING" || it.status === "BACKPORTING") {
+            entry.active = true;
+            if (it.status === "INSTALLING") entry.speed += Number(it.speedMbps || 0);
+          }
+        }
+        if (it.status !== "INSTALLING" && it.status !== "BACKPORTING") return;
+        const pct = Math.min(100, Number(it.progress || 0));
+        const fill = tb.querySelector(`[data-qprog="${CSS.escape(it.id)}"]`);
+        if (fill) fill.style.width = `${pct}%`;
+        const txt = tb.querySelector(`[data-qprogtxt="${CSS.escape(it.id)}"]`);
+        if (txt) txt.textContent = `${pct.toFixed(0)}%${it.speedMbps > 0 ? ` | ${fmtNum(it.speedMbps, 1)} ${t("unit_mbs")}` : ""}`;
+      });
+      if (groupAgg) {
+        groupAgg.forEach((entry, tid) => {
+          if (!entry.active || entry.count < 2) return;
+          const gKey = `__grp:${tid}`;
+          const gProg = Math.min(100, Math.round(entry.sumProg / Math.max(1, entry.count)));
+          const fill = tb.querySelector(`[data-qprog="${CSS.escape(gKey)}"]`);
+          if (fill) fill.style.width = `${gProg}%`;
+          const txt = tb.querySelector(`[data-qprogtxt="${CSS.escape(gKey)}"]`);
+          if (txt) txt.textContent = `${gProg.toFixed(0)}%${entry.speed > 0 ? ` | ${fmtNum(entry.speed, 1)} ${t("unit_mbs")}` : ""}`;
+        });
+      }
+      return;
+    }
+    lastQueueStructSig = structSig;
+    queueDomDirty = false;
+    renderQueueHeader();
 
     const hidePin = !!state.settings.hidePinned;
     const qStr = queueSearch.trim().toLowerCase();
@@ -986,7 +1992,7 @@
           : sorted.some(x => x.status === "BACKPORTING") ? "BACKPORTING"
           : sorted.some(x => x.status === "PAUSED") ? "PAUSED"
           : sorted.some(x => x.status === "QUEUED") ? "QUEUED"
-          : sorted.every(x => x.status === "INSTALLED" || x.status === "ALREADY_INSTALLED") ? "INSTALLED"
+          : sorted.every(x => isDoneStatus(x.status)) ? "INSTALLED"
           : sorted.some(x => x.status === "ERROR") ? "ERROR" : "IDLE";
         return { tid, items: sorted, base, sz, maxFw, st };
       });
@@ -1005,18 +2011,18 @@
         const cntText = window.StormI18n.pluralFiles(lang(), g.items.length);
         html += `<tr class="group-row" data-gtid="${esc(g.tid)}">`;
         html += `<td class="c-center"><span class="grp-chevron ${open ? "open" : ""}" data-gtoggle="${esc(g.tid)}">${SVG.chev}</span></td>`;
-        if (!colHidden("cover")) html += `<td class="c-center"><img class="pkg-icon" src="/api/pkg-icon/${esc(g.base.id)}" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
-        if (!colHidden("title")) html += `<td><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span>${esc(g.base.alias || g.base.title)}</span><span class="badge">${esc(cntText)}</span>${g.base.hasRus ? '<span class="lang-pill rus">RUS</span>' : ""}${g.base.proEnhanced ? '<span class="lang-pill pro">PRO</span>' : ""}${g.base.hdrSupport ? '<span class="lang-pill hdr">HDR</span>' : ""}</div></td>`;
-        if (!colHidden("tid")) html += `<td class="c-center mono nowrap">${esc(g.tid)}</td>`;
-        if (!colHidden("ver")) html += `<td class="c-center mono nowrap">${esc(g.base.appVer || g.base.version || "-")}</td>`;
-        if (!colHidden("cat")) html += `<td class="c-center">${catBadge(g.base.category)}</td>`;
-        if (!colHidden("fw")) html += `<td class="c-center mono nowrap">${esc(g.maxFw || "-")}</td>`;
-        if (!colHidden("size")) html += `<td class="c-center mono nowrap">${fmtBytes(g.sz)}</td>`;
-        const gProg = Math.round(g.items.reduce((s, x) => s + Number(x.progress || (x.status === "INSTALLED" || x.status === "ALREADY_INSTALLED" ? 100 : 0)), 0) / Math.max(1, g.items.length));
+        if (!colHidden("cover")) html += `<td class="c-center" data-label="${esc(t("col_cover"))}"><img class="pkg-icon" src="/api/pkg-icon/${esc(g.base.id)}" onerror="this.src='/assets/icon_128.png'" alt=""/></td>`;
+        if (!colHidden("title")) html += `<td class="col-title" data-label="${esc(t("col_title"))}"><div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap"><span>${esc(g.base.alias || g.base.title)}</span><span class="badge">${esc(cntText)}</span>${g.base.hasRus ? '<span class="lang-pill rus">RUS</span>' : ""}${g.base.proEnhanced ? '<span class="lang-pill pro">PRO</span>' : ""}${g.base.hdrSupport ? '<span class="lang-pill hdr">HDR</span>' : ""}</div></td>`;
+        if (!colHidden("tid")) html += `<td class="c-center mono nowrap" data-label="${esc(t("col_tid"))}">${esc(g.tid)}</td>`;
+        if (!colHidden("ver")) html += `<td class="c-center mono nowrap" data-label="${esc(t("col_ver"))}">${esc(g.base.appVer || g.base.version || "-")}</td>`;
+        if (!colHidden("cat")) html += `<td class="c-center" data-label="${esc(t("col_cat"))}">${catBadge(g.base.category)}</td>`;
+        if (!colHidden("fw")) html += `<td class="c-center mono nowrap" data-label="${esc(t("col_fw"))}">${esc(g.maxFw || "-")}</td>`;
+        if (!colHidden("size")) html += `<td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${fmtBytes(g.sz)}</td>`;
+        const gProg = Math.round(g.items.reduce((s, x) => s + Number(x.progress || (isDoneStatus(x.status) ? 100 : 0)), 0) / Math.max(1, g.items.length));
         const gSpeed = g.items.reduce((s, x) => s + (x.status === "INSTALLING" ? Number(x.speedMbps || 0) : 0), 0);
-        if (!colHidden("status")) html += `<td class="c-center">${statusCellHtml({ status: g.st, progress: gProg, speedMbps: gSpeed, message: "" })}</td>`;
+        if (!colHidden("status")) html += `<td class="c-center" data-label="${esc(t("col_status"))}">${statusCellHtml({ id: `__grp:${g.tid}`, status: g.st, progress: gProg, speedMbps: gSpeed, message: "" })}</td>`;
         if (!colHidden("actions")) {
-          html += `<td class="c-center nowrap"><div class="act-row">
+          html += `<td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
             <button class="icon-btn xs play" data-gstart="${esc(g.tid)}" title="${esc(t("tip_start_group"))}">${SVG.play}</button>
             <button class="icon-btn xs pause" data-gpause="${esc(g.tid)}" title="${esc(t("tip_pause_group"))}">${SVG.pause}</button>
             <button class="icon-btn xs cancel" data-gcancel="${esc(g.tid)}" title="${esc(t("tip_cancel_group"))}">${SVG.stop}</button>
@@ -1028,21 +2034,62 @@
       tb.innerHTML = html;
     }
 
-    const delAfter = $("chkSenderDeleteAfter").checked;
+    const delAfter = !!state.settings.autoDeleteAfterInstall;
     const tr = state.settings.transportMode || "auto";
+    const triggerQueueSend = async it => {
+      if (!it) return;
+      await runGuardedAction(`send:${it.id}`, async () => {
+        ensureAndroidBgService();
+        if (it.status === "PAUSED") {
+          const r = await ipc("resume_item", { id: it.id });
+          if (r.ok) toast("ok", `${t("msg_resumed")}: ${it.alias || it.title}`);
+          else toast("err", r.error);
+        } else {
+          const r = await ipc("send_single", { id: it.id, transport: tr, deleteAfter: delAfter });
+          if (!r.ok) toast("err", r.error);
+        }
+      });
+    };
     tb.querySelectorAll("[data-gtoggle]").forEach(b => b.onclick = () => {
       const k = b.dataset.gtoggle;
       if (collapsedGroups.has(k)) collapsedGroups.delete(k); else collapsedGroups.add(k);
       renderQueue();
     });
-    tb.querySelectorAll("[data-errcode]").forEach(b => b.onclick = () => openErrorDecoderModal(b.dataset.errcode));
-    tb.querySelectorAll("[data-gstart]").forEach(b => b.onclick = () => ipc("send_group", { titleId: b.dataset.gstart, transport: tr, deleteAfter: delAfter }));
+    tb.querySelectorAll("tr.group-row[data-gtid]").forEach(row => {
+      bindDoubleAction(row, null, () => {
+        const k = row.dataset.gtid;
+        if (collapsedGroups.has(k)) collapsedGroups.delete(k); else collapsedGroups.add(k);
+        renderQueue();
+      });
+    });
+    tb.querySelectorAll("tr[data-qid]").forEach(row => {
+      const it = rawQ.find(x => x.id === row.dataset.qid);
+      if (!it) return;
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, e => {
+        if (e && (e.altKey || (e.target && e.target.closest && e.target.closest("[data-qcover]")))) {
+          openGamePassportModal(it);
+        } else {
+          triggerQueueSend(it);
+        }
+      });
+    });
+    tb.querySelectorAll("[data-errcode]").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      openErrorDecoderModal(b.dataset.errcode);
+    });
+    tb.querySelectorAll("[data-errmsg]").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      openModal(b.dataset.errtitle || t("st_ERROR"), `<div class="card" style="border-color:var(--err)"><div style="font-size:12px;word-break:break-word">${esc(b.dataset.errmsg)}</div></div>`);
+    });
+    tb.querySelectorAll("[data-gstart]").forEach(b => b.onclick = () => { ensureAndroidBgService(); ipc("send_group", { titleId: b.dataset.gstart, transport: tr, deleteAfter: delAfter }); });
     tb.querySelectorAll("[data-gpause]").forEach(b => b.onclick = () => ipc("pause_group", { titleId: b.dataset.gpause }));
     tb.querySelectorAll("[data-gcancel]").forEach(b => b.onclick = () => ipc("cancel_group", { titleId: b.dataset.gcancel }));
     tb.querySelectorAll("[data-start]").forEach(b => b.onclick = () => {
       const it = rawQ.find(x => x.id === b.dataset.start);
-      if (it && it.status === "PAUSED") ipc("resume_item", { id: it.id });
-      else ipc("send_single", { id: b.dataset.start, transport: tr, deleteAfter: delAfter });
+      triggerQueueSend(it);
     });
     tb.querySelectorAll("[data-pause]").forEach(b => b.onclick = () => ipc("pause_item", { id: b.dataset.pause }));
     tb.querySelectorAll("[data-cancel]").forEach(b => b.onclick = () => ipc("cancel_item", { id: b.dataset.cancel }));
@@ -1216,24 +2263,42 @@
     const tb = $("pipelineTbody");
     const list = state.pipelineJobs || [];
     if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("empty_pipeline"))}</td></tr>`; return; }
-    tb.innerHTML = list.map(j => `
-      <tr>
-        <td><b>${esc(j.title)}</b>${j.error ? `<div style="color:var(--err);font-size:10.5px">${esc(j.error)}</div>` : ""}</td>
-        <td class="c-center"><span class="badge">${esc(j.source)}</span></td>
-        <td class="c-center"><span class="badge ${j.stage === "done" ? "ok" : j.stage === "error" ? "err" : "cyan"}">${esc(stageLabel(j.stage))}</span></td>
-        <td style="width:190px"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, j.progress || 0)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${(j.progress || 0).toFixed(1)}% | ${fmtBytes(j.downloadedBytes)} / ${fmtBytes(j.totalBytes)}</div></td>
-        <td class="c-center">${j.deleteAfter ? esc(t("yes")) : esc(t("no"))}</td>
-        <td class="c-center"><button class="btn sm danger" data-cj="${esc(j.id)}">${esc(t("cancel"))}</button></td>
+    tb.innerHTML = list.map((j, idx) => `
+      <tr data-pidx="${idx}" title="${esc(t("dblclick_open_hint"))}">
+        <td class="col-title" data-label="${esc(t("col_task"))}"><b>${esc(j.title)}</b>${j.error ? `<div style="color:var(--err);font-size:10.5px">${esc(j.error)}</div>` : ""}</td>
+        <td class="c-center" data-label="${esc(t("col_source"))}"><span class="badge">${esc(j.source)}</span></td>
+        <td class="c-center" data-label="${esc(t("col_stage"))}"><span class="badge ${j.stage === "done" ? "ok" : j.stage === "error" ? "err" : "cyan"}">${esc(stageLabel(j.stage))}</span></td>
+        <td style="width:190px" data-label="${esc(t("col_progress"))}"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, j.progress || 0)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${fmtNum(j.progress || 0, 1)}% | ${fmtBytes(j.downloadedBytes)} / ${fmtBytes(j.totalBytes)}</div></td>
+        <td class="c-center" data-label="${esc(t("col_autodel"))}">${j.deleteAfter ? esc(t("yes")) : esc(t("no"))}</td>
+        <td class="c-center" data-label="${esc(t("col_actions"))}"><button class="btn sm danger" data-cj="${esc(j.id)}">${esc(t("cancel"))}</button></td>
       </tr>`).join("");
     tb.querySelectorAll("[data-cj]").forEach(b => b.onclick = () => ipc("cancel_pipeline", { id: b.dataset.cj }));
+    tb.querySelectorAll("tr[data-pidx]").forEach(row => {
+      const j = list[Number(row.dataset.pidx)];
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, () => {
+        if (!j) return;
+        const p = j.outputPath || j.saveDir || state.settings.downloadDir || "";
+        if (j.stage === "installing" || j.stage === "done") switchPage("sender");
+        else if (p) ipc("open_path", { path: p });
+      });
+    });
   }
 
   function drawSpeedChart() {
     const canvas = $("speedChart");
-    if (!canvas) return;
+    if (!canvas || activePage !== "sender") return;
     const rect = canvas.parentElement.getBoundingClientRect();
-    canvas.width = Math.max(300, rect.width);
-    canvas.height = Math.max(36, rect.height);
+    const nextW = Math.max(300, Math.round(rect.width));
+    const nextH = Math.max(36, Math.round(rect.height));
+    if (nextW !== lastChartW || nextH !== lastChartH) {
+      canvas.width = nextW;
+      canvas.height = nextH;
+      lastChartW = nextW;
+      lastChartH = nextH;
+    }
     const ctx = canvas.getContext("2d");
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
@@ -1268,17 +2333,17 @@
     if (!r.ok || !r.data || !r.data.online) {
       if (dot) dot.className = "dot";
       if (ver) ver.textContent = t("st_offline");
-      if (scope) scope.textContent = "";
+      if (scope) { scope.textContent = ""; scope.classList.add("hidden"); }
       if (stats) stats.textContent = "";
       tb.innerHTML = `<tr><td colspan="5" class="empty-state">${esc(t("err_st_offline"))}</td></tr>`;
       return;
     }
     if (dot) dot.className = "dot ok";
-    if (ver) ver.textContent = r.data.version ? `${r.data.version}` : t("st_online");
+    if (ver) ver.textContent = r.data.version ? (String(r.data.version).replace(/^v/i, "") || t("st_online")) : t("st_online");
     const all = r.data.torrents || [];
     const ps4Cnt = Number(r.data.ps4Count != null ? r.data.ps4Count : all.filter(x => x.isPs4).length);
     const totCnt = Number(r.data.totalCount != null ? r.data.totalCount : all.length);
-    if (scope) scope.textContent = `${t("st_scope_ps4")}: ${ps4Cnt} / ${totCnt}`;
+    if (scope) { scope.textContent = `${t("st_scope_ps4")}: ${ps4Cnt} / ${totCnt}`; scope.classList.remove("hidden"); }
     if (stats) stats.textContent = `DL ${fmtBytes(r.data.totalDlBps)}/s | UL ${fmtBytes(r.data.totalUpBps)}/s | ${t("st_dht")}: ${r.data.dhtNodes || 0}`;
     const list = stFilterPs4
       ? all.filter(x => {
@@ -1295,12 +2360,12 @@
     }
     const shown = list.slice(0, 80);
     tb.innerHTML = shown.map((it, i) => `
-      <tr>
-        <td><b>${esc(it.name)}</b><div class="muted mono" style="font-size:10px">${esc(it.state)} | ${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.sizeBytes)}</div></td>
-        <td><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, Number(it.progress || 0)).toFixed(1)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${Number(it.progress || 0).toFixed(1)}%</div></td>
-        <td class="c-center mono nowrap">${it.dlSpeed > 0 ? fmtBytes(it.dlSpeed) + "/s" : "-"}</td>
-        <td class="c-center"><span class="badge xs">${esc(it.category || "-")}</span></td>
-        <td class="c-center nowrap"><div class="act-row">
+      <tr data-stidx="${i}" title="${esc(t("dblclick_open_hint"))}">
+        <td class="col-title" data-label="${esc(t("col_title"))}"><b>${esc(it.name)}</b><div class="muted mono" style="font-size:10px">${esc(it.state)} | ${fmtBytes(it.downloadedBytes)} / ${fmtBytes(it.sizeBytes)}</div></td>
+        <td data-label="${esc(t("col_progress"))}"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, Number(it.progress || 0)).toFixed(1)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${fmtNum(Number(it.progress || 0), 1)}%</div></td>
+        <td class="c-center mono nowrap" data-label="${esc(t("st_col_speed"))}">${it.dlSpeed > 0 ? fmtBytes(it.dlSpeed) + "/s" : "-"}</td>
+        <td class="c-center" data-label="${esc(t("col_cat"))}"><span class="badge xs">${esc(it.category || "-")}</span></td>
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
           <button class="icon-btn xs pause" data-sta="pause" data-sth="${esc(it.hash)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
           <button class="icon-btn xs play" data-sta="resume" data-sth="${esc(it.hash)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
           <button class="btn xs" data-sta="boost_trackers" data-sth="${esc(it.hash)}">${esc(t("st_boost"))}</button>
@@ -1308,18 +2373,36 @@
           <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" title="${esc(t("btn_delete"))}">${SVG.x}</button>
         </div></td>
       </tr>`).join("");
+    const importStItem = async it => {
+      if (!it) return;
+      await runGuardedAction(`stimp:${it.hash}`, async () => {
+        const r2 = await ipc("storm_torrent_import_pkg", {
+          hash: it.hash, name: it.name, category: it.category, tags: it.tags || [],
+          savePath: it.savePath, contentPath: it.contentPath, deleteAfter: !!state.settings.autoDeleteAfterInstall,
+        });
+        if (r2.ok) { toast("ok", `+${r2.data.added} PKG`); switchPage("sender"); }
+        else toast("err", r2.error);
+      });
+    };
     tb.querySelectorAll("[data-sta]").forEach(b => b.onclick = async () => {
       await ipc("storm_torrent_action", { action: b.dataset.sta, hashes: [b.dataset.sth], deleteFiles: false });
       loadStormTorrentState();
     });
-    tb.querySelectorAll("[data-stimp]").forEach(b => b.onclick = async () => {
-      const it = shown[Number(b.dataset.stimp)];
-      const r2 = await ipc("storm_torrent_import_pkg", {
-        hash: it.hash, name: it.name, category: it.category, tags: it.tags || [],
-        savePath: it.savePath, contentPath: it.contentPath, deleteAfter: false,
+    tb.querySelectorAll("[data-stimp]").forEach(b => b.onclick = () => importStItem(shown[Number(b.dataset.stimp)]));
+    tb.querySelectorAll("tr[data-stidx]").forEach(row => {
+      const it = shown[Number(row.dataset.stidx)];
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, async () => {
+        if (!it) return;
+        if (Number(it.progress || 0) >= 99.9) await importStItem(it);
+        else {
+          const isPaused = String(it.state || "").toLowerCase().includes("pause");
+          await ipc("storm_torrent_action", { action: isPaused ? "resume" : "pause", hashes: [it.hash], deleteFiles: false });
+          loadStormTorrentState();
+        }
       });
-      if (r2.ok) { toast("ok", `+${r2.data.added} PKG`); switchPage("sender"); }
-      else toast("err", r2.error);
     });
   }
 
@@ -1347,20 +2430,27 @@
           <button class="btn xs primary" data-gh-inj="${esc(b.path)}">${esc(t("gh_send_btn"))}</button>
           <button class="btn xs" data-gh-exp="${esc(b.path)}">${esc(t("gh_save_bin"))}</button>
         </div>`).join("");
-      return `<tr>
-        <td class="c-center mono"><b>${esc(rel.version)}</b></td>
-        <td class="c-center mono nowrap">${esc(fmtDt(rel.publishedAt))}</td>
-        <td class="c-center"><span class="badge xs ${rel.prerelease ? "amber" : "ok"}">${esc(rel.prerelease ? t("gh_beta") : t("gh_stable"))}</span></td>
-        <td class="c-center"><span class="badge xs ${isKofi ? "cyan" : ""}">${esc(isKofi ? t("gh_src_kofi") : t("gh_src_github"))}</span></td>
-        <td class="c-center"><div class="meta-strip" style="justify-content:center">${fwsHtml}</div></td>
-        <td class="c-center mono nowrap">${rel.assetSize > 0 ? fmtBytes(rel.assetSize) : "-"}</td>
-        <td class="c-center">${binsHtml ? `<div class="gh-bins">${binsHtml}</div>` : `<span class="muted">-</span>`}</td>
-        <td class="c-center nowrap">
+      return `<tr data-ghidx="${list.indexOf(rel)}" title="${esc(t("dblclick_send_hint"))}">
+        <td class="c-center mono" data-label="${esc(t("col_ver"))}"><b>${esc(rel.version)}</b></td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_date"))}">${esc(fmtDt(rel.publishedAt))}</td>
+        <td class="c-center" data-label="${esc(t("col_cat"))}"><span class="badge xs ${rel.prerelease ? "amber" : "ok"}">${esc(rel.prerelease ? t("gh_beta") : t("gh_stable"))}</span></td>
+        <td class="c-center" data-label="${esc(t("col_source"))}"><span class="badge xs ${isKofi ? "cyan" : ""}">${esc(isKofi ? t("gh_src_kofi") : t("gh_src_github"))}</span></td>
+        <td class="c-center" data-label="${esc(t("gh_col_fws"))}"><div class="meta-strip" style="justify-content:center">${fwsHtml}</div></td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${rel.assetSize > 0 ? fmtBytes(rel.assetSize) : "-"}</td>
+        <td class="c-center" data-label="${esc(t("gh_col_payloads"))}">${binsHtml ? `<div class="gh-bins">${binsHtml}</div>` : `<span class="muted">-</span>`}</td>
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}">
           <button class="btn sm ${isKofi ? "warn" : "primary"}" data-gh-dl="${esc(rel.tag)}" data-gh-src="${esc(rel.source || "github")}" data-gh-url="${esc(rel.downloadUrl || rel.htmlUrl)}" data-gh-name="${esc(rel.assetName)}" title="${isKofi ? esc(t("gh_kofi_popup_tip")) : ""}">${SVG.dl} ${esc(isKofi ? "Ko-fi" : t("gh_dl_btn"))}</button>
-          <button class="btn sm" data-gh-ext="${esc(rel.htmlUrl)}" title="${esc(t("tip_open_ext"))}">↗</button>
+          <button class="btn sm" data-gh-ext="${esc(rel.htmlUrl)}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
         </td>
       </tr>`;
     }).join("");
+    const injectGhBin = async path => {
+      const port = Number(state.settings.manualPayloadPort || 9090);
+      await runGuardedAction(`ghinj:${path}`, async () => {
+        const r = await ipc("goldhen_inject", { path, port });
+        toast(r.ok ? "ok" : "err", r.ok ? `Payload -> ${port} (${r.data.bytesSent} ${t("unit_b")})` : r.error);
+      });
+    };
     tb.querySelectorAll("[data-gh-ext]").forEach(b => b.onclick = () => ipc("open_external", { url: b.dataset.ghExt }));
     tb.querySelectorAll("[data-gh-dl]").forEach(b => b.onclick = async () => {
       if (b.dataset.ghSrc === "kofi") {
@@ -1376,30 +2466,48 @@
         loadGoldhenReleases();
       } else toast("err", r.error);
     });
-    tb.querySelectorAll("[data-gh-inj]").forEach(b => b.onclick = async () => {
-      const port = Number($("ghBinPortInput").value || 9090);
-      const r = await ipc("goldhen_inject", { path: b.dataset.ghInj, port });
-      toast(r.ok ? "ok" : "err", r.ok ? `Payload -> ${port} (${r.data.bytesSent} ${t("unit_b")})` : r.error);
-    });
+    tb.querySelectorAll("[data-gh-inj]").forEach(b => b.onclick = () => injectGhBin(b.dataset.ghInj));
     tb.querySelectorAll("[data-gh-exp]").forEach(b => b.onclick = async () => {
       const r = await ipc("goldhen_export_bin", { path: b.dataset.ghExp, destDir: "" });
       toast(r.ok ? "ok" : "err", r.ok ? r.data.outputPath : r.error);
     });
+    tb.querySelectorAll("tr[data-ghidx]").forEach(row => {
+      const rel = list[Number(row.dataset.ghidx)];
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, async () => {
+        if (!rel) return;
+        const bins = rel.extractedBins || [];
+        const matchBin = bins.find(b => b.firmware === myFw) || bins[0];
+        if (matchBin) { await injectGhBin(matchBin.path); return; }
+        const dlBtn = row.querySelector("[data-gh-dl]");
+        if (dlBtn) dlBtn.click();
+      });
+    });
   }
 
-  async function loadGhHubAll() {
-    loadGhRepo();
-    loadGhConfig();
-    loadGhPlugins();
+  async function loadGhHubAll(force = false) {
+    await Promise.allSettled([
+      loadGhRepo(force),
+      loadGhConfig(force),
+      loadGhPlugins(force),
+      loadStormBgDaemonStatus(),
+    ]);
   }
 
-  async function loadGhRepo() {
+  async function loadGhRepo(force = false) {
     const tb = $("ghRepoTbody");
     if (!tb) return;
+    if (!force && ghRepoCache.length > 0 && (ghRepoLoadedKind === "all" || ghRepoLoadedKind === ghRepoKind)) {
+      renderGhRepo();
+      return;
+    }
     tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("msg_loading_portal"))}</td></tr>`;
-    const r = await ipc("goldhen_patches_cheats_list", { kind: ghRepoKind, query: $("ghRepoSearch").value.trim() });
+    const r = await ipc("goldhen_patches_cheats_list", { kind: ghRepoKind, query: $("ghRepoSearch").value.trim(), force: !!force });
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(r.error)}</td></tr>`; return; }
     ghRepoCache = r.data || [];
+    ghRepoLoadedKind = ghRepoKind;
     renderGhRepo();
   }
 
@@ -1445,18 +2553,28 @@
     });
     if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`; return; }
     const shown = list.slice(0, 150);
-    tb.innerHTML = shown.map((x, i) => `<tr>
-      <td class="c-center"><span class="badge xs ${x.kind === "patch" ? "cyan" : "amber"}">${esc(x.kind === "patch" ? t("gh_kind_patch") : t("gh_kind_cheat"))}</span></td>
-      <td><b>${esc(x._resolvedTitle)}</b>${x.has60fpsHint ? ' <span class="badge xs ok">60 FPS</span>' : ""}${x.fileName && x._resolvedTitle !== x.fileName ? `<div class="muted mono" style="font-size:10.2px">${esc(x.fileName)}</div>` : ""}</td>
-      <td class="c-center mono">${esc(x.titleId || "-")}</td>
-      <td class="c-center mono">${esc(x.versionHint || "-")}</td>
-      <td class="c-center">${x.matchedInstalled ? `<span class="badge xs ok">${esc(t("adv_installed"))}</span>` : x.matchedQueue ? `<span class="badge xs cyan">${esc(t("st_QUEUED"))}</span>` : "-"}</td>
-      <td class="c-center"><button class="btn xs primary" data-ghri="${i}">${esc(t("install"))}</button></td>
+    tb.innerHTML = shown.map((x, i) => `<tr data-ghridx="${i}" title="${esc(t("dblclick_send_hint"))}">
+      <td class="c-center" data-label="${esc(t("col_cat"))}"><span class="badge xs ${x.kind === "patch" ? "cyan" : "amber"}">${esc(x.kind === "patch" ? t("gh_kind_patch") : t("gh_kind_cheat"))}</span></td>
+      <td class="col-title" data-label="${esc(t("col_game"))}"><b>${esc(x._resolvedTitle)}</b>${x.has60fpsHint ? ' <span class="badge xs ok">60 FPS</span>' : ""}${x.fileName && x._resolvedTitle !== x.fileName ? `<div class="muted mono" style="font-size:10.2px">${esc(x.fileName)}</div>` : ""}</td>
+      <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(x.titleId || "-")}</td>
+      <td class="c-center mono" data-label="${esc(t("col_ver"))}">${esc(x.versionHint || "-")}</td>
+      <td class="c-center" data-label="${esc(t("col_status"))}">${x.matchedInstalled ? `<span class="badge xs ok">${esc(t("adv_installed"))}</span>` : x.matchedQueue ? `<span class="badge xs cyan">${esc(t("st_QUEUED"))}</span>` : "-"}</td>
+      <td class="c-center" data-label="${esc(t("col_actions"))}"><button class="btn xs primary" data-ghri="${i}">${esc(t("install"))}</button></td>
     </tr>`).join("");
-    tb.querySelectorAll("[data-ghri]").forEach(b => b.onclick = async () => {
-      const it = shown[Number(b.dataset.ghri)];
-      const r = await ipc("goldhen_patch_cheat_install", { downloadUrl: it.downloadUrl, remotePath: it.remotePath });
-      toast(r.ok ? "ok" : "err", r.ok ? `${t("gh_installed_item")}: ${it.fileName}` : r.error);
+    const installGhRepoItem = async it => {
+      if (!it) return;
+      await runGuardedAction(`ghrepo:${it.remotePath}`, async () => {
+        const r = await ipc("goldhen_patch_cheat_install", { downloadUrl: it.downloadUrl, remotePath: it.remotePath });
+        toast(r.ok ? "ok" : "err", r.ok ? `${t("gh_installed_item")}: ${it.fileName}` : r.error);
+      });
+    };
+    tb.querySelectorAll("[data-ghri]").forEach(b => b.onclick = () => installGhRepoItem(shown[Number(b.dataset.ghri)]));
+    tb.querySelectorAll("tr[data-ghridx]").forEach(row => {
+      const it = shown[Number(row.dataset.ghridx)];
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, () => installGhRepoItem(it));
     });
   }
 
@@ -1469,32 +2587,136 @@
     ["ShowMessage", "gh_cfg_autostart"],
   ];
 
-  async function loadGhConfig() {
+  async function loadGhConfig(force = false) {
     const form = $("ghCfgForm");
     if (!form) return;
+    if (!force && ghConfigLoaded && form.children.length > 0) return;
     const r = await ipc("goldhen_config_read");
     const vals = (r.ok && r.data && r.data.values) || {};
+    ghConfigLoaded = !!r.ok;
     form.innerHTML = GH_CFG_KEYS.map(([k, i18nKey]) => {
       const checked = String(vals[k] || "0") === "1" || String(vals[k] || "").toLowerCase() === "true";
-      return `<label class="chk-pill"><input type="checkbox" class="gh-cfg-chk" data-cfgk="${k}" ${checked ? "checked" : ""}/><span>${esc(t(i18nKey))}</span></label>`;
+      return `<label class="hyp-switch-card"><span class="hyp-sw-copy"><b>${esc(t(i18nKey))}</b></span><input type="checkbox" class="hv-switch-input gh-cfg-chk" data-cfgk="${k}" ${checked ? "checked" : ""}/></label>`;
     }).join("");
   }
 
-  async function loadGhPlugins() {
+  function renderGhPluginsList(list) {
+    const box = $("ghPluginsList");
+    if (!box) return;
+    box.innerHTML = list.map((p, i) => `<button class="btn xs" data-plgi="${i}" title="${esc(p.description || p.fileName)}">${esc(t("gh_plg_install"))}: ${esc(p.fileName)}</button>`).join("");
+    box.querySelectorAll("[data-plgi]").forEach(b => b.onclick = async () => {
+      const p = list[Number(b.dataset.plgi)];
+      if (!p) return;
+      const enableInIni = !!($("chkGhPlgAutoIni") && $("chkGhPlgAutoIni").checked);
+      await runGuardedAction(`ghplg:${p.fileName}`, async () => {
+        const res = await ipc("goldhen_plugin_install", {
+          fileName: p.fileName,
+          downloadUrl: p.downloadUrl,
+          enableInIni,
+          section: "default",
+        });
+        toast(res.ok ? "ok" : "err", res.ok ? `${p.fileName} (${res.data.bytes} B)` : res.error);
+        if (res.ok && enableInIni) {
+          const iniRes = await ipc("goldhen_plugins_ini_read");
+          if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
+            $("ghPluginsIniText").value = iniRes.data.raw || "";
+            ghPluginsIniLoaded = true;
+          }
+        }
+      });
+    });
+  }
+
+  async function loadGhPlugins(force = false) {
     const box = $("ghPluginsList");
     if (box) {
-      const r = await ipc("goldhen_plugins_list");
-      const list = r.ok ? (r.data || []) : [];
-      box.innerHTML = list.map((p, i) => `<button class="btn xs" data-plgi="${i}" title="${esc(p.description || p.fileName)}">${esc(t("gh_plg_install"))}: ${esc(p.fileName)}</button>`).join("");
-      box.querySelectorAll("[data-plgi]").forEach(b => b.onclick = async () => {
-        const p = list[Number(b.dataset.plgi)];
-        const res = await ipc("goldhen_plugin_install", { fileName: p.fileName, downloadUrl: p.downloadUrl });
-        toast(res.ok ? "ok" : "err", res.ok ? `${p.fileName} (${res.data.bytes} B)` : res.error);
-      });
+      if (!force && ghPluginsCache.length > 0) {
+        renderGhPluginsList(ghPluginsCache);
+      } else {
+        const r = await ipc("goldhen_plugins_list", { force: !!force });
+        if (r.ok) {
+          ghPluginsCache = r.data || [];
+          renderGhPluginsList(ghPluginsCache);
+        } else if (!ghPluginsCache.length) {
+          box.innerHTML = `<span class="muted" style="font-size:11.2px">${esc(r.error || t("msg_no_results"))}</span>`;
+        }
+      }
     }
-    const iniRes = await ipc("goldhen_plugins_ini_read");
-    if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
-      $("ghPluginsIniText").value = iniRes.data.raw || "";
+    if (force || !ghPluginsIniLoaded || ($("ghPluginsIniText") && !$("ghPluginsIniText").value.trim())) {
+      const iniRes = await ipc("goldhen_plugins_ini_read");
+      if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
+        $("ghPluginsIniText").value = iniRes.data.raw || "";
+        ghPluginsIniLoaded = true;
+      }
+    }
+  }
+
+  function renderStormBgSectionDropdown() {
+    renderDropdown("ddStormBgSectionWrap", [
+      { value: "NPXS20001", label: "[NPXS20001] SceShellUI" },
+      { value: "SceShellUI", label: "[SceShellUI]" },
+      { value: "default", label: "[default]" },
+    ], stormBgSection, v => { stormBgSection = v || "NPXS20001"; }, t("gh_storm_bg_title"));
+  }
+
+  async function loadStormBgDaemonStatus() {
+    const badge = $("stormBgStatusBadge");
+    const meta = $("stormBgDaemonMeta");
+    const toggleBtn = $("btnStormBgToggle");
+    renderStormBgSectionDropdown();
+    if (!badge) return;
+    const r = await ipc("storm_bg_daemon_status");
+    if (!r.ok || !r.data) {
+      badge.className = "badge xs";
+      delete badge.dataset.i18n;
+      badge.textContent = "-";
+      if (meta) meta.textContent = (r && r.error) ? r.error : "-";
+      return;
+    }
+    const d = r.data;
+    const running = !!(d.running || d.active);
+    const installed = !!d.installed;
+    const enabled = !!(d.enabledInIni !== undefined ? d.enabledInIni : d.enabled);
+    stormBgEnabled = enabled || running;
+    if (running) {
+      badge.className = "badge xs ok";
+      badge.dataset.i18n = "gh_storm_bg_running";
+      badge.textContent = t("gh_storm_bg_running");
+    } else if (installed && enabled) {
+      badge.className = "badge xs cyan";
+      badge.dataset.i18n = "gh_storm_bg_enabled";
+      badge.textContent = t("gh_storm_bg_enabled");
+    } else if (installed && !enabled) {
+      badge.className = "badge xs amber";
+      badge.dataset.i18n = "gh_storm_bg_disabled";
+      badge.textContent = t("gh_storm_bg_disabled");
+    } else {
+      badge.className = "badge xs";
+      badge.dataset.i18n = "gh_storm_bg_not_installed";
+      badge.textContent = t("gh_storm_bg_not_installed");
+    }
+    if (d.section === "NPXS20001" || d.section === "SceShellUI" || d.section === "default") {
+      stormBgSection = d.section;
+      renderStormBgSectionDropdown();
+    }
+    if (toggleBtn) {
+      const lblKey = stormBgEnabled ? "gh_storm_bg_disable" : "gh_storm_bg_enable";
+      toggleBtn.dataset.i18n = lblKey;
+      toggleBtn.textContent = t(lblKey);
+    }
+    if (meta) {
+      const sz = d.sizeBytes || d.size;
+      const parts = [
+        d.version ? String(d.version).replace(/^v/i, "") : "",
+        sz ? fmtBytes(sz) : "",
+        d.remotePath || d.path || "",
+      ].filter(Boolean);
+      const metaText = parts.join(" | ") || "-";
+      if (installed && enabled && d.pluginLoaderEnabled === false) {
+        meta.innerHTML = `${esc(metaText)} <span class="badge xs amber">PluginLoader: ${esc(t("gh_storm_bg_disabled"))}</span>`;
+      } else {
+        meta.textContent = metaText;
+      }
     }
   }
 
@@ -1509,7 +2731,8 @@
   // ---------- Dual-Panel FTP ----------
   async function initDualFtp() {
     const dr = await ipc("local_fs_drives");
-    const drives = dr.ok ? (dr.data || []) : [];
+    const rawDr = dr.ok ? dr.data : [];
+    const drives = Array.isArray(rawDr) ? rawDr : (Array.isArray(rawDr && rawDr.drives) ? rawDr.drives : []);
     const curDrive = drives[0] || "";
     renderDropdown("ddLocalDriveWrap", drives.map(d => ({ value: d, label: d })), curDrive, v => loadLocalFs(v));
     loadLocalFs(state.settings.downloadDir || curDrive);
@@ -1522,26 +2745,112 @@
     localEntriesCache = Array.isArray(r.data.entries) ? r.data.entries : [];
     $("localPathInput").value = localCurrentPath;
     const tb = $("localFtpTbody");
-    tb.innerHTML = localEntriesCache.map(e => {
+    tb.innerHTML = localEntriesCache.map((e, idx) => {
       const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
-      return `<tr>
-        <td><b>${e.isDir ? "📁 " : "📄 "}${esc(e.name)}</b></td>
-        <td class="c-center mono nowrap">${e.isDir ? "-" : fmtBytes(e.size)}</td>
-        <td class="c-center nowrap">
+      const isPkg = !e.isDir && /\.pkg$/i.test(e.name);
+      const ico = e.isDir ? SVG.folder : isPkg ? SVG.pkg : SVG.file;
+      const hint = (e.isDir || isImg) ? t("dblclick_open_hint") : t("dblclick_send_hint");
+      return `<tr data-lidx="${idx}" title="${esc(hint)}">
+        <td class="col-title" data-label="${esc(t("col_name"))}"><span style="display:inline-flex;align-items:center;gap:6px">${ico}<b>${esc(e.name)}</b></span></td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${e.isDir ? "-" : fmtBytes(e.size)}</td>
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
           ${e.isDir ? `<button class="btn xs" data-lopen="${esc(e.path)}">${esc(t("btn_open"))}</button>` : ""}
           ${isImg ? `<button class="btn xs" data-limg="${esc(e.path)}">${esc(t("ftp_preview"))}</button>` : ""}
-          ${!e.isDir ? `<button class="btn xs primary" data-lup="${esc(e.path)}">→</button>` : ""}
-        </td>
+          ${isPkg ? `<button class="btn xs ok" data-lpkg="${esc(e.path)}" title="${esc(t("dblclick_send_hint"))}">PKG</button>` : ""}
+          ${!e.isDir ? `<button class="icon-btn xs" data-lup="${esc(e.path)}" title="PS4">${SVG.arrowRight}</button>` : ""}
+        </div></td>
       </tr>`;
     }).join("") || `<tr><td colspan="3" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
+    const uploadLocal = async filePath => {
+      await runGuardedAction(`lup:${filePath}`, async () => {
+        const fn = filePath.split(/[\\/]/).pop();
+        const dst = `${remoteCurrentPath.replace(/\/$/, "")}/${fn}`;
+        const r2 = await ipc("ftp_upload", { localPath: filePath, remotePath: dst, isDir: false });
+        toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PS4` : r2.error);
+        if (r2.ok) loadFtp(remoteCurrentPath);
+      });
+    };
+    const sendLocalPkg = async filePath => {
+      await runGuardedAction(`lpkg:${filePath}`, async () => {
+        ensureAndroidBgService();
+        const r2 = await ipc("add_and_send_pkg", {
+          path: filePath,
+          transport: state.settings.transportMode || "auto",
+          deleteAfter: !!state.settings.autoDeleteAfterInstall,
+        });
+        toast(r2.ok ? "ok" : "err", r2.ok ? `${filePath.split(/[\\/]/).pop()} -> PS4` : r2.error);
+      });
+    };
     tb.querySelectorAll("[data-lopen]").forEach(b => b.onclick = () => loadLocalFs(b.dataset.lopen));
     tb.querySelectorAll("[data-limg]").forEach(b => b.onclick = () => previewImage(b.dataset.limg, false));
-    tb.querySelectorAll("[data-lup]").forEach(b => b.onclick = async () => {
-      const fn = b.dataset.lup.split(/[\\/]/).pop();
-      const dst = `${remoteCurrentPath.replace(/\/$/, "")}/${fn}`;
-      const r2 = await ipc("ftp_upload", { localPath: b.dataset.lup, remotePath: dst, isDir: false });
-      toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PS4` : r2.error);
-      if (r2.ok) loadFtp(remoteCurrentPath);
+    tb.querySelectorAll("[data-lpkg]").forEach(b => b.onclick = () => sendLocalPkg(b.dataset.lpkg));
+    tb.querySelectorAll("[data-lup]").forEach(b => b.onclick = () => uploadLocal(b.dataset.lup));
+    tb.querySelectorAll("tr[data-lidx]").forEach(row => {
+      const e = localEntriesCache[Number(row.dataset.lidx)];
+      if (!e) return;
+      const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
+      const isPkg = !e.isDir && /\.pkg$/i.test(e.name);
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, () => {
+        if (e.isDir) loadLocalFs(e.path);
+        else if (isPkg) sendLocalPkg(e.path);
+        else if (isImg) previewImage(e.path, false);
+        else uploadLocal(e.path);
+      });
+    });
+  }
+
+  function renderRemoteFtpTable() {
+    const tb = $("ftpTbody");
+    if (!tb) return;
+    const q = ftpFilterQuery.trim().toLowerCase();
+    const list = q
+      ? remoteEntriesCache.filter(e => String(e.name || "").toLowerCase().includes(q))
+      : remoteEntriesCache;
+    tb.innerHTML = list.map((e, idx) => {
+      const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
+      const ico = e.isDir ? SVG.folder : /\.pkg$/i.test(e.name) ? SVG.pkg : SVG.file;
+      return `<tr data-fidx="${idx}" title="${esc(t("dblclick_open_hint"))}">
+        <td class="col-title" data-label="${esc(t("col_name"))}"><span style="display:inline-flex;align-items:center;gap:6px">${ico}<b>${esc(e.name)}</b></span></td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${e.isDir ? "-" : fmtBytes(e.size)}</td>
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
+          ${e.isDir ? `<button class="btn xs" data-fopen="${esc(e.path)}">${esc(t("btn_open"))}</button>` : ""}
+          ${isImg ? `<button class="btn xs" data-fimg="${esc(e.path)}">${esc(t("ftp_preview"))}</button>` : ""}
+          ${!e.isDir ? `<button class="icon-btn xs" data-fdl="${esc(e.path)}" title="PC">${SVG.arrowLeft}</button>` : ""}
+          <button class="icon-btn xs del" data-fdel="${esc(e.path)}" data-fdir="${e.isDir}" title="${esc(t("btn_delete"))}">${SVG.x}</button>
+        </div></td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="3" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
+    const dlRemote = async remotePath => {
+      await runGuardedAction(`fdl:${remotePath}`, async () => {
+        const fn = remotePath.split("/").pop();
+        const dst = joinPath(localCurrentPath, fn);
+        const r2 = await ipc("ftp_download", { localPath: dst, remotePath, isDir: false });
+        toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PC` : r2.error);
+        if (r2.ok) loadLocalFs(localCurrentPath);
+      });
+    };
+    tb.querySelectorAll("[data-fopen]").forEach(b => b.onclick = () => loadFtp(b.dataset.fopen));
+    tb.querySelectorAll("[data-fimg]").forEach(b => b.onclick = () => previewImage(b.dataset.fimg, true));
+    tb.querySelectorAll("[data-fdl]").forEach(b => b.onclick = () => dlRemote(b.dataset.fdl));
+    tb.querySelectorAll("[data-fdel]").forEach(b => b.onclick = async () => {
+      await ipc("ftp_delete", { path: b.dataset.fdel, isDir: b.dataset.fdir === "true" });
+      loadFtp(remoteCurrentPath);
+    });
+    tb.querySelectorAll("tr[data-fidx]").forEach(row => {
+      const e = list[Number(row.dataset.fidx)];
+      if (!e) return;
+      const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, () => {
+        if (e.isDir) loadFtp(e.path);
+        else if (isImg) previewImage(e.path, true);
+        else dlRemote(e.path);
+      });
     });
   }
 
@@ -1551,33 +2860,8 @@
     const tb = $("ftpTbody");
     const r = await ipc("ftp_list", { path: remoteCurrentPath });
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="3" class="empty-state">${esc(r.error)}</td></tr>`; return; }
-    const list = Array.isArray(r.data) ? r.data : [];
-    tb.innerHTML = list.map(e => {
-      const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(e.name);
-      return `<tr>
-        <td><b>${e.isDir ? "📁 " : "📄 "}${esc(e.name)}</b></td>
-        <td class="c-center mono nowrap">${e.isDir ? "-" : fmtBytes(e.size)}</td>
-        <td class="c-center nowrap">
-          ${e.isDir ? `<button class="btn xs" data-fopen="${esc(e.path)}">${esc(t("btn_open"))}</button>` : ""}
-          ${isImg ? `<button class="btn xs" data-fimg="${esc(e.path)}">${esc(t("ftp_preview"))}</button>` : ""}
-          ${!e.isDir ? `<button class="btn xs primary" data-fdl="${esc(e.path)}">←</button>` : ""}
-          <button class="btn xs danger" data-fdel="${esc(e.path)}" data-fdir="${e.isDir}">✕</button>
-        </td>
-      </tr>`;
-    }).join("") || `<tr><td colspan="3" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
-    tb.querySelectorAll("[data-fopen]").forEach(b => b.onclick = () => loadFtp(b.dataset.fopen));
-    tb.querySelectorAll("[data-fimg]").forEach(b => b.onclick = () => previewImage(b.dataset.fimg, true));
-    tb.querySelectorAll("[data-fdl]").forEach(b => b.onclick = async () => {
-      const fn = b.dataset.fdl.split("/").pop();
-      const dst = joinPath(localCurrentPath, fn);
-      const r2 = await ipc("ftp_download", { localPath: dst, remotePath: b.dataset.fdl, isDir: false });
-      toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PC` : r2.error);
-      if (r2.ok) loadLocalFs(localCurrentPath);
-    });
-    tb.querySelectorAll("[data-fdel]").forEach(b => b.onclick = async () => {
-      await ipc("ftp_delete", { path: b.dataset.fdel, isDir: b.dataset.fdir === "true" });
-      loadFtp(remoteCurrentPath);
-    });
+    remoteEntriesCache = Array.isArray(r.data) ? r.data : [];
+    renderRemoteFtpTable();
   }
 
   async function previewImage(path, isRemote) {
@@ -1587,24 +2871,11 @@
   }
 
   // ---------- RuTracker / Portals / FPKGi ----------
-  function bindRtActionButtons(rootEl, slice) {
-    rootEl.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = e => {
-      e.stopPropagation();
-      ipc("open_external", { url: b.dataset.rtOpen });
-    });
-    rootEl.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async e => {
-      e.stopPropagation();
-      const h = slice[Number(b.dataset.rtSt)];
-      if (!h) return;
-      const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "", source: "rutracker" });
-      if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
-      else toast("err", r2.error);
-    });
-    rootEl.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = async e => {
-      e.stopPropagation();
-      const h = slice[Number(b.dataset.rtDl)];
-      if (!h) return;
-      const del = $("chkRtDeleteAfter").checked;
+  async function triggerRtDownload(h) {
+    if (!h) return;
+    await runGuardedAction(`rtdl:${h.topicId || h.title}`, async () => {
+      ensureAndroidBgService();
+      const del = !!state.settings.autoDeleteAfterInstall;
       if (h.infoHash && h.infoHash.length === 40) {
         const mag = `magnet:?xt=urn:btih:${h.infoHash}&dn=${encodeURIComponent(h.title)}`;
         await ipc("start_pipeline", { title: h.title, source: "rutracker", url: mag, kind: "magnet", deleteAfter: del, autoInstall: true });
@@ -1626,6 +2897,32 @@
       } else {
         ipc("open_external", { url: `${state.settings.rutrackerMirror || "https://rutracker.org"}/forum/viewtopic.php?t=${h.topicId}` });
       }
+    });
+  }
+
+  function bindRtActionButtons(rootEl, slice) {
+    rootEl.querySelectorAll("[data-rt-open]").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      ipc("open_external", { url: b.dataset.rtOpen });
+    });
+    rootEl.querySelectorAll("[data-rt-st]").forEach(b => b.onclick = async e => {
+      e.stopPropagation();
+      const h = slice[Number(b.dataset.rtSt)];
+      if (!h) return;
+      const r2 = await ipc("storm_torrent_add", { topicId: h.topicId, infoHash: h.infoHash || "", title: h.title, url: "", source: "rutracker" });
+      if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${h.title}`); switchPage("downloads"); }
+      else toast("err", r2.error);
+    });
+    rootEl.querySelectorAll("[data-rt-dl]").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      triggerRtDownload(slice[Number(b.dataset.rtDl)]);
+    });
+    rootEl.querySelectorAll("[data-rtidx]").forEach(el => {
+      const h = slice[Number(el.dataset.rtidx)];
+      bindDoubleAction(el, () => {
+        rootEl.querySelectorAll(".row-selected").forEach(x => x.classList.remove("row-selected"));
+        el.classList.add("row-selected");
+      }, () => triggerRtDownload(h));
     });
   }
 
@@ -1657,8 +2954,8 @@
         grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
       } else {
         grid.innerHTML = slice.map((h, i) => `
-        <div class="game-card rt-card" data-rt-open="${esc(h.url)}">
-          <img class="game-cover" src="${esc(rtCoverUrl(h))}" loading="lazy" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
+        <div class="game-card rt-card" data-rtidx="${i}" title="${esc(t("dblclick_send_hint"))}">
+          <img class="game-cover" src="${esc(rtCoverUrl(h))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
           <div class="game-body">
             <div class="game-title" title="${esc(h.title)}">${esc(h.title)}</div>
             <div class="game-meta">
@@ -1666,12 +2963,12 @@
               ${h.firmware ? `<span class="badge xs cyan">${esc(h.firmware)}</span>` : ""}
               ${(h.hasRus || h.language === "RUS") ? '<span class="badge xs ok">RUS</span>' : h.language ? `<span class="badge xs">${esc(h.language)}</span>` : ""}
               ${(h.sizeText || h.sizeBytes) ? `<span class="badge xs">${esc(h.sizeText || fmtBytes(h.sizeBytes))}</span>` : ""}
-              <span class="badge xs">${h.seeds || 0} S</span>
+              <span class="badge xs">${esc(t("rt_col_seeds"))}: ${h.seeds || 0}</span>
             </div>
             <div class="rt-card-actions">
-              <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
+              <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}" aria-label="${esc(t("rt_send_st"))}">${SVG.bolt}</button>
               <button class="btn xs grow" data-rt-dl="${i}">${esc(t("download"))}</button>
-              <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
+              <button class="icon-btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
             </div>
           </div>
         </div>`).join("");
@@ -1682,17 +2979,17 @@
         tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
       } else {
         tb.innerHTML = slice.map((h, i) => `
-        <tr>
-          <td><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
-          <td class="c-center mono">${esc(h.titleId || "-")}</td>
-          <td class="c-center mono">${esc(h.firmware || "-")}</td>
-          <td class="c-center">${(h.hasRus || h.language === "RUS") ? '<span class="badge ok">RUS</span>' : h.language ? `<span class="badge">${esc(h.language)}</span>` : '<span class="muted">-</span>'}</td>
-          <td class="c-center mono nowrap">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
-          <td class="c-center mono">${h.seeds || 0}</td>
-          <td class="c-center nowrap"><div class="act-row">
-            <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}">ST</button>
+        <tr data-rtidx="${i}" title="${esc(t("dblclick_send_hint"))}">
+          <td class="col-title" data-label="${esc(t("col_title"))}"><b>${esc(h.title)}</b>${h.source === "live" ? ` <span class="badge xs ok">${esc(t("rt_status_live"))}</span>` : ""}</td>
+          <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(h.titleId || "-")}</td>
+          <td class="c-center mono" data-label="${esc(t("col_fw"))}">${esc(h.firmware || "-")}</td>
+          <td class="c-center" data-label="${esc(t("col_lang"))}">${(h.hasRus || h.language === "RUS") ? '<span class="badge ok">RUS</span>' : h.language ? `<span class="badge">${esc(h.language)}</span>` : '<span class="muted">-</span>'}</td>
+          <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${esc(h.sizeText || (h.sizeBytes ? fmtBytes(h.sizeBytes) : "-"))}</td>
+          <td class="c-center mono" data-label="${esc(t("rt_col_seeds"))}">${h.seeds || 0}</td>
+          <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
+            <button class="btn xs primary" data-rt-st="${i}" title="${esc(t("rt_send_st"))}" aria-label="${esc(t("rt_send_st"))}">${SVG.bolt}</button>
             <button class="btn xs" data-rt-dl="${i}">${esc(t("download"))}</button>
-            <button class="btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">↗</button>
+            <button class="icon-btn xs" data-rt-open="${esc(h.url)}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
           </div></td>
         </tr>`).join("");
         bindRtActionButtons(tb, slice);
@@ -1704,6 +3001,10 @@
       if (isGrid && grid) grid.scrollTop = 0;
       else if (tableWrap) tableWrap.scrollTop = 0;
     }, false, pageSize);
+    if (isGrid && rtPage < totalPages) {
+      const nextSlice = rtHitsCache.slice(rtPage * pageSize, (rtPage + 1) * pageSize);
+      prewarmImages(nextSlice.map(h => rtCoverUrl(h)));
+    }
   }
 
   function renderRuTrackerRows(hits, isLive, fallbackReason, indexTotal) {
@@ -1715,21 +3016,36 @@
   }
 
   async function runRuTrackerInstant() {
+    const seq = ++rtLoadSeq;
     const q = $("rtSearchInput").value.trim();
     const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
     const r = await ipc("rutracker_instant_search", { query: q, rusOnly, limit: 5000 });
+    if (seq !== rtLoadSeq) return;
     if (r.ok && r.data) {
+      rtLastQuery = q;
+      rtLastRusOnly = rusOnly;
       renderRuTrackerRows(r.data.hits || [], false, "", r.data.indexTotal);
     }
   }
 
   async function runRuTrackerSearch() {
+    const seq = ++rtLoadSeq;
     const q = $("rtSearchInput").value.trim();
     const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
     const tb = $("rtTbody");
-    tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_loading_rt"))}</td></tr>`;
+    const grid = $("rtGrid");
+    if (tb) tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(t("msg_loading_rt"))}</td></tr>`;
+    if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_rt"))}</div>`;
     const r = await ipc("rutracker_search", { query: q, rusOnly });
-    if (!r.ok) { tb.innerHTML = `<tr><td colspan="7" class="empty-state">${esc(localizeError(r.error))}</td></tr>`; return; }
+    if (seq !== rtLoadSeq) return;
+    if (!r.ok) {
+      const errTxt = esc(localizeError(r.error));
+      if (tb) tb.innerHTML = `<tr><td colspan="7" class="empty-state">${errTxt}</td></tr>`;
+      if (grid) grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${errTxt}</div>`;
+      return;
+    }
+    rtLastQuery = q;
+    rtLastRusOnly = rusOnly;
     renderRuTrackerRows(r.data.hits || [], !!r.data.live, r.data.fallbackReason || "", r.data.indexTotal);
     if (!r.data.live && r.data.needsBrowser) {
       toast("info", t("err_cloudflare"));
@@ -1788,8 +3104,8 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("fpkgi_empty"))}</div>`;
     } else {
       grid.innerHTML = slice.map((g, i) => `
-      <div class="game-card" data-fpi="${i}">
-        <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
+      <div class="game-card" data-fpi="${i}" title="${esc(t("dblclick_send_hint"))}">
+        <img class="game-cover" src="${esc(proxyCover("fpkgi", g.coverUrl))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
         <div class="game-body">
           <div class="game-title">${esc(g.title)}</div>
           <div class="game-meta">
@@ -1804,18 +3120,39 @@
           </div>
         </div>
       </div>`).join("");
-      grid.querySelectorAll("[data-fp-stream]").forEach(b => b.onclick = async e => {
+      const streamFpkgi = async (it, sendNow) => {
+        if (!it) return;
+        await runGuardedAction(`fpkgi:${it.pkgUrl}`, async () => {
+          ensureAndroidBgService();
+          const r = await ipc("add_proxy_pkg_url", { url: it.pkgUrl, title: it.title, titleId: it.titleId, category: it.category, size: it.sizeBytes });
+          if (r.ok) {
+            if (sendNow && r.data && r.data.id) {
+              const rs = await ipc("send_single", { id: r.data.id, transport: state.settings.transportMode || "auto", deleteAfter: !!state.settings.autoDeleteAfterInstall });
+              if (!rs.ok) toast("err", rs.error);
+            } else {
+              toast("ok", `${t("fpkgi_queue")}: ${it.title}`);
+            }
+            switchPage("sender");
+          } else toast("err", r.error);
+        });
+      };
+      grid.querySelectorAll("[data-fp-stream]").forEach(b => b.onclick = e => {
         e.stopPropagation();
-        const it = slice[Number(b.dataset.fpStream)];
-        const r = await ipc("add_proxy_pkg_url", { url: it.pkgUrl, title: it.title, titleId: it.titleId, category: it.category, size: it.sizeBytes });
-        if (r.ok) { toast("ok", `${t("fpkgi_queue")}: ${it.title}`); switchPage("sender"); }
-        else toast("err", r.error);
+        streamFpkgi(slice[Number(b.dataset.fpStream)], false);
       });
       grid.querySelectorAll("[data-fp-dl]").forEach(b => b.onclick = async e => {
         e.stopPropagation();
         const it = slice[Number(b.dataset.fpDl)];
-        await ipc("start_pipeline", { title: it.title, source: "fpkgi", url: it.pkgUrl, kind: "direct", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
+        ensureAndroidBgService();
+        await ipc("start_pipeline", { title: it.title, source: "fpkgi", url: it.pkgUrl, kind: "direct", deleteAfter: !!state.settings.autoDeleteAfterInstall, autoInstall: true });
         switchPage("downloads");
+      });
+      grid.querySelectorAll("[data-fpi]").forEach(card => {
+        const it = slice[Number(card.dataset.fpi)];
+        bindDoubleAction(card, () => {
+          grid.querySelectorAll(".row-selected").forEach(x => x.classList.remove("row-selected"));
+          card.classList.add("row-selected");
+        }, () => streamFpkgi(it, true));
       });
     }
     renderPaginationBar("portalPaginationBar", fpkgiPage, totalPages, total, false, p => {
@@ -1823,6 +3160,10 @@
       renderFpkgiGrid(fpkgiCache);
       grid.scrollTop = 0;
     }, false, pageSize);
+    if (fpkgiPage < totalPages) {
+      const nextSlice = items.slice(fpkgiPage * pageSize, (fpkgiPage + 1) * pageSize);
+      prewarmImages(nextSlice.map(g => proxyCover("fpkgi", g.coverUrl)));
+    }
   }
 
   async function loadFpkgiFeed() {
@@ -1856,26 +3197,42 @@
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_no_results"))}</div>`;
     } else {
       grid.innerHTML = slice.map((g, i) => `
-      <div class="game-card" data-purl="${esc(g.url)}" data-ptitle="${esc(g.title)}">
-        <img class="game-cover" src="${esc(proxyCover(activePortal, g.coverUrl))}" loading="lazy" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
+      <div class="game-card" data-purl="${esc(g.url)}" data-ptitle="${esc(g.title)}" title="${esc(t("dblclick_open_hint"))}">
+        <img class="game-cover" src="${esc(proxyCover(activePortal, g.coverUrl))}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/icon_128.png'"/>
         <div class="game-body">
           <div class="game-title">${esc(g.title)}</div>
           <div class="game-meta">
             ${g.titleId ? `<span class="badge xs">${esc(g.titleId)}</span>` : ""}
             ${g.firmware ? `<span class="badge xs cyan">${esc(g.firmware)}+</span>` : ""}
             ${g.hasRus ? `<span class="badge xs ok">RUS</span>` : ""}
+            <button type="button" class="btn xs" data-popen="${i}" style="margin-inline-start:auto">${esc(t("btn_open"))}</button>
           </div>
         </div>
       </div>`).join("");
-      grid.querySelectorAll("[data-purl]").forEach(card => card.onclick = () => openPortalDetail(card.dataset.purl, card.dataset.ptitle));
+      grid.querySelectorAll("[data-popen]").forEach(b => b.onclick = e => {
+        e.stopPropagation();
+        const g = slice[Number(b.dataset.popen)];
+        if (g) openPortalDetail(g.url, g.title);
+      });
+      grid.querySelectorAll("[data-purl]").forEach(card => {
+        bindDoubleAction(card, () => {
+          grid.querySelectorAll(".row-selected").forEach(x => x.classList.remove("row-selected"));
+          card.classList.add("row-selected");
+        }, () => openPortalDetail(card.dataset.purl, card.dataset.ptitle));
+      });
     }
     renderPaginationBar("portalPaginationBar", portalUiPage, totalPages, total, portalHasMore, p => {
       goToPortalUiPage(p);
     }, false, pageSize);
+    if (portalUiPage < totalPages) {
+      const nextSlice = portalGamesBuffer.slice(portalUiPage * pageSize, (portalUiPage + 1) * pageSize);
+      prewarmImages(nextSlice.map(g => proxyCover(activePortal, g.coverUrl)));
+    }
   }
 
   async function goToPortalUiPage(targetPage) {
     const seq = portalLoadSeq;
+    const callSite = activePortal;
     const pageSize = getPortalPageSize();
     const p = Math.max(1, Number(targetPage || 1));
     const q = $("portalSearchInput").value.trim();
@@ -1889,8 +3246,8 @@
       renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, portalHasMore, np => goToPortalUiPage(np), true, pageSize);
       let fetches = 0;
       while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 6) {
-        const r = await ipc("portal_browse", { site: activePortal, query: q, page: portalRemotePage, pageSize, subCat: activePortal === "pshome" ? pshomeSubCat : "" });
-        if (seq !== portalLoadSeq) return;
+        const r = await ipc("portal_browse", { site: callSite, query: q, page: portalRemotePage, pageSize, subCat: callSite === "pshome" ? pshomeSubCat : "" });
+        if (seq !== portalLoadSeq || activePortal !== callSite) return;
         fetches++;
         if (!r.ok) {
           portalLoading = false;
@@ -1922,19 +3279,21 @@
       }
       portalLoading = false;
     }
-    if (seq !== portalLoadSeq) return;
+    if (seq !== portalLoadSeq || activePortal !== callSite) return;
     portalUiPage = p;
     renderPortalBufferPage();
+    saveCurrentPortalState(callSite);
     grid.scrollTop = 0;
   }
 
   async function loadPortal(reset = true) {
-    portalLoadSeq++;
+    const callSeq = ++portalLoadSeq;
+    const callSite = activePortal;
     portalLoading = false;
-    const isFpkgi = activePortal === "fpkgi";
+    const isFpkgi = callSite === "fpkgi";
     $("portalNormalBar").classList.toggle("hidden", isFpkgi);
     $("fpkgiBar").classList.toggle("hidden", !isFpkgi);
-    if ($("pshomeSubCats")) $("pshomeSubCats").classList.toggle("hidden", activePortal !== "pshome");
+    if ($("pshomeSubCats")) $("pshomeSubCats").classList.toggle("hidden", callSite !== "pshome");
     if (isFpkgi) {
       const inp = $("fpkgiSourceInput");
       if (inp && !inp.value.trim() && Array.isArray(state.settings.fpkgiFeedUrls) && state.settings.fpkgiFeedUrls[0]) {
@@ -1943,17 +3302,37 @@
       renderFpkgiGrid(fpkgiCache);
       return;
     }
-    $("btnPshomeLogout").classList.toggle("hidden", !(activePortal === "pshome" && state.pshomeLoggedIn));
+    $("btnPshomeLogout").classList.toggle("hidden", !(callSite === "pshome" && state.pshomeLoggedIn));
     const q = $("portalSearchInput").value.trim();
-    if (reset || q !== portalLastQuery) {
-      portalGamesBuffer = [];
-      portalSeenUrls = new Set();
-      portalUiPage = 1;
-      portalRemotePage = 1;
-      portalHasMore = true;
-      portalLastQuery = q;
+    const curSubCat = callSite === "pshome" ? pshomeSubCat : "";
+    const cached = !reset ? portalSiteCache[callSite] : null;
+    if (cached && cached.query === q && cached.subCat === curSubCat && cached.buffer.length > 0) {
+      portalGamesBuffer = cached.buffer.slice();
+      portalSeenUrls = new Set(cached.seenUrls);
+      portalRemotePage = cached.remotePage;
+      portalHasMore = cached.hasMore;
+      portalUiPage = cached.uiPage;
+      portalLastQuery = cached.query;
+      renderPortalBufferPage();
+      if (portalGamesBuffer.length < portalUiPage * getPortalPageSize() && portalHasMore) {
+        await goToPortalUiPage(portalUiPage);
+        if (callSeq === portalLoadSeq && activePortal === callSite) {
+          saveCurrentPortalState(callSite);
+        }
+      }
+      return;
     }
+    portalGamesBuffer = [];
+    portalSeenUrls = new Set();
+    portalUiPage = 1;
+    portalRemotePage = 1;
+    portalHasMore = true;
+    portalLastQuery = q;
+    if (reset) delete portalSiteCache[callSite];
     await goToPortalUiPage(portalUiPage);
+    if (callSeq === portalLoadSeq && activePortal === callSite) {
+      saveCurrentPortalState(callSite);
+    }
   }
 
   async function openPortalDetail(url, gameTitle = "") {
@@ -1962,7 +3341,7 @@
     if (!r.ok) { openModal(t("st_ERROR"), `<div style="color:var(--err)">${esc(localizeError(r.error))}</div>`); return; }
     const d = r.data;
     if (d.needsAuth) { closeModal(); showPshomeAuthModal(); return; }
-    const delDefault = $("chkPortalDeleteAfter").checked;
+    const delDefault = !!state.settings.autoDeleteAfterInstall;
     const allLinks = Array.isArray(d.links) ? d.links : [];
     const groupsMap = new Map();
     let hasMultiParts = false;
@@ -1988,10 +3367,10 @@
       const rows = entries.map(({ l, i }) => {
         const isTorrent = l.kind === "magnet" || l.kind === "torrent";
         const isPage = l.kind === "page";
-        return `<div class="portal-link-row">
-          <label class="chk-pill" style="flex:1;min-width:0;align-items:flex-start;gap:8px">
+        return `<div class="portal-link-row" data-plrow="${i}" title="${esc(t("dblclick_send_hint"))}">
+          <div class="portal-link-copy" style="flex:1;min-width:0;display:flex;align-items:flex-start;gap:8px;cursor:pointer">
             ${isPage ? "" : `<input type="checkbox" class="pl-chk" data-plidx="${i}" data-gidx="${gIdx}" checked style="margin-top:2px"/>`}
-            <div style="min-width:0">
+            <div style="min-width:0;flex:1">
               <div style="font-weight:700;word-break:break-word">${esc(l.label)}</div>
               <div class="meta-strip">
                 <span class="muted mono" style="font-size:10.3px">${esc(l.provider || "")}</span>
@@ -2000,11 +3379,11 @@
                 ${l.sizeHint ? `<span class="badge xs">${esc(l.sizeHint)}</span>` : ""}
               </div>
             </div>
-          </label>
-          <div style="display:flex;gap:5px;flex-shrink:0">
-            ${isTorrent ? `<button class="btn sm ok" data-st-idx="${i}">ST</button>` : ""}
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            ${isTorrent ? `<button class="btn sm ok" data-st-idx="${i}" title="${esc(t("rt_send_st"))}">STORM TORRENT</button>` : ""}
             <button class="btn sm primary" data-dl-idx="${i}">${esc(t("download"))}</button>
-            <button class="btn sm" data-ext-idx="${i}">↗</button>
+            <button class="icon-btn" data-ext-idx="${i}" title="${esc(t("tip_open_ext"))}">${SVG.ext}</button>
           </div>
         </div>`;
       }).join("");
@@ -2039,7 +3418,7 @@
     openModal(d.title || "PS4", `
       <div style="display:flex;gap:12px">
         ${d.coverUrl ? `<img src="${esc(proxyCover(activePortal, d.coverUrl))}" style="width:105px;border-radius:8px;object-fit:cover"/>` : ""}
-        <div style="display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;flex-direction:column;gap:6px">
           <div>${d.titleId ? `<span class="badge">${esc(d.titleId)}</span>` : ""} ${d.firmware ? `<span class="badge cyan">${esc(t("fw_short"))} ${esc(d.firmware)}+</span>` : ""} ${d.region ? `<span class="badge">${esc(d.region)}</span>` : ""}</div>
           <div class="muted" style="font-size:11.6px">${esc(d.languages)}</div>
           <div class="muted" style="font-size:11.2px">${esc(d.description)}</div>
@@ -2055,12 +3434,18 @@
       if (r2.ok) { toast("ok", `${t("rt_send_st")}: ${d.title}`); closeModal(); switchPage("downloads"); }
       else toast("err", r2.error);
     });
-    document.querySelectorAll("[data-dl-idx]").forEach(b => b.onclick = async () => {
-      const l = allLinks[Number(b.dataset.dlIdx)];
+    const launchPortalLink = async idx => {
+      const l = allLinks[idx];
+      if (!l) return;
       if (l.kind === "page") { ipc("open_auth_browser", { site: activePortal, url: l.url }); return; }
+      ensureAndroidBgService();
       await ipc("start_pipeline", { title: d.title, source: activePortal, items: [{ url: l.url, kind: l.kind, label: l.label }], deleteAfter: delDefault, autoInstall: true });
       closeModal();
       switchPage("downloads");
+    };
+    document.querySelectorAll("[data-dl-idx]").forEach(b => b.onclick = () => launchPortalLink(Number(b.dataset.dlIdx)));
+    document.querySelectorAll("[data-plrow]").forEach(row => {
+      bindDoubleAction(row, null, () => launchPortalLink(Number(row.dataset.plrow)));
     });
     document.querySelectorAll("[data-dl-group]").forEach(b => b.onclick = async () => {
       const entries = groupsArr[Number(b.dataset.dlGroup)] || [];
@@ -2073,25 +3458,46 @@
   }
 
   // ---------- Saves & Trophies (9 columns incl. Keystone) ----------
+  function renderSavesTable() {
+    const tb = $("savesTbody");
+    if (!tb) return;
+    if (!savesCache.length) { tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("empty_saves"))}</td></tr>`; return; }
+    tb.innerHTML = savesCache.map((s, i) => `
+      <tr data-sidx="${i}" title="${esc(t("dblclick_open_hint"))}">
+        <td class="c-center"><input type="checkbox" class="s-chk" data-idx="${i}"/></td>
+        <td class="c-center" data-label="${esc(t("col_cover"))}"><img class="pkg-icon" src="${esc(s.iconUrl)}" decoding="async" onerror="this.src='/assets/icon_128.png'"/></td>
+        <td class="col-title" data-label="${esc(t("col_game"))}"><b>${esc(s.gameTitle)}</b></td>
+        <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(s.titleId)}</td>
+        <td class="c-center" data-label="${esc(t("col_user"))}"><b>${esc(s.username)}</b><div class="muted mono" style="font-size:10.5px">${esc(s.accountId || "-")} (${esc(s.userId)})</div></td>
+        <td class="c-center" data-label="${esc(t("col_keystone"))}">${s.hasKeystone ? `<span class="badge xs ok" title="${esc(s.keystoneSha256 || "")}">${esc(t("ks_present"))}</span>` : `<span class="badge xs amber">${esc(t("ks_missing"))}</span>`}</td>
+        <td class="c-center mono" data-label="${esc(t("col_files"))}">${s.fileCount}</td>
+        <td class="c-center mono" data-label="${esc(t("col_size"))}">${fmtBytes(s.sizeBytes)}</td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_date"))}">${esc(fmtDt(s.modified))}</td>
+      </tr>`).join("");
+    tb.querySelectorAll("tr[data-sidx]").forEach(row => {
+      const idx = Number(row.dataset.sidx);
+      const sv = savesCache[idx];
+      bindDoubleAction(row, () => {
+        const ch = row.querySelector(".s-chk");
+        if (ch) ch.checked = !ch.checked;
+        row.classList.toggle("row-selected", !!(ch && ch.checked));
+      }, async () => {
+        if (!sv) return;
+        await runGuardedAction(`savebkp:${sv.titleId}:${sv.userId}`, async () => {
+          const r2 = await ipc("saves_backup", { saves: [sv], asZip: true, includeTrophies: $("chkIncludeTrophies").checked });
+          toast(r2.ok ? "ok" : "err", r2.ok ? r2.data.path : r2.error);
+        });
+      });
+    });
+  }
+
   async function loadSaves() {
     const tb = $("savesTbody");
     tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("msg_loading_saves"))}</td></tr>`;
     const r = await ipc("saves_list", {});
     if (!r.ok) { tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(r.error)}</td></tr>`; return; }
     savesCache = r.data || [];
-    if (!savesCache.length) { tb.innerHTML = `<tr><td colspan="9" class="empty-state">${esc(t("empty_saves"))}</td></tr>`; return; }
-    tb.innerHTML = savesCache.map((s, i) => `
-      <tr>
-        <td class="c-center"><input type="checkbox" class="s-chk" data-idx="${i}"/></td>
-        <td class="c-center"><img class="pkg-icon" src="${esc(s.iconUrl)}" onerror="this.src='/assets/icon_128.png'"/></td>
-        <td><b>${esc(s.gameTitle)}</b></td>
-        <td class="c-center mono">${esc(s.titleId)}</td>
-        <td class="c-center"><b>${esc(s.username)}</b><div class="muted mono" style="font-size:10.5px">${esc(s.accountId || "-")} (${esc(s.userId)})</div></td>
-        <td class="c-center">${s.hasKeystone ? `<span class="badge xs ok" title="${esc(s.keystoneSha256 || "")}">${esc(t("ks_present"))}</span>` : `<span class="badge xs amber">${esc(t("ks_missing"))}</span>`}</td>
-        <td class="c-center mono">${s.fileCount}</td>
-        <td class="c-center mono">${fmtBytes(s.sizeBytes)}</td>
-        <td class="c-center mono nowrap">${esc(fmtDt(s.modified))}</td>
-      </tr>`).join("");
+    renderSavesTable();
   }
 
   function selectedSaves(all = false) {
@@ -2099,53 +3505,141 @@
     return Array.from(document.querySelectorAll(".s-chk:checked")).map(c => savesCache[Number(c.dataset.idx)]).filter(Boolean);
   }
 
-  // ---------- Console, Power, Notify, Blocker, USB ----------
+  // ---------- Console, PC+PS4 Diagnostics Strip, Power, Notify, Blocker, USB ----------
+  function renderConsoleDiagStrip(diagOverride = null) {
+    if (diagOverride) lastDiagData = diagOverride;
+    const grid = $("consoleDiagGrid");
+    const fwBtn = $("btnFixFirewall");
+    if (!grid) return;
+    const d = lastDiagData;
+    const con = activeCon();
+    const httpPort = state.httpServerPort || telemetry.httpServerPort || 8899;
+
+    if (!d && !con) {
+      grid.innerHTML = `<span class="muted" style="grid-column:1/-1;font-size:11.4px">${esc(t("console_hint"))}</span>`;
+      if (fwBtn) fwBtn.classList.add("hidden");
+      return;
+    }
+
+    const pcLan = (d && d.pcLanIp) || "";
+    const pcPort = (d && d.pcHttpPort) || httpPort;
+    const pcHttpDisp = pcLan ? `${pcLan}:${pcPort}` : `${t("diag_untested")} (:${pcPort})`;
+    const fw = d && d.firewall;
+    const fwNeedsFix = !!(fw && fw.supported && (!fw.rulesPresent || !fw.publicProfileCovered));
+    if (fwBtn) fwBtn.classList.toggle("hidden", state.platform === "android" || !fwNeedsFix);
+
+    const fwBadge = !fw
+      ? `<span class="badge xs">${esc(t("diag_untested"))}</span>`
+      : (!fw.supported
+        ? `<span class="badge xs">N/A</span>`
+        : (fwNeedsFix
+          ? `<span class="badge xs amber" title="${esc(fw.summary || "")}">${esc(t("diag_fw_warn"))}</span>`
+          : `<span class="badge xs ok" title="${esc(fw.summary || "")}">${esc(t("diag_fw_ok"))}</span>`));
+
+    const probe = d && d.ps4ToPcProbe;
+    const probeBadge = !probe
+      ? `<span class="badge xs">${esc(t("diag_untested"))}</span>`
+      : (probe.reachable
+        ? `<span class="badge xs ok">${esc(t("diag_reachable"))} (${probe.rttMs || 0} ms)</span>`
+        : (!probe.supported
+          ? `<span class="badge xs">${esc(t("diag_untested"))}</span>`
+          : `<span class="badge xs err" title="${esc(probe.targetUrl || "")}">${esc(t("diag_blocked"))}</span>`));
+
+    const healthParts = [];
+    if (d && typeof d.hasGraphics === "boolean") {
+      healthParts.push(`<span class="badge xs ${d.hasGraphics ? "ok" : "err"}">${esc(d.hasGraphics ? t("diag_gfx_ok") : t("diag_gfx_err"))}</span>`);
+    }
+    if (d && typeof d.sandboxed === "boolean") {
+      healthParts.push(`<span class="badge xs ${d.sandboxed ? "amber" : "ok"}">${esc(d.sandboxed ? t("diag_sandboxed") : (d.jailbreakMethod ? `${t("diag_escaped")} (${d.jailbreakMethod})` : t("diag_escaped")))}</span>`);
+    }
+    if (d && typeof d.storageReadable === "boolean") {
+      healthParts.push(`<span class="badge xs ${d.storageReadable ? "ok" : "amber"}">${esc(d.storageReadable ? t("diag_storage_ok") : t("diag_storage_err"))}</span>`);
+    }
+    if (!healthParts.length) {
+      const activeSvcPort = con ? (con.stormActive ? 12813 : con.pkgflowActive ? 12801 : con.rpiActive ? 12800 : 0) : 0;
+      const fallbackLbl = activeSvcPort > 0
+        ? `${portLabel(con.bestTransport, state.settings.manualPort)}:${activeSvcPort}`
+        : t("diag_untested");
+      healthParts.push(`<span class="badge xs">${esc(fallbackLbl)}</span>`);
+    }
+
+    grid.innerHTML = `
+      <div class="diag-kv"><span class="k">${esc(t("diag_pc_http"))}</span><span class="v mono tabular">${esc(pcHttpDisp)}</span></div>
+      <div class="diag-kv"><span class="k">${esc(t("diag_firewall"))}</span><span class="v">${fwBadge}</span></div>
+      <div class="diag-kv"><span class="k">${esc(t("diag_ps4_to_pc"))}</span><span class="v">${probeBadge}</span></div>
+      <div class="diag-kv"><span class="k">${esc(t("diag_installer_health"))}</span><span class="v">${healthParts.join("")}</span></div>
+    `;
+  }
+
+  async function refreshConsoleDiagnostics(silent = false) {
+    const r = await ipc("run_diagnostics");
+    if (!r.ok) {
+      if (!silent) toast("err", r.error);
+      return null;
+    }
+    renderConsoleDiagStrip(r.data);
+    return r.data;
+  }
+
+  async function runRepairFirewall() {
+    const r = await ipc("repair_firewall");
+    if (r.ok) {
+      toast("ok", (r.data && r.data.message) || t("diag_fw_ok"));
+      refreshConsoleDiagnostics(true);
+    } else {
+      toast("err", r.error);
+    }
+  }
+
   async function discoverPs4() {
-    const card = $("consoleInfoCard");
-    card.innerHTML = `<span class="muted">${esc(t("msg_scanning"))}</span>`;
+    const grid = $("consoleDiagGrid");
+    if (grid) grid.innerHTML = `<span class="muted" style="grid-column:1/-1;font-size:11.4px">${esc(t("msg_scanning"))}</span>`;
     const r = await ipc("discover_consoles", {});
-    if (!r.ok || !(r.data || []).length) { card.innerHTML = `<span style="color:var(--amber)">${esc(t("msg_no_ps4"))}</span>`; return; }
-    card.innerHTML = (r.data || []).map(c => `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:3px 0;flex-wrap:wrap">
-        <div>
-          <b>${esc(c.model || "PS4")} | ${esc(c.ip)}</b>
-          <span class="badge cyan">${esc(t("fw_short"))} ${esc(c.firmware || "-")}</span>
-          <span class="badge ok">${esc(portLabel(c.bestTransport, 0))}:${c.bestPort}</span>
-          ${c.cpuTempC >= 0 ? `<span class="badge ${tempCls(c.cpuTempC)}">${esc(t("temp_apu"))} ${c.cpuTempC}C</span>` : ""}
-          ${c.ftpActive ? '<span class="badge">FTP 2121</span>' : ""}
-          ${c.payloadActive ? '<span class="badge amber">9090</span>' : ""}
-        </div>
-        <div class="muted mono">${c.storageFreeGb} / ${c.storageTotalGb} ${esc(t("unit_gb"))} | ${c.latencyMs} ms</div>
-      </div>`).join("");
+    if (!r.ok || !(r.data || []).length) {
+      if (grid) grid.innerHTML = `<span style="grid-column:1/-1;color:var(--amber);font-size:11.4px">${esc(t("msg_no_ps4"))}</span>`;
+      return;
+    }
+    const first = r.data[0];
+    toast("ok", `${first.model || "PS4"} (${first.ip}) - ${first.latencyMs} ms`);
     renderVolumesBox();
+    await refreshConsoleDiagnostics(true);
     loadConsoleApps();
   }
 
-  async function loadConsoleApps() {
+  function renderConsoleApps(apps) {
     const tb = $("appsTbody");
-    const r = await ipc("console_apps", {});
-    if (!r.ok) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(r.error)}</td></tr>`; return; }
-    const apps = (r.data && r.data.apps) || [];
-    tb.innerHTML = apps.map(a => {
+    if (!tb) return;
+    const list = Array.isArray(apps) ? apps : [];
+    tb.innerHTML = list.map(a => {
       const tid = a.titleId || a.title_id || "";
-      return `<tr>
-        <td><b>${esc(a.title)}</b>${a.hasPatch ? ` <span class="badge xs cyan">PATCH</span>` : ""}</td>
-        <td class="c-center mono">${esc(tid)}</td>
-        <td class="c-center mono">${esc(a.version || "1.00")}</td>
-        <td class="c-center"><span class="badge">${esc(a.storage || "internal")}</span></td>
-        <td class="c-center mono">${fmtBytes(a.sizeBytes || a.size || 0)}</td>
-        <td class="c-center nowrap">
+      return `<tr data-atid="${esc(tid)}" title="${esc(t("dblclick_open_hint"))}">
+        <td class="col-title" data-label="${esc(t("col_game"))}"><b>${esc(a.title)}</b>${a.hasPatch ? ` <span class="badge xs cyan">PATCH</span>` : ""}</td>
+        <td class="c-center mono" data-label="${esc(t("col_tid_only"))}">${esc(tid)}</td>
+        <td class="c-center mono" data-label="${esc(t("col_ver"))}">${esc(a.version || "1.00")}</td>
+        <td class="c-center" data-label="${esc(t("col_storage"))}"><span class="badge">${esc(a.storage || "internal")}</span></td>
+        <td class="c-center mono" data-label="${esc(t("col_size"))}">${fmtBytes(a.sizeBytes || a.size || 0)}</td>
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><div class="act-row">
           <button class="btn xs ok" data-claunch="${esc(tid)}">${esc(t("btn_launch"))}</button>
           <button class="btn xs warn" data-ckill="${esc(tid)}">${esc(t("btn_kill_app"))}</button>
           <button class="btn xs" data-cdump="${esc(tid)}">${esc(t("btn_dump_app"))}</button>
           <button class="btn xs" data-cren="${esc(tid)}" data-cname="${esc(a.title)}">${esc(t("rename_game"))}</button>
           <button class="btn xs danger" data-cdel="${esc(tid)}">${esc(t("btn_delete"))}</button>
-        </td>
+        </div></td>
       </tr>`;
     }).join("") || `<tr><td colspan="6" class="empty-state">${esc(t("empty_apps"))}</td></tr>`;
-    tb.querySelectorAll("[data-claunch]").forEach(b => b.onclick = async () => {
-      const r2 = await ipc("console_launch_app", { titleId: b.dataset.claunch });
-      toast(r2.ok ? "ok" : "err", r2.ok ? `${t("msg_launched")} ${b.dataset.claunch}` : r2.error);
+    const launchApp = async tid => {
+      if (!tid) return;
+      await runGuardedAction(`launch:${tid}`, async () => {
+        const r2 = await ipc("console_launch_app", { titleId: tid });
+        toast(r2.ok ? "ok" : "err", r2.ok ? `${t("msg_launched")} ${tid}` : r2.error);
+      });
+    };
+    tb.querySelectorAll("[data-claunch]").forEach(b => b.onclick = () => launchApp(b.dataset.claunch));
+    tb.querySelectorAll("tr[data-atid]").forEach(row => {
+      bindDoubleAction(row, () => {
+        tb.querySelectorAll("tr.row-selected").forEach(r => r.classList.remove("row-selected"));
+        row.classList.add("row-selected");
+      }, () => launchApp(row.dataset.atid));
     });
     tb.querySelectorAll("[data-ckill]").forEach(b => b.onclick = async () => {
       const r2 = await ipc("console_kill_app", { titleId: b.dataset.ckill });
@@ -2172,6 +3666,16 @@
     });
   }
 
+  async function loadConsoleApps() {
+    const tb = $("appsTbody");
+    const r = await ipc("console_apps", {});
+    if (!r.ok) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(r.error)}</td></tr>`; return; }
+    const apps = (r.data && r.data.apps) || [];
+    state.installedApps = apps;
+    consoleAppsLoadedAt = Date.now();
+    renderConsoleApps(apps);
+  }
+
   function confirmPower(mode, msgKey) {
     openModal(t("nav_console"), `<div style="text-align:center;font-size:13.2px">${esc(t(msgKey))}</div>`, [
       { label: t("cancel"), onClick: closeModal },
@@ -2196,8 +3700,17 @@
     if (!selectedUsbDrive || !usbDrivesCache.some(d => d.path === selectedUsbDrive)) {
       selectedUsbDrive = usbDrivesCache[0].path;
     }
-    box.innerHTML = usbDrivesCache.map(d => `<button class="btn xs ${d.path === selectedUsbDrive ? "active-toggle" : ""}" style="margin:2px" data-usb="${esc(d.path)}">${esc(d.path)} ${esc(d.label || "")} (${esc(d.fsType)} | ${fmtBytes(d.freeBytes)})</button>`).join("");
-    box.querySelectorAll("[data-usb]").forEach(b => b.onclick = () => { selectedUsbDrive = b.dataset.usb; refreshUsbDrives(); });
+    box.innerHTML = usbDrivesCache.map(d => `<button type="button" class="hyp-opt-btn ${d.path === selectedUsbDrive ? "active" : ""}" data-usb="${esc(d.path)}" title="${esc(t("dblclick_open_hint"))}">${esc(d.path)} ${esc(d.label || "")} (${esc(d.fsType)} | ${fmtBytes(d.freeBytes)})</button>`).join("");
+    box.querySelectorAll("[data-usb]").forEach(b => {
+      bindDoubleAction(b, () => {
+        selectedUsbDrive = b.dataset.usb;
+        box.querySelectorAll("[data-usb]").forEach(el => el.classList.toggle("active", el.dataset.usb === selectedUsbDrive));
+      }, () => {
+        selectedUsbDrive = b.dataset.usb;
+        box.querySelectorAll("[data-usb]").forEach(el => el.classList.toggle("active", el.dataset.usb === selectedUsbDrive));
+        ipc("open_path", { path: b.dataset.usb });
+      }, true);
+    });
   }
 
   // ---------- Canonical Update Modal (STORM LIMITS 1-to-1) ----------
@@ -2281,9 +3794,9 @@
     $("updBtnPage").onclick = () => ipc("open_external", { url: u.htmlUrl });
   }
 
-  // ---------- Canonical Settings & About (STORM HYPER VELVET 2.0.0 - Law 66 3x2 KPI Grid) ----------
+  // ---------- Canonical Settings & About (STORM MONOLITH - Law 66 KPI Grid) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.5.0";
+    const ver = state.version || "2.6.0";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     $("aboutVer").textContent = ver;
@@ -2293,8 +3806,9 @@
       [t("about_engine"), isAndroid ? "Rust + Android WebView" : "Rust + WebView2", false],
       [t("about_mode"), modeLabel, false],
       [t("about_security"), isAndroid ? "Android Sandbox + .bak" : "Windows DPAPI + .bak", false],
-      [t("ft_http"), `${state.httpServerPort || telemetry.httpServerPort || 0} (${telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-"})`, true],
-    ].map(([k, v, mono]) => `<div class="about-sys-row hv-facet-field"><span class="about-sys-lbl hv-field-label">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
+      [tr("about_design_system", "Design system"), "STORM MONOLITH", false],
+      [t("ft_http"), `${state.httpServerPort || telemetry.httpServerPort || 0} (${telemetry.ramMb ? `${telemetry.ramMb} ${t("unit_mb")}` : "-"})`, true, true],
+    ].map(([k, v, mono, full]) => `<div class="about-sys-row hv-facet-field"${full ? ' style="grid-column:1 / -1"' : ""}><span class="about-sys-lbl hv-field-label">${esc(k)}</span><span class="about-sys-val${mono ? " mono" : ""}">${esc(v)}</span></div>`).join("");
   }
 
   function renderSettingsControls() {
@@ -2304,8 +3818,19 @@
     const autoLabel = osPack ? `${t("lang_auto")} - ${osPack.name}` : t("lang_auto");
     const langOpts = [{ value: "auto", label: autoLabel }].concat(window.StormI18n.LANGS.map(l => ({ value: l.code, label: l.name })));
     renderDropdown("setLang", langOpts, s.language || "auto", v => {
-      s.language = v;
+      state.settings.language = v;
       applyThemeSettings(); renderQueue(); renderPipeline(); renderSettingsControls();
+      if (activePage === "rutracker" && rtHitsCache.length > 0) renderRuTrackerPage();
+      if (activePage === "portals") {
+        if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
+        else if (portalGamesBuffer.length > 0) renderPortalBufferPage();
+      }
+      if (Array.isArray(state.installedApps) && state.installedApps.length > 0) renderConsoleApps(state.installedApps);
+      if (savesCache.length > 0) renderSavesTable();
+      if (goldhenCache.length > 0) renderGoldhenTable();
+      if (ghRepoCache.length > 0) renderGhRepo();
+      renderStormBgSectionDropdown();
+      if (activePage === "console" && activeConsoleTab === "ghhub") loadStormBgDaemonStatus();
       ipc("save_settings", { language: v });
       if (window.StormTour && window.StormTour.isActive()) window.StormTour.renderStep();
     });
@@ -2318,18 +3843,18 @@
     ];
     const curScale = s.uiScaleMode === "auto" ? "auto" : String(s.uiScale || 100);
     renderDropdown("setScale", scaleOpts, curScale, v => {
-      if (v === "auto") { s.uiScaleMode = "auto"; s.uiScale = 100; }
-      else { s.uiScaleMode = "manual"; s.uiScale = Number(v); }
+      if (v === "auto") { state.settings.uiScaleMode = "auto"; state.settings.uiScale = 100; }
+      else { state.settings.uiScaleMode = "manual"; state.settings.uiScale = Number(v); }
       applyThemeSettings();
-      ipc("save_settings", { uiScaleMode: s.uiScaleMode, uiScale: s.uiScale });
+      ipc("save_settings", { uiScaleMode: state.settings.uiScaleMode, uiScale: state.settings.uiScale });
     });
 
-    // 13 canonical non-translatable ALL CAPS STORM HYPERION 2026 theme tiles (Uniform 3-Line Auto-Sizing Grid)
+    // 13 canonical non-translatable ALL CAPS STORM MONOLITH theme tiles (Uniform 3-Line Auto-Sizing Grid)
     const tc = $("themeChips");
     const curTheme = normalizeTheme(s.theme);
     tc.innerHTML = THEMES.map(([id, label, pal]) => `<button type="button" class="hv-facet-field hv-icon-tile theme-chip ${curTheme === id ? "selected active" : ""}" data-theme="${id}"><span class="theme-swatch" style="background:${pal.bg2}"></span><span class="hv-icon-label-slot"><span class="hv-icon-label">${label}</span></span></button>`).join("");
     tc.querySelectorAll("[data-theme]").forEach(b => {
-      b.onclick = () => { s.theme = b.dataset.theme; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { theme: s.theme }); };
+      b.onclick = () => { state.settings.theme = b.dataset.theme; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { theme: state.settings.theme }); };
       b.onpointerenter = () => updateAppearancePreview({ theme: b.dataset.theme });
       b.onfocus = () => updateAppearancePreview({ theme: b.dataset.theme });
       b.onpointerleave = () => updateAppearancePreview(null);
@@ -2345,7 +3870,7 @@
     const curAcc = normalizeAccent(s.accent);
     ad.innerHTML = ACCENTS.map(c => `<button type="button" class="accent-dot ${curAcc === c ? "active" : ""}" style="background:${c}" data-acc="${c}" title="${c}"></button>`).join("");
     ad.querySelectorAll("[data-acc]").forEach(el => {
-      el.onclick = () => { s.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: s.accent }); };
+      el.onclick = () => { state.settings.accent = el.dataset.acc; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { accent: state.settings.accent }); };
       el.onpointerenter = () => updateAppearancePreview({ accent: el.dataset.acc });
       el.onfocus = () => updateAppearancePreview({ accent: el.dataset.acc });
       el.onpointerleave = () => updateAppearancePreview(null);
@@ -2357,7 +3882,7 @@
     const activeFontId = normalizeFont(s.font);
     fp.innerHTML = FONTS.map(f => `<button type="button" class="hv-facet-field hv-icon-tile font-pill ${activeFontId === f.id ? "selected active" : ""}" style="font-family:${esc(f.family)}" data-font="${esc(f.id)}"><span class="hv-icon-label-slot"><span class="hv-icon-label" style="font-family:${esc(f.family)}">${esc(f.label)}</span></span></button>`).join("");
     fp.querySelectorAll("[data-font]").forEach(b => {
-      b.onclick = () => { s.font = b.dataset.font; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { font: s.font }); };
+      b.onclick = () => { state.settings.font = b.dataset.font; applyThemeSettings(); renderSettingsControls(); ipc("save_settings", { font: state.settings.font }); };
       b.onpointerenter = () => updateAppearancePreview({ font: b.dataset.font });
       b.onfocus = () => updateAppearancePreview({ font: b.dataset.font });
       b.onpointerleave = () => updateAppearancePreview(null);
@@ -2368,6 +3893,45 @@
       if (!fp._hvObserved) { fp._hvObserved = true; window.StormUniformIconGrid.observe(fp, { maxLines: 3, minContentWidth: 96 }); }
     }
 
+    // STORM MONOLITH: Navigation Structure (5), Layout View (4), Icon Pack (5)
+    const nsEl = $("navStructureGrid");
+    if (nsEl) {
+      const curNs = normalizeNavStruct(s.navStructure);
+      nsEl.innerHTML = NAV_STRUCTS.map(n => `<button type="button" class="hyp-opt-btn ${curNs === n.id ? "active" : ""}" data-ns="${n.id}">${esc(t(n.key))}</button>`).join("");
+      nsEl.querySelectorAll("[data-ns]").forEach(b => b.onclick = () => {
+        state.settings.navStructure = b.dataset.ns;
+        applyThemeSettings(); renderSettingsControls();
+        ipc("save_settings", { navStructure: state.settings.navStructure });
+      });
+    }
+    const lvEl = $("layoutViewGrid");
+    if (lvEl) {
+      const curLv = normalizeLayoutView(s.layoutView);
+      lvEl.innerHTML = LAYOUT_VIEWS.map(v => `<button type="button" class="hyp-opt-btn ${curLv === v.id ? "active" : ""}" data-lv="${v.id}">${esc(t(v.key))}</button>`).join("");
+      lvEl.querySelectorAll("[data-lv]").forEach(b => b.onclick = () => {
+        state.settings.layoutView = b.dataset.lv;
+        applyThemeSettings(); renderSettingsControls();
+        ipc("save_settings", { layoutView: state.settings.layoutView });
+      });
+    }
+    const ipEl = $("iconPackGrid");
+    if (ipEl) {
+      const curIp = normalizeIconPack(s.iconPack);
+      ipEl.innerHTML = ICON_PACKS.map(p => `<button type="button" class="hyp-opt-btn ${curIp === p.id ? "active" : ""}" data-ip="${p.id}">${esc(t(p.key))}</button>`).join("");
+      ipEl.querySelectorAll("[data-ip]").forEach(b => b.onclick = () => {
+        state.settings.iconPack = b.dataset.ip;
+        applyThemeSettings(); renderSettingsControls();
+        ipc("save_settings", { iconPack: state.settings.iconPack });
+      });
+    }
+    if ($("chkIconOnlyNav")) $("chkIconOnlyNav").checked = !!s.iconOnlyNav;
+    if ($("chkReducedMotion")) $("chkReducedMotion").checked = !!s.reducedMotion;
+    const rawBlur = s.glassBlur;
+    const parsedBlur = (rawBlur === null || rawBlur === undefined || rawBlur === "") ? NaN : Number(rawBlur);
+    const glassBlur = Math.max(0, Math.min(28, Number.isFinite(parsedBlur) ? Math.round(parsedBlur) : 18));
+    if ($("setGlassEnabled")) $("setGlassEnabled").checked = s.glassEnabled !== false;
+    if ($("setDotGridEnabled")) $("setDotGridEnabled").checked = s.dotGridEnabled !== false;
+
     renderDropdown("ddTransportWrap", [
       { value: "auto", label: t("auto_transport") },
       { value: "storm", label: "STORM (12813)" },
@@ -2375,14 +3939,14 @@
       { value: "rpi", label: "RPI (12800)" },
       { value: "payload", label: "Payload (9090)" },
       { value: "manual", label: t("manual_transport") },
-    ], s.transportMode || "auto", v => { s.transportMode = v; renderQueue(); ipc("save_settings", { transportMode: v }); });
+    ], s.transportMode || "auto", v => { state.settings.transportMode = v; renderQueue(); ipc("save_settings", { transportMode: v }); });
 
     renderDropdown("ddPostQueueWrap", [
       { value: "none", label: t("pq_none") },
       { value: "notify_tv", label: t("pq_notify_tv") },
       { value: "ps4_rest", label: t("pq_ps4_rest") },
       { value: "pc_sleep", label: t("pq_pc_sleep") },
-    ], s.postQueueAction || "none", v => { s.postQueueAction = v; ipc("save_settings", { postQueueAction: v }); });
+    ], s.postQueueAction || "none", v => { state.settings.postQueueAction = v; ipc("save_settings", { postQueueAction: v }); });
 
     renderDropdown("ddSortWrap", [
       { value: "default", label: t("sort_default") }, { value: "title", label: t("sort_title") },
@@ -2392,21 +3956,21 @@
 
     renderDropdown("ddProfileWrap", [
       { value: "turbo", label: t("prof_turbo") }, { value: "balanced", label: t("prof_balanced") }, { value: "eco", label: t("prof_eco") },
-    ], s.extractProfile || "turbo", v => { s.extractProfile = v; ipc("save_settings", { extractProfile: v }); });
+    ], s.extractProfile || "turbo", v => { state.settings.extractProfile = v; ipc("save_settings", { extractProfile: v }); });
 
     renderDropdown("ddUpdMirrorWrap", [
       { value: "github", label: "GitHub" }, { value: "sgw", label: "STORM GAMES WORLD" },
-    ], s.updateMirror || "github", v => { s.updateMirror = v; ipc("save_settings", { updateMirror: v }); });
+    ], s.updateMirror || "github", v => { state.settings.updateMirror = v; ipc("save_settings", { updateMirror: v }); });
 
     const fwOpts = (state.firmwares || []).map(f => ({ value: f, label: `${t("fw_short")} ${f}` }));
-    renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("target_fw_lbl"), "", { cols: 3 });
-    renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { s.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("fw_lbl"), "", { cols: 3 });
+    renderDropdown("ddBpFwWrap", fwOpts, s.myFirmware || "9.00", v => { state.settings.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("target_fw_lbl"), "", { cols: 3 });
+    renderDropdown("ddMyFwWrap", fwOpts, s.myFirmware || "9.00", v => { state.settings.myFirmware = v; ipc("save_settings", { myFirmware: v }); }, t("fw_lbl"), "", { cols: 3 });
     renderDropdown("ddTorrentModeWrap", [
       { value: "auto", label: t("st_mode_auto") },
       { value: "storm_torrent", label: t("st_mode_st") },
       { value: "builtin", label: t("st_mode_builtin") },
       { value: "qbittorrent", label: t("st_mode_qbit") },
-    ], s.torrentClientMode || "auto", v => { s.torrentClientMode = v; ipc("save_settings", { torrentClientMode: v }); }, t("st_mode_lbl"));
+    ], s.torrentClientMode || "auto", v => { state.settings.torrentClientMode = v; ipc("save_settings", { torrentClientMode: v }); }, t("st_mode_lbl"));
 
     const myFws = new Set(s.myBackportFirmwares || ["5.05", "6.72", "9.00", "11.00"]);
     const allFws = (state.firmwares && state.firmwares.length) ? state.firmwares : ["5.05", "6.72", "7.02", "7.55", "9.00", "10.00", "11.00", "11.50", "12.00", "13.00", "14.00", "14.05"];
@@ -2416,45 +3980,45 @@
     bpChips.querySelectorAll("[data-myfw]").forEach(b => b.onclick = () => {
       if (myFws.has(b.dataset.myfw)) myFws.delete(b.dataset.myfw); else myFws.add(b.dataset.myfw);
       const arr = Array.from(myFws);
-      s.myBackportFirmwares = arr;
+      state.settings.myBackportFirmwares = arr;
       renderSettingsControls();
       ipc("save_settings", { myBackportFirmwares: arr });
     });
 
-    const fanEl = $("rngFanThreshold");
-    if (fanEl) { fanEl.value = s.fanThresholdC || 70; updateRangePct(fanEl); $("lblFanVal").textContent = `${s.fanThresholdC || 70} C`; }
-    const connsEl = $("rngConns");
-    connsEl.value = s.httpConnections || 16; updateRangePct(connsEl);
-    $("lblConnsVal").textContent = String(s.httpConnections || 16);
-    const bpEl = $("rngBpMaxMb");
-    bpEl.value = s.autoBackportMaxMb || 25; updateRangePct(bpEl);
-    $("lblBpMaxMbVal").textContent = String(s.autoBackportMaxMb || 25);
-    const concEl = $("rngConcurrent");
-    concEl.value = s.concurrentInstalls || 1; updateRangePct(concEl);
-    $("lblConcurrentVal").textContent = String(s.concurrentInstalls || 1);
+    const setRangeSafe = (id, val, lblId, suffix = "") => {
+      const el = $(id);
+      if (!el || document.activeElement === el) return;
+      el.value = String(val);
+      updateRangePct(el);
+      if (lblId && $(lblId)) $(lblId).textContent = `${val}${suffix}`;
+    };
+    setRangeSafe("setGlassBlur", glassBlur, "valGlassBlur", "px");
+    setRangeSafe("rngFanThreshold", s.fanThresholdC || 70, "lblFanVal", " C");
+    setRangeSafe("rngConns", s.httpConnections || 16, "lblConnsVal");
+    setRangeSafe("rngBpMaxMb", s.autoBackportMaxMb || 25, "lblBpMaxMbVal");
+    setRangeSafe("rngConcurrent", s.concurrentInstalls || 1, "lblConcurrentVal");
+    syncAllRangePcts();
 
     const setValSafe = (id, val) => {
       const el = $(id);
       if (el && document.activeElement !== el) el.value = val;
     };
-    setValSafe("manualPortInput", s.manualPort > 0 ? String(s.manualPort) : "");
     setValSafe("setManualPort", String(s.manualPort || 0));
     setValSafe("setFtpPort", String(s.manualFtpPort || 2121));
     setValSafe("setPayloadPort", String(s.manualPayloadPort || 9090));
-    $("chkCloseToTray").checked = s.closeToTray !== false;
+    if ($("chkCloseToTray")) $("chkCloseToTray").checked = s.closeToTray !== false;
     if ($("chkAutoCheckUpdates")) $("chkAutoCheckUpdates").checked = s.autoCheckUpdates !== false;
     if ($("chkEcosystemSync")) $("chkEcosystemSync").checked = s.ecosystemSync !== false;
+    if ($("chkAutoDeleteAfter")) $("chkAutoDeleteAfter").checked = !!s.autoDeleteAfterInstall;
     if ($("sysDataDirLine")) {
       const dd = state.dataDir || s.downloadDir || "";
       const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
       $("sysDataDirLine").textContent = `${t("about_data_dir")}: ${dd} (${modeLabel})`;
     }
-    $("chkOverwrite").checked = !!s.overwriteInstalled;
-    $("chkSetOverwrite").checked = !!s.overwriteInstalled;
-    $("chkHidePinned").checked = !!s.hidePinned;
-    $("chkAutoBackport").checked = s.autoBackportSmall !== false;
-    $("chkSetAutoBp").checked = s.autoBackportSmall !== false;
-    $("chkAutoBackup").checked = !!s.autoBackupEnabled;
+    if ($("chkSetOverwrite")) $("chkSetOverwrite").checked = !!s.overwriteInstalled;
+    if ($("chkHidePinned")) $("chkHidePinned").checked = !!s.hidePinned;
+    if ($("chkSetAutoBp")) $("chkSetAutoBp").checked = s.autoBackportSmall !== false;
+    if ($("chkAutoBackup")) $("chkAutoBackup").checked = !!s.autoBackupEnabled;
     setValSafe("autoBackupInterval", String(s.autoBackupIntervalMin || 60));
     setValSafe("setDlDir", s.downloadDir || "");
     setValSafe("setExDir", s.extractDir || "");
@@ -2470,7 +4034,9 @@
     setValSafe("setQbitUser", s.qbitUsername || "");
     setValSafe("setTorznabUrl", s.torznabUrl || "");
     setValSafe("setTorznabKey", s.torznabApiKey || "");
-    $("logsPre").textContent = (state.logs || []).join("\n");
+    if ($("logsPre")) $("logsPre").textContent = (state.logs || []).join("\n");
+    if ($("ghBinPortBadge")) $("ghBinPortBadge").textContent = String(s.manualPayloadPort || 9090);
+    updateSenderFlagsBadge();
     if (activeSettingsTab === "about") renderAboutTab();
   }
 
@@ -2501,8 +4067,16 @@
   let queuedNewState = null;
 
   function applyStateImmediate(newState) {
+    if (!newState || typeof newState !== "object" || !newState.settings) return;
     const prevChecked = new Set(Array.from(document.querySelectorAll(".q-chk:checked")).map(c => c.dataset.id));
     state = newState;
+    if (state.settings.glassBlur === undefined || state.settings.glassBlur === null) state.settings.glassBlur = 18;
+    else {
+      const gb = Number(state.settings.glassBlur);
+      state.settings.glassBlur = Math.max(0, Math.min(28, Number.isFinite(gb) ? Math.round(gb) : 18));
+    }
+    if (typeof state.settings.glassEnabled !== "boolean") state.settings.glassEnabled = true;
+    if (typeof state.settings.dotGridEnabled !== "boolean") state.settings.dotGridEnabled = true;
     if (typeof state.settings.groupByGame === "boolean") groupByGame = state.settings.groupByGame;
     const settingsSig = JSON.stringify([
       state.settings,
@@ -2510,15 +4084,18 @@
       state.osLanguage,
       state.pshomeLoggedIn,
       state.rutrackerHasAuth,
-      state.rutrackerIndexCount,
     ]);
     const settingsChanged = settingsSig !== lastSettingsSig;
     if (settingsChanged) {
       lastSettingsSig = settingsSig;
       applyThemeSettings();
       renderSettingsControls();
-    } else if ($("logsPre")) {
-      $("logsPre").textContent = (state.logs || []).join("\n");
+    } else {
+      if ($("logsPre")) $("logsPre").textContent = (state.logs || []).join("\n");
+      if ($("rtStatusBadge") && !rtIsLive) {
+        const cnt = Number(rtIndexTotal || state.rutrackerIndexCount || 0);
+        $("rtStatusBadge").textContent = `${t("rt_status_index")}: ${cnt}`;
+      }
     }
     renderQueue();
     if (prevChecked.size > 0) {
@@ -2528,6 +4105,7 @@
     }
     renderPipeline();
     renderVolumesBox();
+    if (activePage === "console" && activeConsoleTab === "apps") renderConsoleDiagStrip();
     drawSpeedChart();
     if (window.StormRemotePlay) window.StormRemotePlay.onStateUpdate(state);
     if (!autoTourPrompted && state.settings && state.settings.tourCompleted === false) {
@@ -2555,7 +4133,11 @@
     const clamped = Math.max(SB_MIN_W, Math.min(SB_MAX_W, Math.round(Number(px) || SB_DEF_W)));
     document.documentElement.style.setProperty("--sb-w", `${clamped}px`);
     if (persist) {
-      try { localStorage.setItem("storm_sidebar_w", String(clamped)); } catch (_) {}
+      try {
+        localStorage.setItem("storm_sidebar_w", String(clamped));
+      } catch (err) {
+        console.debug("[App:sidebarWidthSave]", err);
+      }
     }
     return clamped;
   }
@@ -2563,7 +4145,9 @@
     const savedW = Number(localStorage.getItem("storm_sidebar_w"));
     if (savedW >= SB_MIN_W && savedW <= SB_MAX_W) setSidebarWidth(savedW, false);
     else setSidebarWidth(SB_DEF_W, false);
-  } catch (_) {}
+  } catch (err) {
+    console.debug("[App:sidebarWidthLoad]", err);
+  }
   const sbResizer = $("sidebarResizer");
   if (sbResizer) {
     let dragging = false;
@@ -2577,7 +4161,11 @@
       startX = ev.clientX;
       startW = sb.getBoundingClientRect().width;
       document.body.classList.add("sidebar-resizing");
-      try { sbResizer.setPointerCapture(ev.pointerId); } catch (_) {}
+      try {
+        sbResizer.setPointerCapture(ev.pointerId);
+      } catch (err) {
+        console.debug("[App:sidebarPointerCapture]", err);
+      }
       ev.preventDefault();
     });
     window.addEventListener("pointermove", ev => {
@@ -2600,11 +4188,23 @@
     });
   }
   $("btnToggleSidebar").onclick = () => {
-    state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
-    document.body.classList.toggle("sidebar-collapsed", state.settings.sidebarCollapsed);
-    ipc("save_settings", { sidebarCollapsed: state.settings.sidebarCollapsed });
+    if (window.innerWidth <= 860) {
+      setMobileDrawer(!mobileDrawerOpen);
+      renderMobileBottomNav();
+      return;
+    }
+    if (state.settings.iconOnlyNav) {
+      state.settings.iconOnlyNav = false;
+      state.settings.sidebarCollapsed = false;
+      if ($("chkIconOnlyNav")) $("chkIconOnlyNav").checked = false;
+    } else {
+      state.settings.sidebarCollapsed = !state.settings.sidebarCollapsed;
+    }
+    document.body.classList.toggle("sidebar-collapsed", !!(state.settings.sidebarCollapsed || state.settings.iconOnlyNav));
+    ipc("save_settings", { sidebarCollapsed: state.settings.sidebarCollapsed, iconOnlyNav: !!state.settings.iconOnlyNav });
     setTimeout(() => {
       drawSpeedChart();
+      syncSnapMaxRect();
       if (activePage === "rutracker") renderRuTrackerPage();
       if (activePage === "portals") {
         if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
@@ -2612,13 +4212,32 @@
       }
     }, 30);
   };
+  if ($("sidebarScrim")) $("sidebarScrim").onclick = () => { setMobileDrawer(false); renderMobileBottomNav(); };
+  if ($("btnCmdPalette")) $("btnCmdPalette").onclick = openCmdPalette;
+  if ($("cmdPaletteOverlay")) $("cmdPaletteOverlay").onclick = e => { if (e.target === $("cmdPaletteOverlay")) closeCmdPalette(); };
+  if ($("cmdPaletteInput")) {
+    $("cmdPaletteInput").oninput = () => { cmdPaletteSelectedIdx = 0; renderCmdPalette(); };
+    $("cmdPaletteInput").onkeydown = e => {
+      const items = getCmdPaletteItems($("cmdPaletteInput").value);
+      if (e.key === "ArrowDown") { e.preventDefault(); cmdPaletteSelectedIdx = (cmdPaletteSelectedIdx + 1) % Math.max(1, items.length); renderCmdPalette(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); cmdPaletteSelectedIdx = (cmdPaletteSelectedIdx - 1 + Math.max(1, items.length)) % Math.max(1, items.length); renderCmdPalette(); }
+      else if (e.key === "Enter" && items[cmdPaletteSelectedIdx]) { e.preventDefault(); const fn = items[cmdPaletteSelectedIdx].run; closeCmdPalette(); if (fn) fn(); }
+    };
+  }
+  if ($("senderActiveFlagsBadge")) $("senderActiveFlagsBadge").onclick = () => { switchPage("settings"); switchSettingsTab("network"); };
+  if ($("ghBinPortBadge")) $("ghBinPortBadge").onclick = () => { switchPage("settings"); switchSettingsTab("network"); };
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 860 && mobileDrawerOpen) setMobileDrawer(false);
+    syncSnapMaxRect();
+  });
+  window.addEventListener("dragover", e => { e.preventDefault(); });
+  window.addEventListener("drop", e => { e.preventDefault(); });
   $("tbDrag").onmousedown = () => sendWindowCmd("drag");
   document.querySelectorAll("[data-resize]").forEach(el => el.onmousedown = () => sendWindowCmd(el.dataset.resize));
   $("btnMin").onclick = () => sendWindowCmd("minimize");
   $("btnMax").onclick = () => sendWindowCmd("maximize");
   $("btnClose").onclick = () => sendWindowCmd("close");
-  $("btnStartTour").onclick = startTour;
-  $("btnOpenRefGuide").onclick = openGuidePage;
+  if ($("btnStartTour")) $("btnStartTour").onclick = startTour;
 
   $("btnSyncInstalled").onclick = async () => {
     const r = await ipc("sync_installed_apps");
@@ -2632,7 +4251,7 @@
 
   $("btnAddPkg").onclick = () => ipc("pick_files", { mode: "pkg" });
   $("btnAddFolder").onclick = () => ipc("pick_folder", { target: "pkgs" });
-  $("queueSearchInput").oninput = e => { queueSearch = e.target.value; renderQueue(); };
+  $("queueSearchInput").oninput = debounce(e => { queueSearch = e.target.value; renderQueue(); }, 120);
   $("btnToggleGroup").onclick = () => {
     groupByGame = !groupByGame; state.settings.groupByGame = groupByGame;
     applyThemeSettings(); renderQueue(); ipc("save_settings", { groupByGame });
@@ -2642,23 +4261,56 @@
   $("btnSortDir").onclick = () => { sortAsc = !sortAsc; applyThemeSettings(); renderQueue(); };
   $("chkHidePinned").onchange = e => { state.settings.hidePinned = e.target.checked; renderQueue(); ipc("save_settings", { hidePinned: e.target.checked }); };
   $("btnColumnsModal").onclick = openColumnsModal;
-  $("manualPortInput").onchange = e => {
-    const val = Math.max(0, Math.min(65535, Number(e.target.value || 0)));
-    state.settings.manualPort = val;
-    if (val > 0) state.settings.transportMode = "manual";
-    ipc("save_settings", { manualPort: val, transportMode: state.settings.transportMode });
-  };
-  $("chkOverwrite").onchange = e => { state.settings.overwriteInstalled = e.target.checked; $("chkSetOverwrite").checked = e.target.checked; ipc("save_settings", { overwriteInstalled: e.target.checked }); };
-  $("chkSetOverwrite").onchange = e => { state.settings.overwriteInstalled = e.target.checked; $("chkOverwrite").checked = e.target.checked; ipc("save_settings", { overwriteInstalled: e.target.checked }); };
-  $("chkAutoBackport").onchange = e => { state.settings.autoBackportSmall = e.target.checked; $("chkSetAutoBp").checked = e.target.checked; ipc("save_settings", { autoBackportSmall: e.target.checked }); };
-  $("chkSetAutoBp").onchange = e => { state.settings.autoBackportSmall = e.target.checked; $("chkAutoBackport").checked = e.target.checked; ipc("save_settings", { autoBackportSmall: e.target.checked }); };
+  if ($("chkSetOverwrite")) $("chkSetOverwrite").onchange = e => { state.settings.overwriteInstalled = e.target.checked; updateSenderFlagsBadge(); ipc("save_settings", { overwriteInstalled: e.target.checked }); };
+  if ($("chkSetAutoBp")) $("chkSetAutoBp").onchange = e => { state.settings.autoBackportSmall = e.target.checked; updateSenderFlagsBadge(); ipc("save_settings", { autoBackportSmall: e.target.checked }); };
+  if ($("chkAutoDeleteAfter")) $("chkAutoDeleteAfter").onchange = e => { state.settings.autoDeleteAfterInstall = e.target.checked; updateSenderFlagsBadge(); ipc("save_settings", { autoDeleteAfterInstall: e.target.checked }); };
+  if ($("chkIconOnlyNav")) $("chkIconOnlyNav").onchange = e => { state.settings.iconOnlyNav = e.target.checked; applyThemeSettings(); ipc("save_settings", { iconOnlyNav: e.target.checked }); };
+  if ($("chkReducedMotion")) $("chkReducedMotion").onchange = e => { state.settings.reducedMotion = e.target.checked; applyThemeSettings(); ipc("save_settings", { reducedMotion: e.target.checked }); };
+  if ($("setGlassBlur")) {
+    $("setGlassBlur").addEventListener("input", e => {
+      updateRangePct(e.target);
+      const raw = Number(e.target.value);
+      const val = Math.max(0, Math.min(28, Number.isFinite(raw) ? Math.round(raw) : 18));
+      state.settings.glassBlur = val;
+      if ($("valGlassBlur")) $("valGlassBlur").textContent = `${val}px`;
+      const enabled = state.settings.glassEnabled !== false;
+      document.documentElement.style.setProperty("--st-glass-blur", `${enabled ? val : 0}px`);
+    });
+    $("setGlassBlur").addEventListener("change", e => {
+      updateRangePct(e.target);
+      const raw = Number(e.target.value);
+      const val = Math.max(0, Math.min(28, Number.isFinite(raw) ? Math.round(raw) : 18));
+      state.settings.glassBlur = val;
+      applyThemeSettings();
+      ipc("save_settings", { glassBlur: val });
+    });
+  }
+  if ($("setGlassEnabled")) {
+    $("setGlassEnabled").addEventListener("change", e => {
+      state.settings.glassEnabled = !!e.target.checked;
+      applyThemeSettings();
+      ipc("save_settings", { glassEnabled: state.settings.glassEnabled });
+    });
+  }
+  if ($("setDotGridEnabled")) {
+    $("setDotGridEnabled").addEventListener("change", e => {
+      state.settings.dotGridEnabled = !!e.target.checked;
+      applyThemeSettings();
+      ipc("save_settings", { dotGridEnabled: state.settings.dotGridEnabled });
+    });
+  }
+  if ($("rngScale")) $("rngScale").addEventListener("input", e => updateRangePct(e.target));
 
   $("btnSendSelected").onclick = () => {
     const ids = Array.from(document.querySelectorAll(".q-chk:checked")).map(c => c.dataset.id);
     if (!ids.length) { toast("err", t("msg_select_pkg")); return; }
-    ipc("send_selected", { ids, transport: state.settings.transportMode || "auto", deleteAfter: $("chkSenderDeleteAfter").checked });
+    ensureAndroidBgService();
+    ipc("send_selected", { ids, transport: state.settings.transportMode || "auto", deleteAfter: !!state.settings.autoDeleteAfterInstall });
   };
-  $("btnSendAll").onclick = () => ipc("send_all", { transport: state.settings.transportMode || "auto", deleteAfter: $("chkSenderDeleteAfter").checked });
+  $("btnSendAll").onclick = () => {
+    ensureAndroidBgService();
+    ipc("send_all", { transport: state.settings.transportMode || "auto", deleteAfter: !!state.settings.autoDeleteAfterInstall });
+  };
   $("btnPauseAll").onclick = async () => { await ipc("pause_all"); toast("ok", t("msg_paused")); };
   $("btnResumeAll").onclick = async () => { await ipc("resume_all"); toast("ok", t("msg_resumed")); };
   $("btnCancelAll").onclick = async () => { await ipc("cancel_all"); toast("ok", t("msg_cancelled")); };
@@ -2666,32 +4318,64 @@
 
   $("btnRtSearch").onclick = runRuTrackerSearch;
   $("rtSearchInput").onkeydown = e => { if (e.key === "Enter") runRuTrackerSearch(); };
-  $("rtSearchInput").oninput = () => {
-    if (rtSearchTimer) clearTimeout(rtSearchTimer);
-    rtSearchTimer = setTimeout(runRuTrackerInstant, 120);
-  };
+  $("rtSearchInput").oninput = debounce(runRuTrackerInstant, 120);
   if ($("chkRtRusOnly")) $("chkRtRusOnly").onchange = runRuTrackerInstant;
   if ($("btnRtViewGrid")) $("btnRtViewGrid").onclick = () => {
     rtViewMode = "grid";
-    try { localStorage.setItem("storm_rt_view", rtViewMode); } catch (_) {}
+    try {
+      localStorage.setItem("storm_rt_view", rtViewMode);
+    } catch (err) {
+      console.debug("[App:rtViewSave]", err);
+    }
     renderRuTrackerPage();
   };
   if ($("btnRtViewTable")) $("btnRtViewTable").onclick = () => {
     rtViewMode = "table";
-    try { localStorage.setItem("storm_rt_view", rtViewMode); } catch (_) {}
+    try {
+      localStorage.setItem("storm_rt_view", rtViewMode);
+    } catch (err) {
+      console.debug("[App:rtViewSave]", err);
+    }
     renderRuTrackerPage();
   };
   if (typeof ResizeObserver !== "undefined") {
-    let adaptTimer = null;
-    const ro = new ResizeObserver(() => {
-      if (adaptTimer) clearTimeout(adaptTimer);
-      adaptTimer = setTimeout(() => {
-        if (activePage === "rutracker") renderRuTrackerPage();
-        else if (activePage === "portals") {
-          if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
-          else renderPortalBufferPage();
+    const roLastSize = new WeakMap();
+    let roLastViewportW = Math.round(window.innerWidth || 0);
+    let roLastViewportH = Math.round(window.innerHeight || 0);
+    const roRefresh = debounce(() => {
+      if (activePage === "rutracker") renderRuTrackerPage();
+      else if (activePage === "portals") {
+        if (activePortal === "fpkgi") renderFpkgiGrid(fpkgiCache);
+        else renderPortalBufferPage();
+      }
+    }, 80);
+    const ro = new ResizeObserver(entries => {
+      const vw = Math.round(window.innerWidth || 0);
+      const vh = Math.round(window.innerHeight || 0);
+      const viewportChanged = Math.abs(vw - roLastViewportW) >= 4 || Math.abs(vh - roLastViewportH) >= 4;
+      if (viewportChanged) {
+        roLastViewportW = vw;
+        roLastViewportH = vh;
+      }
+      const mobileUnconstrained = vw <= 860;
+      let changed = viewportChanged;
+      for (const entry of entries) {
+        const el = entry.target;
+        const rect = entry.contentRect || el.getBoundingClientRect();
+        const w = Math.round(rect.width || 0);
+        const h = Math.round(rect.height || 0);
+        if (w < 120 || h < 120) continue;
+        const prev = roLastSize.get(el);
+        const wChanged = !prev || Math.abs(w - prev.w) >= 4;
+        const hChanged = !prev || Math.abs(h - prev.h) >= 4;
+        if (wChanged || (!mobileUnconstrained && hChanged)) {
+          roLastSize.set(el, { w, h });
+          changed = true;
+        } else if (mobileUnconstrained && hChanged) {
+          roLastSize.set(el, { w, h });
         }
-      }, 140);
+      }
+      if (changed) roRefresh();
     });
     if ($("rtGrid")) ro.observe($("rtGrid"));
     if ($("rtTableWrap")) ro.observe($("rtTableWrap"));
@@ -2699,6 +4383,19 @@
     if ($("page-rutracker")) ro.observe($("page-rutracker"));
     if ($("page-portals")) ro.observe($("page-portals"));
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (stPollTimer) { clearInterval(stPollTimer); stPollTimer = null; }
+      if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null; }
+    } else {
+      if (activePage === "downloads") {
+        loadStormTorrentState();
+        startStPollTimer();
+      }
+      pollTelemetry();
+      startTelemetryTimer();
+    }
+  });
   if ($("btnRtRefreshIndex")) $("btnRtRefreshIndex").onclick = async () => {
     $("btnRtRefreshIndex").disabled = true;
     const r = await ipc("rutracker_refresh_index");
@@ -2713,8 +4410,19 @@
   if ($("btnStOpen")) $("btnStOpen").onclick = () => ipc("storm_torrent_open");
 
   document.querySelectorAll(".portal-tab").forEach(btn => btn.onclick = () => {
+    saveCurrentPortalState(activePortal);
     document.querySelectorAll(".portal-tab").forEach(x => x.classList.remove("active"));
-    btn.classList.add("active"); activePortal = btn.dataset.site; portalPage = 1; fpkgiPage = 1; loadPortal(true);
+    btn.classList.add("active");
+    activePortal = btn.dataset.site;
+    const cached = portalSiteCache[activePortal];
+    if ($("portalSearchInput")) $("portalSearchInput").value = cached ? (cached.query || "") : "";
+    if (activePortal === "pshome") {
+      pshomeSubCat = cached ? (cached.subCat || "") : "";
+      document.querySelectorAll("#pshomeSubCats [data-psub]").forEach(x => x.classList.toggle("active-toggle", (x.dataset.psub || "") === pshomeSubCat));
+    }
+    portalPage = 1;
+    fpkgiPage = 1;
+    loadPortal(false);
   });
   document.querySelectorAll("#pshomeSubCats [data-psub]").forEach(btn => btn.onclick = () => {
     pshomeSubCat = btn.dataset.psub || "";
@@ -2730,7 +4438,8 @@
   $("btnStartDirect").onclick = () => {
     const u = $("dlDirectUrl").value.trim();
     if (!u) return;
-    ipc("start_pipeline", { title: u.split("/").pop().slice(0, 60), source: "direct", url: u, kind: u.startsWith("magnet:") ? "magnet" : u.endsWith(".torrent") ? "torrent" : "direct", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
+    ensureAndroidBgService();
+    ipc("start_pipeline", { title: u.split("/").pop().slice(0, 60), source: "direct", url: u, kind: u.startsWith("magnet:") ? "magnet" : u.endsWith(".torrent") ? "torrent" : "direct", deleteAfter: !!state.settings.autoDeleteAfterInstall, autoInstall: true });
   };
   $("btnFastExtract").onclick = () => ipc("pick_files", { mode: "archive" });
   $("btnRefreshQbit").onclick = async () => {
@@ -2742,10 +4451,10 @@
       const prog = Number(x.progress || 0);
       const pct = prog <= 1 && prog > 0 ? prog * 100 : prog;
       return `<tr>
-        <td><b>${esc(name)}</b></td>
-        <td class="c-center mono">${pct.toFixed(1)}%</td>
-        <td class="c-center">${esc(x.state || "-")}</td>
-        <td class="c-center mono nowrap">${fmtBytes(x.size_bytes || x.sizeBytes || x.total_bytes || x.totalBytes || 0)}</td>
+        <td class="col-title" data-label="${esc(t("col_title"))}"><b>${esc(name)}</b></td>
+        <td class="c-center mono" data-label="${esc(t("col_progress"))}">${fmtNum(pct, 1)}%</td>
+        <td class="c-center" data-label="${esc(t("col_status"))}">${esc(x.state || "-")}</td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${fmtBytes(x.size_bytes || x.sizeBytes || x.total_bytes || x.totalBytes || 0)}</td>
       </tr>`;
     }).join("") || `<tr><td colspan="4" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
     openModal(t("qbit_modal_title"), `<div class="table-wrap" style="max-height:56vh"><table class="data-table"><thead><tr><th>${esc(t("col_title"))}</th><th>${esc(t("col_progress"))}</th><th>${esc(t("col_status"))}</th><th>${esc(t("col_size"))}</th></tr></thead><tbody>${rows}</tbody></table></div>`);
@@ -2757,10 +4466,10 @@
       if (!r.ok) { toast("err", r.error); return; }
       const list = Array.isArray(r.data) ? r.data : [];
       const rows = list.slice(0, 100).map((x, i) => `<tr>
-        <td><b>${esc(x.title)}</b></td>
-        <td class="c-center mono nowrap">${x.sizeBytes ? fmtBytes(x.sizeBytes) : `${Number(x.sizeGb || 0).toFixed(2)} ${t("unit_gb")}`}</td>
-        <td class="c-center mono">${x.seeds || 0} / ${x.peers || 0}</td>
-        <td class="c-center nowrap"><button class="btn xs primary" data-tz-dl="${i}">${esc(t("download"))}</button></td>
+        <td class="col-title" data-label="${esc(t("col_title"))}"><b>${esc(x.title)}</b></td>
+        <td class="c-center mono nowrap" data-label="${esc(t("col_size"))}">${x.sizeBytes ? fmtBytes(x.sizeBytes) : `${fmtNum(x.sizeGb || 0, 2)} ${t("unit_gb")}`}</td>
+        <td class="c-center mono" data-label="${esc(t("rt_col_seeds"))}">${x.seeds || 0} / ${x.peers || 0}</td>
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}"><button class="btn xs primary" data-tz-dl="${i}">${esc(t("download"))}</button></td>
       </tr>`).join("") || `<tr><td colspan="4" class="empty-state">${esc(t("msg_no_results"))}</td></tr>`;
       openModal(t("torznab_modal_title"), `
         <div class="toolbar"><input class="input grow" id="tzModalQ" value="${esc(query)}"/><button class="btn sm primary" id="tzModalGo">${esc(t("search"))}</button></div>
@@ -2771,7 +4480,7 @@
       document.querySelectorAll("[data-tz-dl]").forEach(b => b.onclick = async () => {
         const it = list[Number(b.dataset.tzDl)];
         const u = it.downloadUrl || "";
-        await ipc("start_pipeline", { title: it.title, source: "torznab", url: u, kind: u.startsWith("magnet:") ? "magnet" : "torrent", deleteAfter: $("chkPortalDeleteAfter").checked, autoInstall: true });
+        await ipc("start_pipeline", { title: it.title, source: "torznab", url: u, kind: u.startsWith("magnet:") ? "magnet" : "torrent", deleteAfter: !!state.settings.autoDeleteAfterInstall, autoInstall: true });
         closeModal();
         switchPage("downloads");
       });
@@ -2823,21 +4532,41 @@
 
   // Console 5 tabs
   document.querySelectorAll("#consoleSubTabs .sub-tab").forEach(b => b.onclick = () => switchConsoleTab(b.dataset.ctab));
-  $("btnDiscoverPs4").onclick = discoverPs4;
+  if ($("btnBannerFixFirewall")) $("btnBannerFixFirewall").onclick = runRepairFirewall;
+  if ($("btnFixFirewall")) $("btnFixFirewall").onclick = runRepairFirewall;
+  if ($("btnDiagQuickRefresh")) $("btnDiagQuickRefresh").onclick = () => refreshConsoleDiagnostics(false);
   $("btnAddConsole").onclick = async () => {
     const ip = $("manualIpInput").value.trim();
-    const customPort = Number($("consolePortInput").value || 0);
+    const customPort = Number(state.settings.manualPort || 0);
     if (!ip) return;
     const r = await ipc("add_console_manual", { ip, customPort });
     toast(r.ok ? "ok" : "err", r.ok ? `${ip} (${portLabel(r.data.bestTransport, customPort)}:${r.data.bestPort})` : r.error);
-    if (r.ok) loadConsoleApps();
+    if (r.ok) {
+      refreshConsoleDiagnostics(true);
+      loadConsoleApps();
+    }
   };
   $("btnDiagnostics").onclick = async () => {
-    const r = await ipc("run_diagnostics");
-    if (!r.ok) { toast("err", r.error); return; }
-    const adv = r.data.networkAdvice;
-    const advHtml = adv ? `<div class="card" style="border-color:${adv.tier === "fast_lan" ? "var(--ok)" : adv.tier === "bottleneck" ? "var(--err)" : "var(--amber)"}"><b>${esc(adv.speedMbps.toFixed(1))} ${esc(t("unit_mbs"))} (${esc(adv.tier)})</b><div class="muted" style="font-size:11.6px;margin-top:3px">${esc(adv.recommendation)}</div></div>` : "";
-    openModal(t("diag_btn"), `${advHtml}<pre class="mono" style="font-size:11.2px">${esc(JSON.stringify(r.data, null, 2))}</pre>`);
+    const data = await refreshConsoleDiagnostics(false);
+    if (!data) return;
+    const adv = data.networkAdvice;
+    const fw = data.firewall;
+    const probe = data.ps4ToPcProbe;
+    const fwBad = !!(fw && fw.supported && (!fw.rulesPresent || !fw.publicProfileCovered));
+    const advHtml = adv ? `<div class="card" style="border-color:${adv.tier === "fast_lan" ? "var(--ok)" : adv.tier === "bottleneck" ? "var(--err)" : "var(--amber)"}"><b>${esc(fmtNum(adv.speedMbps, 1))} ${esc(t("unit_mbs"))} (${esc(adv.tier)})</b><div class="muted" style="font-size:11.6px;margin-top:3px">${esc(adv.recommendation)}</div></div>` : "";
+    const summaryHtml = `
+      <div class="kv-grid">
+        <div class="kv-item"><div class="k">${esc(t("diag_pc_http"))}</div><div class="v mono">${esc(data.pcLanIp || "-")}:${esc(data.pcHttpPort || 0)}</div></div>
+        <div class="kv-item"><div class="k">${esc(t("diag_firewall"))}</div><div class="v">${esc((fw && fw.summary) || "-")}</div></div>
+        <div class="kv-item"><div class="k">${esc(t("diag_ps4_to_pc"))}</div><div class="v">${probe ? (probe.reachable ? `${esc(t("diag_reachable"))} (${probe.rttMs} ms)` : esc(t("diag_blocked"))) : esc(t("diag_untested"))}</div></div>
+        <div class="kv-item"><div class="k">${esc(t("diag_installer_health"))}</div><div class="v mono">${esc(data.jailbreakMethod || "-")} | gfx:${String(data.hasGraphics ?? "-")} | storage:${String(data.storageReadable ?? "-")}</div></div>
+      </div>`;
+    const modalBtns = [];
+    if (fwBad && state.platform !== "android") {
+      modalBtns.push({ label: t("btn_fix_firewall"), cls: "primary", onClick: async () => { await runRepairFirewall(); closeModal(); } });
+    }
+    modalBtns.push({ label: t("close"), onClick: closeModal });
+    openModal(t("diag_btn"), `${summaryHtml}${advHtml}<pre class="mono" style="font-size:11.2px">${esc(JSON.stringify(data, null, 2))}</pre>`, modalBtns);
   };
   $("btnSendPayload").onclick = () => ipc("pick_files", { mode: "payload" });
   $("btnRefreshApps").onclick = loadConsoleApps;
@@ -2884,26 +4613,94 @@
   $("btnGhRepo").onclick = () => ipc("open_external", { url: "https://github.com/GoldHEN/GoldHEN/releases" });
   $("btnGhFilterAll").onclick = () => { goldhenFilterMyFw = false; $("btnGhFilterAll").classList.add("active-toggle"); $("btnGhFilterMyFw").classList.remove("active-toggle"); renderGoldhenTable(); };
   $("btnGhFilterMyFw").onclick = () => { goldhenFilterMyFw = true; $("btnGhFilterMyFw").classList.add("active-toggle"); $("btnGhFilterAll").classList.remove("active-toggle"); renderGoldhenTable(); };
-  $("ghRepoSearch").oninput = renderGhRepo;
-  $("btnGhRepoLoad").onclick = loadGhRepo;
+  $("ghRepoSearch").oninput = debounce(renderGhRepo, 120);
+  $("btnGhRepoLoad").onclick = () => loadGhRepo(true);
   [["btnGhKindAll", "all"], ["btnGhKindPatch", "patch"], ["btnGhKindCheat", "cheat"]].forEach(([id, k]) => {
     $(id).onclick = () => {
       ghRepoKind = k;
       ["btnGhKindAll", "btnGhKindPatch", "btnGhKindCheat"].forEach(x => $(x).classList.toggle("active-toggle", x === id));
-      loadGhRepo();
+      if (ghRepoCache.length > 0 && (ghRepoLoadedKind === "all" || ghRepoLoadedKind === ghRepoKind)) renderGhRepo();
+      else loadGhRepo(false);
     };
   });
-  $("btnGhCfgLoad").onclick = loadGhConfig;
+  $("btnGhCfgLoad").onclick = () => loadGhConfig(true);
   $("btnGhCfgSave").onclick = async () => {
     const values = {};
     document.querySelectorAll(".gh-cfg-chk").forEach(ch => { values[ch.dataset.cfgk] = ch.checked ? "1" : "0"; });
     const r = await ipc("goldhen_config_save", { values });
     toast(r.ok ? "ok" : "err", r.ok ? t("gh_cfg_saved") : r.error);
   };
-  $("btnGhPlgLoad").onclick = loadGhPlugins;
+  $("btnGhPlgLoad").onclick = () => loadGhPlugins(true);
   $("btnGhPlgSave").onclick = async () => {
     const r = await ipc("goldhen_plugins_ini_save", { raw: $("ghPluginsIniText").value });
     toast(r.ok ? "ok" : "err", r.ok ? t("gh_plg_saved") : r.error);
+  };
+  if ($("btnStormBgRefresh")) $("btnStormBgRefresh").onclick = loadStormBgDaemonStatus;
+  if ($("btnStormBgInstall")) $("btnStormBgInstall").onclick = async () => {
+    const section = stormBgSection || "NPXS20001";
+    await runGuardedAction("stormBg:install", async () => {
+      const r = await ipc("storm_bg_daemon_install", { section });
+      toast(r.ok ? "ok" : "err", r.ok ? t("gh_storm_bg_enabled") : r.error);
+      await loadStormBgDaemonStatus();
+      if (r.ok) {
+        const iniRes = await ipc("goldhen_plugins_ini_read");
+        if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
+          $("ghPluginsIniText").value = iniRes.data.raw || "";
+          ghPluginsIniLoaded = true;
+        }
+      }
+    });
+  };
+  if ($("btnStormBgToggle")) $("btnStormBgToggle").onclick = async () => {
+    const section = stormBgSection || "NPXS20001";
+    const nextEnabled = !stormBgEnabled;
+    await runGuardedAction("stormBg:toggle", async () => {
+      const r = await ipc("storm_bg_daemon_toggle", { enabled: nextEnabled, section });
+      toast(r.ok ? "ok" : "err", r.ok ? t(nextEnabled ? "gh_storm_bg_enabled" : "gh_storm_bg_disabled") : r.error);
+      await loadStormBgDaemonStatus();
+      if (r.ok) {
+        const iniRes = await ipc("goldhen_plugins_ini_read");
+        if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
+          $("ghPluginsIniText").value = iniRes.data.raw || "";
+          ghPluginsIniLoaded = true;
+        }
+      }
+    });
+  };
+  if ($("btnStormBgPick")) $("btnStormBgPick").onclick = async () => {
+    const curSec = stormBgSection || "NPXS20001";
+    const installPickedPrx = async localPath => {
+      if (!localPath) return;
+      const r = await ipc("storm_bg_daemon_install", { section: curSec, localPath, path: localPath });
+      toast(r.ok ? "ok" : "err", r.ok ? t("gh_storm_bg_enabled") : r.error);
+      if (r.ok) {
+        closeModal();
+        await loadStormBgDaemonStatus();
+        const iniRes = await ipc("goldhen_plugins_ini_read");
+        if (iniRes.ok && iniRes.data && $("ghPluginsIniText")) {
+          $("ghPluginsIniText").value = iniRes.data.raw || "";
+          ghPluginsIniLoaded = true;
+        }
+      }
+    };
+    if (state.platform !== "android") {
+      const pickRes = await ipc("storm_bg_daemon_pick");
+      if (pickRes.ok) {
+        const picked = pickRes.data && pickRes.data.path;
+        if (picked) await installPickedPrx(picked);
+        return;
+      }
+    }
+    openModal(t("gh_storm_bg_pick"), `
+      <div class="muted" style="font-size:11.4px;margin-bottom:6px">${esc(t("gh_storm_bg_desc"))}</div>
+      <input class="input mono" id="stormBgLocalPrxInput" placeholder="C:\\path\\to\\storm_bg_daemon.prx"/>
+    `, [
+      { label: t("cancel"), onClick: closeModal },
+      { label: t("gh_storm_bg_install"), cls: "primary", onClick: async () => {
+        const localPath = ($("stormBgLocalPrxInput") && $("stormBgLocalPrxInput").value || "").trim();
+        await installPickedPrx(localPath);
+      } },
+    ]);
   };
 
   // Klog & Error Decoder
@@ -2958,9 +4755,22 @@
     loadFtp(p.endsWith("/") ? p : `${p}/`);
   };
   $("btnFtpGo").onclick = () => loadFtp($("ftpPathInput").value.trim());
+  if ($("ftpSearchInput")) {
+    $("ftpSearchInput").oninput = debounce(e => {
+      ftpFilterQuery = e.target.value || "";
+      renderRemoteFtpTable();
+    }, 120);
+    $("ftpSearchInput").onkeydown = e => {
+      if (e.key === "Enter" && $("btnFtpSearch")) $("btnFtpSearch").click();
+    };
+  }
   $("btnFtpSearch").onclick = async () => {
     const pat = $("ftpSearchInput").value.trim();
-    if (!pat) return;
+    if (!pat) {
+      ftpFilterQuery = "";
+      renderRemoteFtpTable();
+      return;
+    }
     const r = await ipc("ftp_search", { path: remoteCurrentPath, pattern: pat });
     toast(r.ok ? "ok" : "err", r.ok ? `${t("msg_hits")} ${(r.data || []).length}` : r.error);
   };
@@ -3015,14 +4825,13 @@
       ["SDK_VER", meta.sdkVer || ""],
       ["CATEGORY", meta.sfoCategory || ""],
     ];
-    wrap.innerHTML = `<table class="sfo-edit-table"><thead><tr><th>${esc(t("sfo_key"))}</th><th>${esc(t("sfo_val"))}</th></tr></thead><tbody>${fields.map(([k, v]) => `<tr><td class="mono"><b>${esc(k)}</b></td><td><input class="input sfo-field" data-sfok="${esc(k)}" value="${esc(v)}"/></td></tr>`).join("")}</tbody></table>`;
+    wrap.innerHTML = `<table class="sfo-edit-table"><thead><tr><th>${esc(t("sfo_key"))}</th><th>${esc(t("sfo_val"))}</th></tr></thead><tbody>${fields.map(([k, v]) => `<tr><td class="col-title mono"><b>${esc(k)}</b></td><td><input class="input sfo-field" data-sfok="${esc(k)}" value="${esc(v)}"/></td></tr>`).join("")}</tbody></table>`;
     if ($("sfoOut")) $("sfoOut").textContent = `${meta.fileName || path} | ${meta.isFpkg ? "FPKG" : "RETAIL"} | ${fmtBytes(meta.sizeBytes || 0)}`;
   }
 
   $("btnBpPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
   if ($("btnRmPickBase")) $("btnRmPickBase").onclick = () => ipc("pick_files", { mode: "remarryBase" });
   if ($("btnRmPickUpdate")) $("btnRmPickUpdate").onclick = () => ipc("pick_files", { mode: "remarryUpdate" });
-  if ($("btnSfoPickPkg")) $("btnSfoPickPkg").onclick = () => ipc("pick_files", { mode: "backportPkg" });
   if ($("btnBpPresetHen")) $("btnBpPresetHen").onclick = () => {
     state.settings.myBackportFirmwares = [
       "5.05", "6.72", "7.00", "7.02", "7.50", "7.51", "7.55",
@@ -3150,7 +4959,6 @@
     btn.appendChild(rip);
     setTimeout(() => rip.remove(), 440);
   });
-  if ($("btnSetCheckUpd")) $("btnSetCheckUpd").onclick = () => ipc("check_updates", { manual: true, mirror: state.settings.updateMirror || "github" });
   if ($("btnOpenDataDir")) $("btnOpenDataDir").onclick = () => ipc("show_in_folder", { path: state.dataDir || state.settings.downloadDir || "" });
   if ($("btnProbeStormTorrent")) $("btnProbeStormTorrent").onclick = async () => {
     await ipc("save_settings", {
@@ -3169,7 +4977,6 @@
       toast("err", t("err_st_offline"));
     }
   };
-  if ($("btnOpenStormTorrentSet")) $("btnOpenStormTorrentSet").onclick = () => ipc("storm_torrent_open");
   $("btnPickDlDir").onclick = () => ipc("pick_folder", { target: "downloads" });
   $("btnPickExDir").onclick = () => ipc("pick_folder", { target: "extract" });
   $("btnPickSavesDir").onclick = () => ipc("pick_folder", { target: "saves" });
@@ -3192,6 +4999,7 @@
     await ipc("save_settings", {
       httpConnections: Number($("rngConns").value),
       autoBackportSmall: $("chkSetAutoBp").checked,
+      autoDeleteAfterInstall: $("chkAutoDeleteAfter") ? $("chkAutoDeleteAfter").checked : !!state.settings.autoDeleteAfterInstall,
       autoBackportMaxMb: Number($("rngBpMaxMb").value),
       downloadDir: $("setDlDir").value.trim(),
       extractDir: $("setExDir").value.trim(),
@@ -3213,18 +5021,29 @@
     toast("ok", t("msg_saved"));
   };
 
+  function startTelemetryTimer() {
+    if (telemetryTimer) { clearInterval(telemetryTimer); telemetryTimer = null; }
+    if (!document.hidden) {
+      telemetryTimer = setInterval(pollTelemetry, 5000);
+    }
+  }
+
   async function pollTelemetry() {
     try {
       const r = await ipc("app_telemetry");
       if (r.ok) { telemetry = r.data; renderFooter(); if (activeSettingsTab === "about") renderAboutTab(); }
-    } catch (_) {}
+    } catch (err) {
+      console.debug("[App:telemetry]", err);
+    }
   }
 
   let esConnectedOnce = false;
   const es = new EventSource(`/api/events${TOKEN ? "?token=" + encodeURIComponent(TOKEN) : ""}`);
   es.onopen = () => {
     if (esConnectedOnce) {
-      ipc("get_state").then(r => { if (r.ok) applyState(r.data); }).catch(() => {});
+      ipc("get_state").then(r => { if (r.ok) applyState(r.data); }).catch(err => {
+        console.debug("[App:sseReconnectState]", err);
+      });
     }
     esConnectedOnce = true;
   };
@@ -3236,7 +5055,13 @@
       else if (msg.event === "klog_line") {
         klogLines.push(msg.payload);
         if (klogLines.length > 500) klogLines.shift();
-        if (activePage === "console" && activeConsoleTab === "klog") renderKlog();
+        if (activePage === "console" && activeConsoleTab === "klog" && !klogRenderPending) {
+          klogRenderPending = true;
+          requestAnimationFrame(() => {
+            klogRenderPending = false;
+            if (activePage === "console" && activeConsoleTab === "klog") renderKlog();
+          });
+        }
       } else if (msg.event === "open_about") {
         switchPage("settings");
         switchSettingsTab("about");
@@ -3254,10 +5079,14 @@
           if (activePage === "rutracker" && !rtIsLive) {
             const q = $("rtSearchInput") ? $("rtSearchInput").value.trim() : "";
             const rusOnly = !!($("chkRtRusOnly") && $("chkRtRusOnly").checked);
+            const seq = ++rtLoadSeq;
             ipc("rutracker_instant_search", { query: q, rusOnly, limit: 5000 }).then(r => {
+              if (seq !== rtLoadSeq) return;
               if (r.ok && r.data) {
                 rtHitsCache = r.data.hits || [];
                 rtIndexTotal = Number(r.data.indexTotal || rtIndexTotal);
+                rtLastQuery = q;
+                rtLastRusOnly = rusOnly;
                 renderRuTrackerPage();
               }
             });
@@ -3326,7 +5155,7 @@
         } else if (mode === "archive") {
           ipc("extract_archive", { path, deleteAfter: false }).then(r => toast(r.ok ? "ok" : "err", r.ok ? String(r.data.files.length) : r.error));
         } else if (mode === "payload") {
-          const port = Number($("ghBinPortInput").value || state.settings.manualPayloadPort || 9090);
+          const port = Number(state.settings.manualPayloadPort || 9090);
           ipc("inject_payload", { path, port }).then(r => toast(r.ok ? "ok" : "err", r.ok ? `${r.data.bytesSent} ${t("unit_b")}` : r.error));
         } else if (mode === "backup") {
           openModal(t("restore"), `
@@ -3344,8 +5173,412 @@
           ]);
         }
       }
-    } catch (_) {}
+    } catch (err) {
+      console.debug("[App:sseMessage]", err);
+    }
   };
+
+  // STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+  // Universal 13-theme right-click context menu engine using flat multicolor var(--ico-*) SVGs
+  const StormContextMenu = (function () {
+    const ICONS = {
+      copy: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-cyan)"/></svg>',
+      paste: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
+      selectAll: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M8 12h8M12 8v8" stroke="var(--ico-indigo)"/></svg>',
+      refresh: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" stroke="var(--ico-sky)"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
+      theme: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="13.5" cy="6.5" r="1" fill="var(--ico-pink)" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="var(--ico-amber)" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="var(--ico-emerald)" stroke="none"/></svg>',
+      settings: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.18"/></svg>',
+      hotkeys: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" stroke="var(--ico-sky)"/></svg>',
+      fullscreen: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" stroke="var(--ico-cyan)"/></svg>',
+      layout: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.20"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-teal)"/><line x1="9" y1="12" x2="21" y2="12" stroke="var(--ico-teal)"/></svg>',
+      add: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>',
+      send: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" fill="var(--ico-emerald)" fill-opacity="0.28" stroke="var(--ico-emerald)"/></svg>',
+      table: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.18"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-indigo)"/><line x1="3" y1="15" x2="21" y2="15" stroke="var(--ico-indigo)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>',
+      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
+      info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
+      close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>',
+      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 11v6M14 11v6" stroke="var(--ico-rose)"/></svg>'
+    };
+
+    function createContextMenu(opts) {
+      const cfg = opts || {};
+      const hostEl = cfg.hostEl || document.body;
+      let menuEl = hostEl.querySelector(":scope > .storm-ctx-menu");
+      if (!menuEl) {
+        menuEl = document.createElement("div");
+        menuEl.className = "storm-ctx-menu";
+        menuEl.setAttribute("role", "menu");
+        menuEl.setAttribute("aria-label", tr("ctx_menu_aria", "Context menu"));
+        menuEl.hidden = true;
+        hostEl.appendChild(menuEl);
+      }
+      let lastTriggerEl = null;
+
+      function isOpen() {
+        return !menuEl.hidden;
+      }
+
+      function getButtons() {
+        return Array.from(menuEl.querySelectorAll("button.storm-ctx-item:not(:disabled)"));
+      }
+
+      function close() {
+        if (menuEl.hidden) return;
+        menuEl.hidden = true;
+        menuEl.innerHTML = "";
+        if (typeof cfg.onClose === "function") cfg.onClose();
+        if (lastTriggerEl && typeof lastTriggerEl.focus === "function" && lastTriggerEl.isConnected) {
+          try {
+            lastTriggerEl.focus({ preventScroll: true });
+          } catch (err) {
+            console.debug("[App:StormContextMenu:focus]", err);
+          }
+        }
+        lastTriggerEl = null;
+      }
+
+      function openAt(x, y, spec) {
+        const payload = spec && Array.isArray(spec.items) ? spec : { header: "STORM MONOLITH", items: [] };
+        menuEl.setAttribute("aria-label", tr("ctx_menu_aria", "Context menu"));
+        menuEl.innerHTML = "";
+        if (payload.header) {
+          const hd = document.createElement("div");
+          hd.className = "storm-ctx-header";
+          hd.textContent = String(payload.header);
+          menuEl.appendChild(hd);
+        }
+        for (const it of payload.items) {
+          if (!it) continue;
+          if (it.sep) {
+            const sp = document.createElement("div");
+            sp.className = "storm-ctx-sep";
+            sp.setAttribute("role", "separator");
+            menuEl.appendChild(sp);
+            continue;
+          }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "storm-ctx-item" + (it.danger ? " is-danger" : "");
+          btn.setAttribute("role", "menuitem");
+          if (it.disabled) btn.disabled = true;
+          const ico = document.createElement("span");
+          ico.className = "storm-ctx-ico";
+          ico.innerHTML = ICONS[it.icon] || ICONS.info;
+          const lbl = document.createElement("span");
+          lbl.className = "storm-ctx-lbl";
+          lbl.textContent = String(it.label || "");
+          btn.appendChild(ico);
+          btn.appendChild(lbl);
+          if (it.kbd) {
+            const kbd = document.createElement("span");
+            kbd.className = "storm-ctx-kbd";
+            kbd.textContent = String(it.kbd);
+            btn.appendChild(kbd);
+          }
+          btn.addEventListener("click", ev => {
+            ev.stopPropagation();
+            close();
+            if (typeof it.action === "function") {
+              try {
+                it.action();
+              } catch (err) {
+                console.debug("[App:StormContextMenu:action]", err);
+              }
+            }
+          });
+          menuEl.appendChild(btn);
+        }
+        menuEl.hidden = false;
+        menuEl.style.left = "0px";
+        menuEl.style.top = "0px";
+        const r = menuEl.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const clampedX = Math.max(8, Math.min(Math.round(x), Math.max(8, Math.round(vw - r.width - 8))));
+        const clampedY = Math.max(8, Math.min(Math.round(y), Math.max(8, Math.round(vh - r.height - 8))));
+        menuEl.style.left = clampedX + "px";
+        menuEl.style.top = clampedY + "px";
+        if (typeof cfg.onOpen === "function") cfg.onOpen(payload);
+      }
+
+      function handleContextMenu(e) {
+        lastTriggerEl = document.activeElement;
+        const resolved = typeof cfg.resolve === "function" ? cfg.resolve(e.target, e) : null;
+        if (resolved && resolved.skip) return;
+        if (!resolved || !Array.isArray(resolved.items) || !resolved.items.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const ptX = (e.clientX || e.clientY) ? e.clientX : Math.round(window.innerWidth * 0.25);
+        const ptY = (e.clientX || e.clientY) ? e.clientY : Math.round(window.innerHeight * 0.25);
+        openAt(ptX, ptY, resolved);
+      }
+
+      function handleKeyDown(e) {
+        if (menuEl.hidden) return;
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          return;
+        }
+        const btns = getButtons();
+        if (!btns.length) return;
+        const idx = btns.indexOf(document.activeElement);
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          btns[(idx + 1 + btns.length) % btns.length].focus();
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          btns[(idx - 1 + btns.length) % btns.length].focus();
+        } else if (e.key === "Home") {
+          e.preventDefault();
+          btns[0].focus();
+        } else if (e.key === "End") {
+          e.preventDefault();
+          btns[btns.length - 1].focus();
+        } else if (e.key === "Enter" || e.key === " ") {
+          if (idx >= 0) {
+            e.preventDefault();
+            btns[idx].click();
+          }
+        }
+      }
+
+      function handleOutsidePointer(e) {
+        if (!menuEl.hidden && !menuEl.contains(e.target)) close();
+      }
+
+      const listenTarget = cfg.listenTarget || document;
+      listenTarget.addEventListener("contextmenu", handleContextMenu);
+      document.addEventListener("mousedown", handleOutsidePointer, true);
+      document.addEventListener("keydown", handleKeyDown, true);
+      window.addEventListener("resize", close);
+      window.addEventListener("blur", close);
+      window.addEventListener("scroll", close, true);
+
+      return {
+        element: menuEl,
+        isOpen,
+        openAt,
+        close,
+        destroy: () => {
+          listenTarget.removeEventListener("contextmenu", handleContextMenu);
+          document.removeEventListener("mousedown", handleOutsidePointer, true);
+          document.removeEventListener("keydown", handleKeyDown, true);
+          window.removeEventListener("resize", close);
+          window.removeEventListener("blur", close);
+          window.removeEventListener("scroll", close, true);
+        }
+      };
+    }
+
+    return { ICONS, createContextMenu, bindUniversalContextMenus: createContextMenu };
+  })();
+
+  function cycleMonolithTheme() {
+    const cur = normalizeTheme(state && state.settings && state.settings.theme);
+    const list = THEMES.map(t => t[0]);
+    const idx = list.indexOf(cur);
+    const next = list[(idx + 1 + list.length) % list.length] || "day";
+    state.settings.theme = next;
+    applyThemeSettings();
+    if (activePage === "settings") renderSettingsControls();
+    ipc("save_settings", { theme: next });
+  }
+
+  function resolveContextMenu(target) {
+    const el = target && target.nodeType === 1 ? target : null;
+    if (el && el.closest(".storm-ctx-menu")) return { skip: true };
+    // Zone 1: Inputs / textareas / selects
+    if (el && el.closest("input, textarea, select, [contenteditable='true']")) {
+      const inp = el.closest("input, textarea, select, [contenteditable='true']");
+      const writable = inp.tagName !== "SELECT" && !inp.readOnly && !inp.disabled;
+      return {
+        header: tr("ctx_zone_input", "Input field"),
+        items: [
+          { label: tr("ctx_copy_text", "Copy text"), icon: "copy", kbd: "Ctrl+C", action: () => copyToClipboard(inp.value || inp.textContent || "") },
+          {
+            label: tr("ctx_paste", "Paste"),
+            icon: "paste",
+            kbd: "Ctrl+V",
+            disabled: !writable,
+            action: () => {
+              if (!writable || !navigator.clipboard || !navigator.clipboard.readText) return;
+              navigator.clipboard.readText().then(txt => {
+                if ("value" in inp && typeof txt === "string") {
+                  inp.value = txt;
+                  inp.dispatchEvent(new Event("input", { bubbles: true }));
+                }
+              }).catch(err => {
+                console.debug("[App:StormContextMenu:paste]", err);
+              });
+            }
+          },
+          { label: tr("ctx_select_all", "Select all"), icon: "selectAll", kbd: "Ctrl+A", action: () => { if (typeof inp.select === "function") inp.select(); } },
+          { sep: true },
+          {
+            label: tr("ctx_clear_field", "Clear field"),
+            icon: "trash",
+            danger: true,
+            disabled: !writable,
+            action: () => {
+              if ("value" in inp) {
+                inp.value = "";
+                inp.dispatchEvent(new Event("input", { bubbles: true }));
+              }
+            }
+          }
+        ]
+      };
+    }
+    // Zone 2: Tables & game cards
+    if (el && el.closest("thead, th, table, .data-table, .game-card, tr[data-qid], tr[data-rtidx], tr[data-lidx], tr[data-fidx], tr[data-ghridx], tr[data-ghidx], tr[data-sidx], tr[data-atid], tr[data-pidx], tr[data-stidx]")) {
+      const cell = el.closest("td, th");
+      const row = el.closest("tr, .game-card");
+      const cellTxt = cell ? cell.innerText.trim() : "";
+      const rowTxt = row ? row.innerText.replace(/\s+/g, " ").trim() : "";
+      const qRow = el.closest("tr[data-qid]");
+      const lFtpRow = el.closest("tr[data-lidx]");
+      const rFtpRow = el.closest("tr[data-fidx]");
+      const items = [
+        { label: tr("ctx_copy_cell", "Copy cell"), icon: "copy", disabled: !cellTxt, action: () => copyToClipboard(cellTxt) },
+        { label: tr("ctx_copy_row", "Copy row"), icon: "table", disabled: !rowTxt, action: () => copyToClipboard(rowTxt) },
+        { sep: true }
+      ];
+      if (qRow) {
+        const qid = qRow.dataset.qid;
+        items.push({
+          label: tr("ctx_send_ps4", "Send to PS4"),
+          icon: "send",
+          action: () => {
+            ensureAndroidBgService();
+            ipc("send_single", { id: qid, transport: state.settings.transportMode || "auto", deleteAfter: !!state.settings.autoDeleteAfterInstall });
+          }
+        });
+        items.push({
+          label: tr("ctx_remove_item", "Remove"),
+          icon: "trash",
+          danger: true,
+          action: () => ipc("queue_remove", { id: qid })
+        });
+      } else if (lFtpRow) {
+        const lEntry = localEntriesCache[Number(lFtpRow.dataset.lidx)];
+        if (lEntry && !lEntry.isDir) {
+          items.push({
+            label: tr("ctx_send_ps4", "Send to PS4"),
+            icon: "send",
+            action: () => {
+              if (/\.pkg$/i.test(lEntry.name)) {
+                ensureAndroidBgService();
+                ipc("add_and_send_pkg", { path: lEntry.path, transport: state.settings.transportMode || "auto", deleteAfter: !!state.settings.autoDeleteAfterInstall });
+              } else {
+                const fn = lEntry.path.split(/[\\/]/).pop();
+                const dst = `${remoteCurrentPath.replace(/\/$/, "")}/${fn}`;
+                ipc("ftp_upload", { localPath: lEntry.path, remotePath: dst, isDir: false }).then(r2 => {
+                  toast(r2.ok ? "ok" : "err", r2.ok ? `${fn} -> PS4` : r2.error);
+                  if (r2.ok) loadFtp(remoteCurrentPath);
+                });
+              }
+            }
+          });
+        }
+      } else if (rFtpRow) {
+        const delBtn = rFtpRow.querySelector("[data-fdel]");
+        if (delBtn) {
+          items.push({
+            label: tr("ctx_remove_item", "Remove"),
+            icon: "trash",
+            danger: true,
+            action: () => delBtn.click()
+          });
+        }
+      } else if (row) {
+        const sendTrigger = row.querySelector("[data-fp-stream], [data-rt-dl], [data-ghri], [data-gh-inj], [data-claunch]");
+        if (sendTrigger) {
+          items.push({
+            label: tr("ctx_send_ps4", "Send to PS4"),
+            icon: "send",
+            action: () => sendTrigger.click()
+          });
+        }
+      }
+      items.push({ label: tr("ctx_refresh_view", "Refresh view"), icon: "refresh", kbd: "F5", action: () => refreshActiveView() });
+      return {
+        header: tr("ctx_zone_table", "Table"),
+        items
+      };
+    }
+    // Zone 3: Navigation / sidebar / toolbar / titlebar
+    if (el && el.closest(".sidebar, .nav-item, .toolbar, .titlebar, #btnToggleSidebar, .sidebar-status-card")) {
+      return {
+        header: tr("ctx_zone_nav", "Navigation"),
+        items: [
+          { label: tr("ctx_toggle_sidebar", "Toggle sidebar"), icon: "layout", kbd: "Ctrl+B", action: () => { if ($("btnToggleSidebar")) $("btnToggleSidebar").click(); } },
+          { label: tr("ctx_add_pkg", "Add PKG"), icon: "add", action: () => ipc("pick_files", { mode: "pkg" }) },
+          { label: tr("ctx_open_settings", "Open settings"), icon: "settings", kbd: "Ctrl+,", action: () => { switchPage("settings"); switchSettingsTab("appearance"); } },
+          { sep: true },
+          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMonolithTheme() }
+        ]
+      };
+    }
+    // Zone 4: Tabs
+    if (el && el.closest(".portal-tab, .sub-tab, .stab, .mob-nav-btn, [role='tab']")) {
+      return {
+        header: tr("ctx_zone_tab", "Tab"),
+        items: [
+          { label: tr("ctx_open_settings", "Open settings"), icon: "settings", kbd: "Ctrl+,", action: () => { switchPage("settings"); switchSettingsTab("appearance"); } },
+          { label: tr("ctx_open_guide", "Open guide"), icon: "hotkeys", kbd: "F1", action: () => openGuidePage() },
+          { sep: true },
+          { label: tr("ctx_refresh_view", "Refresh view"), icon: "refresh", kbd: "F5", action: () => refreshActiveView() }
+        ]
+      };
+    }
+    // Zone 5: Settings & toggle cards
+    if (el && el.closest(".hyp-switch-card, .st-toggle-card, .settings-section-card")) {
+      const card = el.closest(".hyp-switch-card, .st-toggle-card, .settings-section-card") || el;
+      const labelTxt = String(card.innerText || card.textContent || "").replace(/\s+/g, " ").trim().slice(0, 160);
+      return {
+        header: tr("ctx_zone_settings", "Settings"),
+        items: [
+          { label: tr("ctx_copy_text", "Copy text"), icon: "copy", disabled: !labelTxt, action: () => copyToClipboard(labelTxt) },
+          { label: tr("ctx_switch_theme", "Switch theme"), icon: "theme", action: () => cycleMonolithTheme() },
+          { label: tr("ctx_hotkeys", "Hotkeys"), icon: "hotkeys", kbd: "F1", action: () => openHotkeyMapModal() },
+          { sep: true },
+          { label: tr("ctx_reset_focus", "Clear focus"), icon: "close", kbd: "Esc", action: () => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } }
+        ]
+      };
+    }
+    // Zone 6: About & Workspace
+    const isAbout = Boolean(el && el.closest("#stab-about, #aboutSysGrid, .about-ack-card, .about-header"));
+    const sel = String(window.getSelection ? window.getSelection() : "").trim();
+    return {
+      header: isAbout ? tr("ctx_zone_about", "About") : tr("ctx_zone_workspace", "STORM MONOLITH"),
+      items: [
+        { label: tr("ctx_copy_selection", "Copy selection"), icon: "copy", kbd: "Ctrl+C", disabled: !sel, action: () => copyToClipboard(sel) },
+        { label: tr("ctx_add_pkg", "Add PKG"), icon: "add", action: () => ipc("pick_files", { mode: "pkg" }) },
+        { label: tr("ctx_open_settings", "Open settings"), icon: "settings", kbd: "Ctrl+,", action: () => { switchPage("settings"); switchSettingsTab("appearance"); } },
+        { sep: true },
+        { label: tr("ctx_fullscreen", "Fullscreen"), icon: "fullscreen", kbd: "F11", disabled: state.platform === "android", action: () => sendWindowCmd("toggle_fullscreen") },
+        { label: tr("ctx_hotkeys", "Hotkeys"), icon: "hotkeys", kbd: "F1", action: () => openHotkeyMapModal() },
+        { label: tr("ctx_open_guide", "Open guide"), icon: "info", kbd: "F1", action: () => openGuidePage() }
+      ]
+    };
+  }
+
+  stormUniversalCtx = StormContextMenu.createContextMenu({
+    hostEl: document.body,
+    listenTarget: document,
+    resolve: resolveContextMenu,
+    onOpen: () => {
+      syncWinMaxSnapRect(true);
+    },
+    onClose: () => {
+      syncWinMaxSnapRect(false);
+    }
+  });
+  stormUniversalCtx.ICONS = StormContextMenu.ICONS;
+  stormUniversalCtx.createContextMenu = StormContextMenu.createContextMenu;
+  window.StormContextMenu = stormUniversalCtx;
 
   if (window.StormRemotePlay) {
     window.StormRemotePlay.init({
@@ -3357,10 +5590,20 @@
       closeModal,
       renderDropdown,
       updateRangePct,
+      bindDoubleAction,
       getState: () => state,
       getToken: () => TOKEN,
     });
   }
-  ipc("get_state").then(r => { if (r.ok) { applyState(r.data); pollTelemetry(); } });
-  setInterval(pollTelemetry, 5000);
+  syncAllRangePcts();
+  updateSpeedMeter(0);
+  ipc("get_state").then(r => {
+    if (r.ok) { applyState(r.data); pollTelemetry(); }
+    notifyUiReady();
+  }).catch(err => {
+    console.debug("[App:initGetState]", err);
+    notifyUiReady();
+  });
+  setTimeout(notifyUiReady, 220);
+  startTelemetryTimer();
 })();

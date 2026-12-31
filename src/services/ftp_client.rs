@@ -67,7 +67,7 @@ impl FtpClient {
     fn read_reply(&mut self) -> Result<(u16, String)> {
         let mut line = String::new();
         self.reader.read_line(&mut line)?;
-        if line.len() < 3 {
+        if line.len() < 3 || !line.is_char_boundary(3) {
             return Err(anyhow!("FTP connection closed"));
         }
         let code: u16 = line[..3].parse().unwrap_or(500);
@@ -86,6 +86,9 @@ impl FtpClient {
     }
 
     pub fn cmd(&mut self, command: &str) -> Result<(u16, String)> {
+        if command.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
+            return Err(anyhow!("Invalid control characters in FTP command"));
+        }
         self.ctrl.write_all(format!("{command}\r\n").as_bytes())?;
         self.ctrl.flush()?;
         self.read_reply()
@@ -100,14 +103,17 @@ impl FtpClient {
         let end = msg[start..].find(')').ok_or_else(|| anyhow!("Invalid PASV reply"))? + start;
         let nums: Vec<u16> = msg[start + 1..end]
             .split(',')
-            .filter_map(|s| s.trim().parse().ok())
+            .filter_map(|s| s.trim().parse::<u16>().ok())
             .collect();
-        if nums.len() != 6 {
+        if nums.len() != 6 || nums.iter().any(|&n| n > 255) {
             return Err(anyhow!("Malformed PASV tuple"));
         }
-        let ip = format!("{}.{}.{}.{}", nums[0], nums[1], nums[2], nums[3]);
         let port = nums[4] * 256 + nums[5];
-        let target_ip = if ip == "0.0.0.0" { self.host.clone() } else { ip };
+        if port == 0 {
+            return Err(anyhow!("Invalid PASV port 0"));
+        }
+        // Always connect data socket to self.host (never server-reported IP) to prevent FTP bounce
+        let target_ip = self.host.clone();
         let addr = format!("{target_ip}:{port}")
             .to_socket_addrs()?
             .next()
@@ -279,7 +285,17 @@ impl FtpClient {
         let mut files = 0usize;
         let mut bytes = 0u64;
         for e in entries {
-            let lp = local_dir.join(&e.name);
+            let safe_name = e.name.trim();
+            if safe_name.is_empty()
+                || safe_name == "."
+                || safe_name == ".."
+                || safe_name.contains('/')
+                || safe_name.contains('\\')
+                || safe_name.contains("..")
+            {
+                continue;
+            }
+            let lp = local_dir.join(safe_name);
             if e.is_dir {
                 let (sf, sb) = self.download_dir_recursive(&e.path, &lp)?;
                 files += sf;

@@ -46,6 +46,10 @@ class MainActivity : Activity() {
         private const val REQ_PICK_FILES = 2001
         private const val REQ_PICK_FOLDER = 2002
         private const val REQ_NOTIFY = 1002
+        private const val THEME_PREFS = "storm_monolith_theme_prefs"
+        private const val KEY_THEME_IS_LIGHT = "isLight"
+        private const val KEY_THEME_BG_HEX = "bgHex"
+        private const val DEFAULT_THEME_BG_HEX = "#F8FAFD"
     }
 
     private lateinit var webView: WebView
@@ -54,8 +58,11 @@ class MainActivity : Activity() {
     private var pendingFolderTarget: String = "downloads"
     private var pendingPickMode: String = "pkg"
     private var remotePlayActive: Boolean = false
+    private var currentLightTheme: Boolean = true
+    private var currentBgColor: Int = Color.parseColor("#F8FAFD")
     private var customFullscreenView: View? = null
     private var customFullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var authDialog: AlertDialog? = null
 
     private val stormRoot: File
         get() = File(Environment.getExternalStorageDirectory(), "STORM PS4 PKG SENDER")
@@ -69,10 +76,27 @@ class MainActivity : Activity() {
     }
 
     private fun activeDataDir(): File {
-        return if (hasAllFilesAccess()) {
-            stormRoot.apply { mkdirs() }
-        } else {
-            File(filesDir, "storm_ps4_pkg_sender").apply { mkdirs() }
+        // Security: always keep settings.json, credentials, and Remote Play keys inside app-private filesDir
+        return File(filesDir, "storm_ps4_pkg_sender").apply { mkdirs() }
+    }
+
+    private fun migrateLegacySharedSettingsToPrivateIfNeeded() {
+        if (!hasAllFilesAccess()) return
+        runCatching {
+            val privDir = activeDataDir()
+            val privSettings = File(privDir, "settings.json")
+            val pubSettings = File(stormRoot, "settings.json")
+            if (pubSettings.exists()) {
+                if (!privSettings.exists()) {
+                    pubSettings.copyTo(privSettings, overwrite = false)
+                }
+                if (privSettings.exists()) {
+                    pubSettings.delete()
+                    File(stormRoot, "settings.good.bak").delete()
+                }
+            }
+        }.onFailure {
+            android.util.Log.w("MainActivity", "Failed to migrate legacy shared settings: ${it.message}")
         }
     }
 
@@ -82,6 +106,23 @@ class MainActivity : Activity() {
             "de", "en", "es", "fr", "it", "vi", "be", "ru", "uk", "ur", "ar", "hi", "bn", "ja", "zh" -> loc
             "pt" -> "pt-BR"
             else -> "en"
+        }
+    }
+
+    private fun startBackgroundServiceIfActive() {
+        val count = runCatching { RustCore.getActiveTaskCount() }
+            .onFailure { android.util.Log.w("MainActivity", "Failed to query active task count: ${it.message}") }
+            .getOrDefault(0)
+        if (count <= 0) return
+        runCatching {
+            val fgsIntent = Intent(this, StormBackgroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(fgsIntent)
+            } else {
+                startService(fgsIntent)
+            }
+        }.onFailure {
+            android.util.Log.w("MainActivity", "Failed to start StormBackgroundService: ${it.message}")
         }
     }
 
@@ -100,6 +141,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
         }
 
+        migrateLegacySharedSettingsToPrivateIfNeeded()
         val dataDir = activeDataDir()
         val endpoint = RustCore.startServer(dataDir.absolutePath, detectOsLanguage())
         registerExternalOtgRoots()
@@ -107,15 +149,23 @@ class MainActivity : Activity() {
         serverPort = parts.getOrNull(0)?.toIntOrNull() ?: 0
         sessionToken = parts.getOrNull(1) ?: ""
 
-        val fgsIntent = Intent(this, StormBackgroundService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(fgsIntent)
-        } else {
-            startService(fgsIntent)
+        val themePrefs = getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE)
+        currentLightTheme = themePrefs.getBoolean(KEY_THEME_IS_LIGHT, true)
+        val savedBgHex = themePrefs.getString(KEY_THEME_BG_HEX, DEFAULT_THEME_BG_HEX) ?: DEFAULT_THEME_BG_HEX
+        runCatching {
+            currentBgColor = Color.parseColor(savedBgHex)
+        }.onFailure {
+            android.util.Log.w("MainActivity", "Failed to parse saved theme bgHex '$savedBgHex': ${it.message}")
+            currentBgColor = Color.parseColor(if (currentLightTheme) DEFAULT_THEME_BG_HEX else "#0A091C")
+        }
+        runCatching {
+            window.decorView.setBackgroundColor(currentBgColor)
+        }.onFailure {
+            android.util.Log.w("MainActivity", "Failed to apply initial window background color: ${it.message}")
         }
 
         webView = WebView(this)
-        webView.setBackgroundColor(Color.parseColor("#0D0B18"))
+        webView.setBackgroundColor(currentBgColor)
         val ws = webView.settings
         ws.javaScriptEnabled = true
         ws.domStorageEnabled = true
@@ -125,7 +175,8 @@ class MainActivity : Activity() {
         ws.mediaPlaybackRequiresUserGesture = false
         ws.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         ws.useWideViewPort = true
-        ws.loadWithOverviewMode = true
+        ws.loadWithOverviewMode = false
+        ws.textZoom = 100
 
         CookieManager.getInstance().setAcceptCookie(true)
         val originPrefix = "http://127.0.0.1:$serverPort/"
@@ -159,23 +210,26 @@ class MainActivity : Activity() {
                 if (u.startsWith(originPrefix) || u == "about:blank") return false
                 if (u.startsWith("https://") || u.startsWith("http://")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
+                        .onFailure { android.util.Log.w("MainActivity", "Failed to open external URL '$u': ${it.message}") }
                 }
                 return true
             }
         }
         webView.addJavascriptInterface(AndroidBridge(), "StormAndroid")
         setContentView(webView)
+        installWindowInsetsBridge()
         applyImmersiveFullscreen()
         enablePhoneGameBoosterIntegration()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
                 android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
             ) {
-                webView.evaluateJavascript("window.__stormBack && window.__stormBack()", null)
+                handleBackAction()
             }
         }
         window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
         webView.loadUrl("http://127.0.0.1:$serverPort/?token=$sessionToken")
+        handleIncomingIntent(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
             val prefs = getSharedPreferences("storm_prefs", Context.MODE_PRIVATE)
@@ -183,35 +237,218 @@ class MainActivity : Activity() {
                 prefs.edit().putBoolean("asked_all_files_once", true).apply()
                 runCatching {
                     startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    android.util.Log.w("MainActivity", "Failed to launch all-files access settings: ${it.message}")
                 }
             }
         }
+    }
+
+    private fun installWindowInsetsBridge() {
+        webView.setOnApplyWindowInsetsListener { v, insets ->
+            val density = resources.displayMetrics.density.coerceAtLeast(1f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val sys = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                val top = (sys.top / density).toInt()
+                val right = (sys.right / density).toInt()
+                val bottom = (sys.bottom / density).toInt()
+                val left = (sys.left / density).toInt()
+                val imeBottom = (ime.bottom / density).toInt()
+                webView.post {
+                    webView.evaluateJavascript(
+                        "window.__stormApplyInsets && window.__stormApplyInsets($top,$right,$bottom,$left,$imeBottom);",
+                        null
+                    )
+                }
+            }
+            v.onApplyWindowInsets(insets)
+        }
+    }
+
+    private fun handleBackAction() {
+        if (customFullscreenView != null) {
+            customFullscreenCallback?.onCustomViewHidden()
+            return
+        }
+        webView.evaluateJavascript(
+            "(window.__stormOnBack ? window.__stormOnBack() : (window.__stormBack ? window.__stormBack() : false))",
+            null
+        )
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val uris = mutableListOf<Uri>()
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.let { uris.add(it) }
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                (intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri)?.let { uris.add(it) }
+            }
+        }
+        if (uris.isNotEmpty()) {
+            importPickedUris(uris, "pkg")
+        }
+    }
+
+    private fun importPickedUris(uris: List<Uri>, mode: String) {
+        Thread({
+            val out = JSONArray()
+            for (u in uris) {
+                resolveDirectFilePath(u)?.let { direct ->
+                    out.put(direct)
+                } ?: copyUriToCache(u)?.let { cached ->
+                    out.put(cached)
+                }
+            }
+            if (out.length() > 0) {
+                RustCore.onFilesPicked(out.toString(), mode)
+            }
+        }, "storm-file-import").start()
+    }
+
+    private fun showBuiltinFileBrowser(startDir: File, mode: String) {
+        val dir = if (startDir.exists() && startDir.isDirectory) startDir else Environment.getExternalStorageDirectory()
+        val items = mutableListOf<File>()
+        dir.parentFile?.let { if (it.canRead()) items.add(it) }
+        val children = dir.listFiles()?.filter { it.canRead() }
+            ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase(Locale.ROOT) })
+            ?: emptyList()
+        items.addAll(children)
+        val labels = items.mapIndexed { idx, f ->
+            if (idx == 0 && dir.parentFile != null && f == dir.parentFile) ".. (${f.name.ifBlank { "/" }})"
+            else if (f.isDirectory) "[DIR] ${f.name}"
+            else f.name
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle(dir.absolutePath)
+            .setItems(labels) { _, which ->
+                val chosen = items[which]
+                if (chosen.isDirectory) {
+                    showBuiltinFileBrowser(chosen, mode)
+                } else {
+                    val arr = JSONArray().put(chosen.absolutePath)
+                    RustCore.onFilesPicked(arr.toString(), mode)
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showBuiltinFolderBrowser(startDir: File, target: String) {
+        val dir = if (startDir.exists() && startDir.isDirectory) startDir else Environment.getExternalStorageDirectory()
+        val dirs = mutableListOf<File>()
+        dir.parentFile?.let { if (it.canRead()) dirs.add(it) }
+        val children = dir.listFiles()?.filter { it.isDirectory && it.canRead() }
+            ?.sortedBy { it.name.lowercase(Locale.ROOT) }
+            ?: emptyList()
+        dirs.addAll(children)
+        val labels = dirs.mapIndexed { idx, f ->
+            if (idx == 0 && dir.parentFile != null && f == dir.parentFile) ".." else "[DIR] ${f.name}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle(dir.absolutePath)
+            .setItems(labels) { _, which ->
+                showBuiltinFolderBrowser(dirs[which], target)
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                RustCore.onFolderPicked(dir.absolutePath, target)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     inner class AndroidBridge {
         @JavascriptInterface
         fun onAction(jsonStr: String) {
             runOnUiThread {
-                val obj = runCatching { JSONObject(jsonStr) }.getOrNull() ?: return@runOnUiThread
+                val obj = runCatching { JSONObject(jsonStr) }
+                    .onFailure { android.util.Log.w("MainActivity", "Invalid AndroidBridge JSON payload: ${it.message}") }
+                    .getOrNull() ?: return@runOnUiThread
                 when (obj.optString("action")) {
                     "pickFiles" -> {
                         pendingPickMode = obj.optString("mode", "pkg").ifBlank { "pkg" }
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
-                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pendingPickMode == "pkg")
+                        if (hasAllFilesAccess()) {
+                            showBuiltinFileBrowser(stormRoot, pendingPickMode)
+                            return@runOnUiThread
                         }
-                        startActivityForResult(intent, REQ_PICK_FILES)
+                        val opened = runCatching {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "*/*"
+                                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pendingPickMode == "pkg")
+                            }
+                            startActivityForResult(intent, REQ_PICK_FILES)
+                        }.onFailure {
+                            android.util.Log.w("MainActivity", "ACTION_OPEN_DOCUMENT failed: ${it.message}")
+                        }.isSuccess
+                        if (!opened) {
+                            val fallbackOpened = runCatching {
+                                val fb = Intent(Intent.ACTION_GET_CONTENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = "*/*"
+                                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pendingPickMode == "pkg")
+                                }
+                                startActivityForResult(fb, REQ_PICK_FILES)
+                            }.onFailure {
+                                android.util.Log.w("MainActivity", "ACTION_GET_CONTENT fallback failed: ${it.message}")
+                            }.isSuccess
+                            if (!fallbackOpened) {
+                                showBuiltinFileBrowser(activeDataDir(), pendingPickMode)
+                            }
+                        }
                     }
                     "pickFolder" -> {
                         pendingFolderTarget = obj.optString("target", "downloads")
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                        startActivityForResult(intent, REQ_PICK_FOLDER)
+                        if (hasAllFilesAccess()) {
+                            showBuiltinFolderBrowser(stormRoot, pendingFolderTarget)
+                            return@runOnUiThread
+                        }
+                        val opened = runCatching {
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_PICK_FOLDER)
+                        }.onFailure {
+                            android.util.Log.w("MainActivity", "ACTION_OPEN_DOCUMENT_TREE failed: ${it.message}")
+                        }.isSuccess
+                        if (!opened) {
+                            showBuiltinFolderBrowser(activeDataDir(), pendingFolderTarget)
+                        }
+                    }
+                    "setSystemUiTheme" -> {
+                        currentLightTheme = obj.optBoolean("isLight", false)
+                        val fallbackHex = if (currentLightTheme) DEFAULT_THEME_BG_HEX else "#0A091C"
+                        val rawHex = obj.optString("bg", fallbackHex).trim().ifBlank { fallbackHex }
+                        var resolvedHex = rawHex
+                        runCatching {
+                            currentBgColor = Color.parseColor(rawHex)
+                        }.onFailure {
+                            android.util.Log.w("MainActivity", "Failed to parse theme color '$rawHex': ${it.message}")
+                            resolvedHex = fallbackHex
+                            currentBgColor = Color.parseColor(fallbackHex)
+                        }
+                        getSharedPreferences(THEME_PREFS, Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean(KEY_THEME_IS_LIGHT, currentLightTheme)
+                            .putString(KEY_THEME_BG_HEX, resolvedHex)
+                            .apply()
+                        runCatching {
+                            window.decorView.setBackgroundColor(currentBgColor)
+                        }.onFailure {
+                            android.util.Log.w("MainActivity", "Failed to update window background color: ${it.message}")
+                        }
+                        webView.setBackgroundColor(currentBgColor)
+                        applyImmersiveFullscreen()
+                    }
+                    "ensureBackgroundService" -> {
+                        startBackgroundServiceIfActive()
                     }
                     "openExternal" -> {
                         val u = obj.optString("url")
                         if (u.startsWith("https://") || u.startsWith("http://")) {
                             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
+                                .onFailure { android.util.Log.w("MainActivity", "Failed to launch external browser for '$u': ${it.message}") }
                         }
                     }
                     "authBrowser" -> {
@@ -222,17 +459,19 @@ class MainActivity : Activity() {
                     "copyText" -> {
                         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("STORM", obj.optString("text")))
-                        Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
                     }
-                    "sharePath" -> {
+                    "sharePath", "openPath" -> {
                         val path = obj.optString("path")
                         val f = File(path)
                         if (f.exists()) {
-                            Toast.makeText(this@MainActivity, f.absolutePath, Toast.LENGTH_LONG).show()
+                            Toast.makeText(this@MainActivity, f.absolutePath, Toast.LENGTH_SHORT).show()
                         }
                     }
                     "exitApp" -> {
+                        runCatching { RustCore.cancelAllTasks() }
+                            .onFailure { android.util.Log.w("MainActivity", "Failed to cancel tasks on exit: ${it.message}") }
                         runCatching { stopService(Intent(this@MainActivity, StormBackgroundService::class.java)) }
+                            .onFailure { android.util.Log.w("MainActivity", "Failed to stop background service on exit: ${it.message}") }
                         finishAndRemoveTask()
                     }
                     "setRemotePlayMode" -> {
@@ -257,6 +496,8 @@ class MainActivity : Activity() {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
                                 runCatching {
                                     startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                                }.onFailure {
+                                    android.util.Log.w("MainActivity", "Failed to open unknown app sources settings: ${it.message}")
                                 }
                                 return@runOnUiThread
                             }
@@ -266,6 +507,7 @@ class MainActivity : Activity() {
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             runCatching { startActivity(inst) }
+                                .onFailure { android.util.Log.w("MainActivity", "Failed to start APK installer intent: ${it.message}") }
                         }
                     }
                 }
@@ -274,7 +516,11 @@ class MainActivity : Activity() {
     }
 
     private fun isAllowedAuthHost(site: String, rawUrl: String?): Boolean {
-        val host = runCatching { Uri.parse(rawUrl ?: "").host?.lowercase() }.getOrNull() ?: return false
+        val uri = runCatching { Uri.parse(rawUrl ?: "") }
+            .onFailure { android.util.Log.w("MainActivity", "Failed to parse auth URL '$rawUrl': ${it.message}") }
+            .getOrNull() ?: return false
+        if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        val host = uri.host?.lowercase() ?: return false
         val allowed = when (site.lowercase()) {
             "pshome" -> listOf("pshome.org")
             "rutracker" -> listOf("rutracker.org", "rutracker.net", "rutracker.nl")
@@ -293,19 +539,21 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Blocked untrusted auth URL", Toast.LENGTH_SHORT).show()
             return
         }
+        authDialog?.dismiss()
         val wv = WebView(this)
+        wv.setBackgroundColor(currentBgColor)
         wv.settings.javaScriptEnabled = true
         wv.settings.domStorageEnabled = true
         wv.settings.databaseEnabled = true
+        wv.settings.allowFileAccess = false
+        wv.settings.allowContentAccess = false
         wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         var captured = false
 
         val saveCookies = { curUrl: String?, force: Boolean ->
             val target = curUrl ?: url
-            if (!isAllowedAuthHost(site, target)) {
-                // Never harvest cookies from unrelated redirect or OAuth origins
-            } else {
+            if (isAllowedAuthHost(site, target)) {
                 val cookies = CookieManager.getInstance().getCookie(target) ?: ""
                 val hasAuth = cookies.contains("dle_user_id=") ||
                     cookies.contains("cf_clearance=") ||
@@ -315,28 +563,37 @@ class MainActivity : Activity() {
                     if (cookies.isNotEmpty() && (force || hasAuth)) {
                         captured = true
                         RustCore.onAuthCookies(site, cookies, wv.settings.userAgentString ?: "")
-                        Toast.makeText(this@MainActivity, "Session saved: $site", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
         }
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Authorization: $site")
+            .setTitle(site)
             .setView(wv)
-            .setPositiveButton("Save session") { _, _ ->
+            .setPositiveButton(android.R.string.ok) { _, _ ->
                 saveCookies(wv.url, true)
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton(android.R.string.cancel, null)
             .create()
         dialog.setOnDismissListener {
+            authDialog = null
             runCatching {
                 wv.stopLoading()
                 wv.destroy()
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Failed to destroy auth WebView on dismiss: ${it.message}")
             }
         }
+        authDialog = dialog
 
         wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val u = request?.url ?: return true
+                val scheme = u.scheme?.lowercase(Locale.ROOT) ?: ""
+                return scheme != "https"
+            }
+
             override fun onPageFinished(view: WebView?, curUrl: String?) {
                 saveCookies(curUrl, false)
                 if (captured) {
@@ -362,20 +619,7 @@ class MainActivity : Activity() {
                 data.data?.let { uris.add(it) }
             }
             if (uris.isNotEmpty()) {
-                val mode = pendingPickMode
-                Thread({
-                    val out = JSONArray()
-                    for (u in uris) {
-                        resolveDirectFilePath(u)?.let { direct ->
-                            out.put(direct)
-                        } ?: copyUriToCache(u)?.let { cached ->
-                            out.put(cached)
-                        }
-                    }
-                    if (out.length() > 0) {
-                        RustCore.onFilesPicked(out.toString(), mode)
-                    }
-                }, "storm-file-import").start()
+                importPickedUris(uris, pendingPickMode)
             }
         } else if (requestCode == REQ_PICK_FOLDER) {
             val uri = data.data ?: return
@@ -421,11 +665,19 @@ class MainActivity : Activity() {
 
     private fun copyUriToCache(uri: Uri): String? {
         var name = "imported_${System.currentTimeMillis()}.pkg"
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) name = c.getString(0) ?: name
+        var size = -1L
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                name = c.getString(0) ?: name
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
         }
         val safeName = File(name).name.ifBlank { "imported_${System.currentTimeMillis()}.pkg" }
-        val dest = File(activeDataDir(), "imports/$safeName")
+        val baseDir = activeDataDir()
+        if (size > 0 && baseDir.usableSpace < size + 64L * 1024L * 1024L) {
+            return null
+        }
+        val dest = File(baseDir, "imports/$safeName")
         dest.parentFile?.mkdirs()
         return runCatching {
             contentResolver.openInputStream(uri)?.use { input ->
@@ -439,6 +691,8 @@ class MainActivity : Activity() {
                 }
             }
             dest.absolutePath
+        }.onFailure {
+            android.util.Log.w("MainActivity", "Failed to copy picked URI to cache: ${it.message}")
         }.getOrNull()
     }
 
@@ -461,11 +715,14 @@ class MainActivity : Activity() {
                 }
             }
             RustCore.setExternalStorageRoots(roots.toString())
+        }.onFailure {
+            android.util.Log.w("MainActivity", "Failed to register external OTG storage roots: ${it.message}")
         }
     }
 
     override fun onResume() {
         super.onResume()
+        migrateLegacySharedSettingsToPrivateIfNeeded()
         registerExternalOtgRoots()
         window.decorView.post { if (!isFinishing && !isDestroyed) applyImmersiveFullscreen() }
     }
@@ -502,12 +759,17 @@ class MainActivity : Activity() {
                 window.setDecorFitsSystemWindows(false)
                 (decor.windowInsetsController ?: window.insetsController)?.let { ctrl ->
                     ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    val lightMask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    ctrl.setSystemBarsAppearance(if (currentLightTheme) lightMask else 0, lightMask)
                     ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 }
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Failed to apply immersive system UI insets: ${it.message}")
             }
         } else {
             @Suppress("DEPRECATION")
-            decor.systemUiVisibility = (
+            var flags = (
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                     View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                     View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
@@ -515,6 +777,12 @@ class MainActivity : Activity() {
                     View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
                     View.SYSTEM_UI_FLAG_FULLSCREEN
             )
+            if (currentLightTheme) {
+                @Suppress("DEPRECATION")
+                flags = flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            }
+            @Suppress("DEPRECATION")
+            decor.systemUiVisibility = flags
         }
     }
 
@@ -526,6 +794,8 @@ class MainActivity : Activity() {
                         preferredDisplayModeId = maxMode.modeId
                     }
                 }
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Failed to set preferred high-refresh display mode: ${it.message}")
             }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -534,6 +804,8 @@ class MainActivity : Activity() {
                 gameManager?.setGameState(
                     android.app.GameState(false, android.app.GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE)
                 )
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Failed to update GameManager state: ${it.message}")
             }
         }
     }
@@ -541,6 +813,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingIntent(intent)
         applyImmersiveFullscreen()
     }
 
@@ -557,10 +830,26 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (customFullscreenView != null) {
-            customFullscreenCallback?.onCustomViewHidden()
-            return
+        handleBackAction()
+    }
+
+    override fun onDestroy() {
+        runCatching { authDialog?.dismiss() }
+            .onFailure { android.util.Log.w("MainActivity", "Failed to dismiss auth dialog in onDestroy: ${it.message}") }
+        authDialog = null
+        runCatching { customFullscreenCallback?.onCustomViewHidden() }
+            .onFailure { android.util.Log.w("MainActivity", "Failed to hide custom fullscreen view in onDestroy: ${it.message}") }
+        customFullscreenView = null
+        customFullscreenCallback = null
+        if (::webView.isInitialized) {
+            runCatching {
+                webView.removeJavascriptInterface("StormAndroid")
+                webView.stopLoading()
+                webView.destroy()
+            }.onFailure {
+                android.util.Log.w("MainActivity", "Failed to destroy WebView in onDestroy: ${it.message}")
+            }
         }
-        webView.evaluateJavascript("window.__stormBack && window.__stormBack()", null)
+        super.onDestroy()
     }
 }

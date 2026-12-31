@@ -21,9 +21,18 @@ impl AppController {
         let resp = match cmd {
             "rename_console_game" => {
                 let ip = self.active_ip(&s("ip"));
-                let tid = s("titleId");
+                let tid = s("titleId").trim().to_ascii_uppercase();
+                if tid.is_empty()
+                    || tid.len() > 32
+                    || !tid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                {
+                    return Some(IpcResponse::err("Invalid Title ID"));
+                }
                 let new_title = s("newTitle");
-                let ftp_port = payload.get("ftpPort").and_then(|v| v.as_u64()).unwrap_or(2121) as u16;
+                let ftp_port = match parse_port_u16(payload, "ftpPort", 2121) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
                 let res = tokio::task::spawn_blocking(move || -> Result<()> {
                     let mut ftp = ftp_client::FtpClient::connect(&ip, ftp_port, 6)?;
                     let sfo_remote = format!("/user/appmeta/{tid}/param.sfo");
@@ -35,18 +44,26 @@ impl AppController {
                     // Update app.db title if accessible (with backup!)
                     if let Ok(db_raw) = ftp.read_bytes("/system_data/priv/mms/app.db", 32 * 1024 * 1024) {
                         let tmp_db = std::env::temp_dir().join(format!("storm_appdb_{}.db", rand::random::<u32>()));
-                        fs::write(&tmp_db, &db_raw)?;
-                        let _ = ftp.upload_bytes("/system_data/priv/mms/app.db.storm.bak", &db_raw);
-                        if let Ok(conn) = rusqlite::Connection::open(&tmp_db) {
-                            let _ = conn.execute(
-                                "UPDATE tbl_appbrowse_0000000001 SET titleName = ?1 WHERE titleId = ?2",
-                                rusqlite::params![new_title, tid],
-                            );
-                        }
-                        if let Ok(updated) = fs::read(&tmp_db) {
-                            let _ = ftp.upload_bytes("/system_data/priv/mms/app.db", &updated);
-                        }
+                        let db_res: Result<()> = (|| {
+                            fs::write(&tmp_db, &db_raw)?;
+                            ftp.upload_bytes("/system_data/priv/mms/app.db.storm.bak", &db_raw)
+                                .map_err(|e| anyhow::anyhow!("app.db backup upload failed: {e}"))?;
+                            {
+                                let conn = rusqlite::Connection::open(&tmp_db)
+                                    .map_err(|e| anyhow::anyhow!("open app.db failed: {e}"))?;
+                                conn.execute(
+                                    "UPDATE tbl_appbrowse_0000000001 SET titleName = ?1 WHERE titleId = ?2",
+                                    rusqlite::params![new_title, tid],
+                                )
+                                .map_err(|e| anyhow::anyhow!("update app.db failed: {e}"))?;
+                            }
+                            let updated = fs::read(&tmp_db)?;
+                            ftp.upload_bytes("/system_data/priv/mms/app.db", &updated)
+                                .map_err(|e| anyhow::anyhow!("app.db upload failed: {e}"))?;
+                            Ok(())
+                        })();
                         let _ = fs::remove_file(&tmp_db);
+                        db_res?;
                     }
                     ftp.quit();
                     Ok(())
@@ -124,9 +141,18 @@ impl AppController {
             "add_console_manual" => {
                 let ip = s("ip");
                 let name = s("name");
-                let custom_port = payload.get("customPort").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
-                let ftp_port = payload.get("ftpPort").and_then(|v| v.as_u64()).unwrap_or(2121) as u16;
-                let payload_port = payload.get("payloadPort").and_then(|v| v.as_u64()).unwrap_or(9090) as u16;
+                let custom_port = match parse_port_u16(payload, "customPort", 0) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let ftp_port = match parse_port_u16(payload, "ftpPort", 2121) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let payload_port = match parse_port_u16(payload, "payloadPort", 9090) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
                 let fw_override = s("firmware");
                 if ip.trim().is_empty() { return Some(IpcResponse::err("IP is required")); }
                 let info = ps4_client::probe_console_with_port(ip.trim(), if custom_port > 0 { Some(custom_port) } else { None }).await;
@@ -172,9 +198,18 @@ impl AppController {
 
             "update_console_profile" => {
                 let ip = s("ip");
-                let custom_port = payload.get("customPort").and_then(|v| v.as_u64()).unwrap_or(0) as u16;
-                let ftp_port = payload.get("ftpPort").and_then(|v| v.as_u64()).unwrap_or(2121) as u16;
-                let payload_port = payload.get("payloadPort").and_then(|v| v.as_u64()).unwrap_or(9090) as u16;
+                let custom_port = match parse_port_u16(payload, "customPort", 0) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let ftp_port = match parse_port_u16(payload, "ftpPort", 2121) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let payload_port = match parse_port_u16(payload, "payloadPort", 9090) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
                 let fw = s("firmware");
                 let model = s("model");
                 let pref = s("preferredTransport");
@@ -224,13 +259,23 @@ impl AppController {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                     (local_lan_ip_for(&ip), g.http_server.as_ref().map(|s| s.port).unwrap_or(0), g.settings.manual_port)
                 };
-                let bench_url = if port > 0 { Some(format!("http://{local_ip}:{port}/bench/4")) } else { None };
-                let diag = ps4_client::run_diagnostics(&ip, bench_url.as_deref(), if mp > 0 { Some(mp) } else { None }).await;
+                let fw_port = if port > 0 { port } else { 8899 };
+                let (diag, firewall) = tokio::join!(
+                    ps4_client::run_diagnostics(&ip, &local_ip, port, if mp > 0 { Some(mp) } else { None }),
+                    async move {
+                        tokio::task::spawn_blocking(move || ps4_tools::check_windows_firewall_status(fw_port))
+                            .await
+                            .unwrap_or_else(|_| ps4_tools::check_windows_firewall_status(fw_port))
+                    }
+                );
                 let advice = ps4_tools::analyze_network_bottleneck(diag.bench_mbps);
                 IpcResponse::ok(json!({
                     "diagnostics": diag,
+                    "firewall": firewall,
                     "networkAdvice": advice,
                     "ip": diag.ip,
+                    "pcLanIp": diag.pc_lan_ip,
+                    "pcHttpPort": diag.pc_http_port,
                     "storm12813": diag.storm_12813,
                     "pkgflow12801": diag.pkgflow_12801,
                     "rpi12800": diag.rpi_12800,
@@ -245,7 +290,37 @@ impl AppController {
                     "firmware": diag.firmware,
                     "hen": diag.hen,
                     "version": diag.version,
+                    "hasGraphics": diag.has_graphics,
+                    "graphicsError": diag.graphics_error,
+                    "firstFlipDone": diag.first_flip_done,
+                    "installerInitialized": diag.installer_initialized,
+                    "jailbreakMethod": diag.jailbreak_method,
+                    "sandboxed": diag.sandboxed,
+                    "storageReadable": diag.storage_readable,
+                    "ps4ToPcProbe": diag.ps4_to_pc_probe,
                 }))
+            }
+
+
+            "repair_firewall" => {
+                let port = self.inner.lock().unwrap_or_else(|e| e.into_inner())
+                    .http_server.as_ref().map(|s| s.port).unwrap_or(8899);
+                let res = tokio::task::spawn_blocking(move || ps4_tools::repair_windows_firewall_rules(port)).await;
+                match res {
+                    Ok(Ok(msg)) => {
+                        let fw = tokio::task::spawn_blocking(move || ps4_tools::check_windows_firewall_status(port))
+                            .await
+                            .ok();
+                        self.log("INFO", &msg);
+                        self.toast("ok", &msg);
+                        IpcResponse::ok(json!({ "repaired": true, "message": msg, "firewall": fw }))
+                    }
+                    Ok(Err(e)) => {
+                        self.toast("err", &e.to_string());
+                        IpcResponse::err(e)
+                    }
+                    Err(e) => IpcResponse::err(e),
+                }
             }
 
 
@@ -316,7 +391,10 @@ impl AppController {
                 if ip.is_empty() { return Some(IpcResponse::err("PS4 offline")); }
                 let path = s("path");
                 let def_port = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_payload_port;
-                let port = payload.get("port").and_then(|v| v.as_u64()).unwrap_or(def_port as u64) as u16;
+                let port = match parse_port_u16(payload, "port", def_port) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
                 match ps4_client::inject_custom_payload(&ip, if port == 0 { 9090 } else { port }, Path::new(&path)).await {
                     Ok(n) => {
                         self.log("INFO", &format!("GoldHEN payload injected to {ip}:{port} ({n} bytes)"));
@@ -456,9 +534,39 @@ impl AppController {
 
             "console_apps" => {
                 let ip = self.active_ip(&s("ip"));
-                let mp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_port;
-                match ps4_client::fetch_installed_apps(&ip, if mp > 0 { Some(mp) } else { None }).await {
-                    Ok(v) => IpcResponse::ok(v),
+                if ip.is_empty() { return Some(IpcResponse::err("PS4 offline")); }
+                let (mp, fp) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let c = g.settings.consoles.iter().find(|x| x.ip == ip);
+                    (
+                        if g.settings.manual_port > 0 { Some(g.settings.manual_port) } else { c.and_then(|x| if x.custom_port > 0 { Some(x.custom_port) } else { None }) },
+                        c.map(|x| x.ftp_port).unwrap_or(g.settings.manual_ftp_port),
+                    )
+                };
+                match ps4_client::scan_installed_apps_full(&ip, mp, fp).await {
+                    Ok(map) => {
+                        let mut apps_list: Vec<Value> = map.values().map(|a| json!({
+                            "titleId": a.title_id,
+                            "title": a.title,
+                            "version": a.version,
+                            "sizeBytes": a.size_bytes,
+                            "storage": a.storage,
+                            "hasPatch": a.has_patch,
+                            "dlcCount": a.dlc_ids.len(),
+                        })).collect();
+                        apps_list.sort_by(|a, b| {
+                            let ta = a.get("title").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                            let tb = b.get("title").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+                            ta.cmp(&tb)
+                        });
+                        {
+                            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                            g.installed_apps = map;
+                        }
+                        self.recompute_all_advisories();
+                        self.push_state();
+                        IpcResponse::ok(json!({ "apps": apps_list, "count": apps_list.len() }))
+                    }
                     Err(e) => IpcResponse::err(e),
                 }
             }
@@ -486,7 +594,10 @@ impl AppController {
 
             "inject_payload" => {
                 let ip = self.active_ip(&s("ip"));
-                let port = payload.get("port").and_then(|v| v.as_u64()).unwrap_or(9090) as u16;
+                let port = match parse_port_u16(payload, "port", 9090) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
                 let path = s("path");
                 match ps4_client::inject_custom_payload(&ip, port, Path::new(&path)).await {
                     Ok(n) => IpcResponse::ok(json!({ "bytesSent": n })),
@@ -642,7 +753,10 @@ impl AppController {
             "klog_start" => {
                 let ip = self.active_ip(&s("ip"));
                 if ip.is_empty() { return Some(IpcResponse::err("PS4 offline")); }
-                let port = payload.get("port").and_then(|v| v.as_u64()).unwrap_or(3232) as u16;
+                let port = match parse_port_u16(payload, "port", 3232) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
                 let stop = Arc::new(AtomicBool::new(false));
                 {
                     let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -681,7 +795,11 @@ impl AppController {
 
             "goldhen_config_read" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 match goldhen_hub::read_config_ini(&ip, fp).await {
                     Ok(cfg) => IpcResponse::ok(json!(cfg)),
                     Err(e) => IpcResponse::err(e),
@@ -691,7 +809,11 @@ impl AppController {
 
             "goldhen_config_save" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 let mut updates: std::collections::BTreeMap<String, String> = payload
                     .get("values")
                     .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -711,7 +833,8 @@ impl AppController {
 
 
             "goldhen_plugins_list" => {
-                match goldhen_hub::list_official_plugins().await {
+                let force = b("force", false);
+                match goldhen_hub::list_official_plugins(force).await {
                     Ok(list) => IpcResponse::ok(json!(list)),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -720,8 +843,18 @@ impl AppController {
 
             "goldhen_plugin_install" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
-                match goldhen_hub::install_plugin_ftp(&ip, fp, &s("fileName"), &s("downloadUrl")).await {
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
+                let enable_in_ini = b("enableInIni", false);
+                let section = {
+                    let raw = s("section");
+                    if raw.trim().is_empty() { "default".to_string() } else { raw.trim().to_string() }
+                };
+                let sec_opt = if enable_in_ini { Some(section.as_str()) } else { None };
+                match goldhen_hub::install_plugin_ftp(&ip, fp, &s("fileName"), &s("downloadUrl"), sec_opt).await {
                     Ok(n) => IpcResponse::ok(json!({ "bytes": n })),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -730,7 +863,11 @@ impl AppController {
 
             "goldhen_plugins_ini_read" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 match goldhen_hub::read_plugins_ini(&ip, fp).await {
                     Ok(doc) => IpcResponse::ok(json!(doc)),
                     Err(e) => IpcResponse::err(e),
@@ -740,7 +877,11 @@ impl AppController {
 
             "goldhen_plugins_ini_save" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 let doc: goldhen_hub::PluginsIniDoc = if let Some(raw) = payload.get("raw").and_then(|v| v.as_str()) {
                     goldhen_hub::PluginsIniDoc::parse(raw)
                 } else {
@@ -759,6 +900,7 @@ impl AppController {
             "goldhen_patches_cheats_list" => {
                 let kind = if s("kind").is_empty() { "all".into() } else { s("kind") };
                 let query = s("query");
+                let force = b("force", false);
                 let (installed, q_titles, cache_dir) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                     let mut qt = std::collections::HashMap::new();
@@ -775,7 +917,7 @@ impl AppController {
                     }
                     (g.installed_apps.clone(), qt, g.paths.icons_cache_dir.clone())
                 };
-                match goldhen_hub::fetch_patches_and_cheats(&installed, &q_titles, Some(&cache_dir), &kind, &query).await {
+                match goldhen_hub::fetch_patches_and_cheats(&installed, &q_titles, Some(&cache_dir), &kind, &query, force).await {
                     Ok(list) => IpcResponse::ok(json!(list)),
                     Err(e) => IpcResponse::err(e),
                 }
@@ -784,10 +926,105 @@ impl AppController {
 
             "goldhen_patch_cheat_install" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 match goldhen_hub::install_repo_item_ftp(&ip, fp, &s("downloadUrl"), &s("remotePath")).await {
                     Ok(n) => IpcResponse::ok(json!({ "bytes": n })),
                     Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "storm_bg_daemon_status" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp_opt = match parse_optional_port_u16(payload, &["ftpPort", "port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let sp_opt = match parse_optional_port_u16(payload, &["stormPort"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
+                let sp = self.resolve_storm_port(&ip, sp_opt);
+                match goldhen_hub::get_storm_bg_daemon_status(&ip, fp, sp).await {
+                    Ok(st) => IpcResponse::ok(json!(st)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "storm_bg_daemon_install" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp_opt = match parse_optional_port_u16(payload, &["ftpPort", "port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let sp_opt = match parse_optional_port_u16(payload, &["stormPort"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
+                let sp = self.resolve_storm_port(&ip, sp_opt);
+                let local_raw = s("localPath");
+                let local_path = if local_raw.trim().is_empty() { None } else { Some(PathBuf::from(local_raw.trim())) };
+                let section = {
+                    let raw = s("section");
+                    if raw.trim().is_empty() { "NPXS20001".to_string() } else { raw.trim().to_string() }
+                };
+                match goldhen_hub::install_storm_bg_daemon(&ip, fp, sp, local_path.as_deref(), &section).await {
+                    Ok(st) => IpcResponse::ok(json!(st)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "storm_bg_daemon_toggle" => {
+                let ip = self.active_ip(&s("ip"));
+                let fp_opt = match parse_optional_port_u16(payload, &["ftpPort", "port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let sp_opt = match parse_optional_port_u16(payload, &["stormPort"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
+                let sp = self.resolve_storm_port(&ip, sp_opt);
+                let enabled = b("enabled", true);
+                let uninstall = b("uninstall", false);
+                let section = {
+                    let raw = s("section");
+                    if raw.trim().is_empty() { "NPXS20001".to_string() } else { raw.trim().to_string() }
+                };
+                match goldhen_hub::toggle_storm_bg_daemon(&ip, fp, sp, enabled, uninstall, &section).await {
+                    Ok(st) => IpcResponse::ok(json!(st)),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "storm_bg_daemon_pick" => {
+                #[cfg(target_os = "windows")]
+                {
+                    let picked = tokio::task::spawn_blocking(|| {
+                        rfd::FileDialog::new()
+                            .add_filter("GoldHEN Plugin", &["prx"])
+                            .pick_file()
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    IpcResponse::ok(json!({
+                        "path": picked.map(|p| p.to_string_lossy().to_string())
+                    }))
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    IpcResponse::err("File picker is only supported on desktop Windows")
                 }
             }
 
@@ -795,10 +1032,12 @@ impl AppController {
 
             "db_backup" => {
                 let ip = self.active_ip(&s("ip"));
-                let (fp, dest) = {
-                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    (g.settings.manual_ftp_port, g.paths.saves_dir.join("db_backups"))
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
                 };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
+                let dest = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.saves_dir.join("db_backups");
                 let res = tokio::task::spawn_blocking(move || ps4_tools::backup_ps4_databases(&ip, fp, &dest)).await;
                 match res {
                     Ok(Ok((dir, files))) => IpcResponse::ok(json!({ "dir": dir.to_string_lossy(), "files": files })),
@@ -811,7 +1050,11 @@ impl AppController {
             "db_restore" => {
                 let ip = self.active_ip(&s("ip"));
                 let dir = s("dir");
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 let res = tokio::task::spawn_blocking(move || ps4_tools::restore_ps4_databases(&ip, fp, Path::new(&dir))).await;
                 match res {
                     Ok(Ok(files)) => IpcResponse::ok(json!({ "restored": files })),
@@ -823,7 +1066,11 @@ impl AppController {
 
             "update_blocker_check" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 let res = tokio::task::spawn_blocking(move || ps4_tools::check_update_blocker(&ip, fp)).await;
                 match res {
                     Ok(Ok(st)) => IpcResponse::ok(json!(st)),
@@ -835,7 +1082,11 @@ impl AppController {
 
             "update_blocker_install" => {
                 let ip = self.active_ip(&s("ip"));
-                let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                let fp_opt = match parse_optional_port_u16(payload, &["port"]) {
+                    Ok(p) => p,
+                    Err(e) => return Some(IpcResponse::err(e)),
+                };
+                let fp = self.resolve_ftp_port(&ip, fp_opt.map(u64::from));
                 let res = tokio::task::spawn_blocking(move || ps4_tools::install_update_blocker(&ip, fp)).await;
                 match res {
                     Ok(Ok(st)) => IpcResponse::ok(json!(st)),
@@ -868,5 +1119,49 @@ impl AppController {
             _ => return None,
         };
         Some(resp)
+    }
+
+    fn resolve_storm_port(&self, ip: &str, explicit_port: Option<u16>) -> u16 {
+        if let Some(p) = explicit_port.filter(|&p| p > 0) {
+            return p;
+        }
+        let target_ip = ip.trim();
+        let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = g.settings.consoles.iter().find(|c| c.ip == target_ip && c.storm_port > 0) {
+            return c.storm_port;
+        }
+        if let Some(c) = g
+            .settings
+            .active_console()
+            .filter(|c| c.storm_port > 0 && (target_ip.is_empty() || c.ip == target_ip))
+        {
+            return c.storm_port;
+        }
+        12813
+    }
+}
+
+fn parse_optional_port_u16(payload: &Value, keys: &[&str]) -> std::result::Result<Option<u16>, String> {
+    for key in keys {
+        if let Some(v) = payload.get(*key) {
+            if v.is_null() {
+                continue;
+            }
+            let raw = v
+                .as_u64()
+                .ok_or_else(|| format!("Invalid {key}: expected integer port 0..=65535"))?;
+            if raw > 65535 {
+                return Err(format!("Invalid {key}: port {raw} exceeds 65535"));
+            }
+            return Ok(Some(raw as u16));
+        }
+    }
+    Ok(None)
+}
+
+fn parse_port_u16(payload: &Value, key: &str, default: u16) -> std::result::Result<u16, String> {
+    match parse_optional_port_u16(payload, &[key])? {
+        Some(p) => Ok(p),
+        None => Ok(default),
     }
 }

@@ -102,12 +102,13 @@ impl AppController {
         }
 
         // Detect Split-PKG sets (`foo_0.pkg`, `foo_1.pkg`, ...) and group them virtually
-        let re_split = regex::Regex::new(r"^(.*)_(\d+)\.pkg$").unwrap();
+        static RE_SPLIT: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+        let re_split = RE_SPLIT.get_or_init(|| regex::Regex::new(r"^(.*)_(\d+)\.pkg$").ok());
         let mut split_groups: HashMap<String, Vec<(u32, PathBuf)>> = HashMap::new();
         let mut plain_files = Vec::new();
         for p in pkg_files {
             let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if let Some(c) = re_split.captures(fname) {
+            if let Some(c) = re_split.as_ref().and_then(|re| re.captures(fname)) {
                 let stem_key = p.parent().unwrap_or_else(|| Path::new(".")).join(&c[1]).to_string_lossy().to_string();
                 let part_idx: u32 = c[2].parse().unwrap_or(0);
                 split_groups.entry(stem_key).or_default().push((part_idx, p));
@@ -164,8 +165,10 @@ impl AppController {
                         for sid in sib_ids {
                             g.pkg_icons.entry(sid).or_insert_with(|| png.clone());
                         }
-                        let _ = fs::create_dir_all(&cache_dir);
-                        let _ = fs::write(cache_dir.join(format!("{}.png", meta.title_id)), &png);
+                        let _ = crate::storage::atomic_write(
+                            &cache_dir.join(format!("{}.png", meta.title_id)),
+                            &png,
+                        );
                     }
                     true
                 } else {
@@ -306,6 +309,46 @@ impl AppController {
     }
 
 
+    pub fn cancel_all_tasks(&self) -> (String, u16, Vec<i64>) {
+        let out = {
+            let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            g.queue_cancelled.store(true, Ordering::SeqCst);
+            g.queue_paused.store(false, Ordering::SeqCst);
+            for (_, (pause_flag, cancel_flag)) in g.item_controls.iter() {
+                pause_flag.store(false, Ordering::SeqCst);
+                cancel_flag.store(true, Ordering::SeqCst);
+            }
+            for (_, cancel_flag) in g.job_cancels.iter() {
+                cancel_flag.store(true, Ordering::SeqCst);
+            }
+            let mut tids = Vec::new();
+            for it in g.queue.iter_mut() {
+                if let Some(rtid) = it.task_id {
+                    tids.push(rtid);
+                }
+                if matches!(it.status.as_str(), "QUEUED" | "INSTALLING" | "PAUSED" | "BACKPORTING") {
+                    it.status = "CANCELLED".into();
+                    it.speed_mbps = 0.0;
+                }
+            }
+            for job in g.pipeline_jobs.iter_mut() {
+                if !matches!(job.stage.as_str(), "done" | "error" | "cancelled") {
+                    job.stage = "cancelled".into();
+                }
+            }
+            let c = g.settings.active_console().cloned();
+            let ip = c.as_ref().map(|x| x.ip.clone()).unwrap_or_default();
+            let port = if g.settings.manual_port > 0 {
+                g.settings.manual_port
+            } else {
+                c.as_ref().map(|x| x.storm_port).filter(|&p| p > 0).unwrap_or(12813)
+            };
+            (ip, port, tids)
+        };
+        self.push_state();
+        out
+    }
+
     pub(super) async fn handle_queue_cmd(&self, cmd: &str, payload: &Value) -> Option<IpcResponse> {
         let s = |k: &str| str_arg(payload, k);
         let b = |k: &str, def: bool| bool_arg(payload, k, def);
@@ -377,9 +420,63 @@ impl AppController {
 
             "inspect_pkg" => {
                 let path = s("path");
-                match pkg::parse_pkg_metadata(Path::new(&path)) {
-                    Ok(m) => IpcResponse::ok(json!(m)),
+                let res = tokio::task::spawn_blocking(move || pkg::parse_pkg_metadata(Path::new(&path))).await;
+                match res {
+                    Ok(Ok(m)) => IpcResponse::ok(json!(m)),
+                    Ok(Err(e)) => IpcResponse::err(e),
                     Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "add_and_send_pkg" => {
+                let path = s("path");
+                if path.trim().is_empty() {
+                    return Some(IpcResponse::err("Empty PKG path"));
+                }
+                let transport = s("transport");
+                let delete_after = b("deleteAfter", false);
+                let _ = self.add_paths_to_queue(vec![path.clone()]);
+                let target_id = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    g.queue
+                        .iter()
+                        .find(|x| x.path.eq_ignore_ascii_case(&path))
+                        .map(|x| x.id.clone())
+                };
+                if let Some(id) = target_id {
+                    let now = std::time::Instant::now();
+                    let allowed = {
+                        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        g.last_send_trigger.retain(|_, ts| now.duration_since(*ts).as_secs() < 10);
+                        let dup = g.in_flight_send_ids.contains(&id)
+                            || g.last_send_trigger
+                                .get(&id)
+                                .map(|p| now.duration_since(*p).as_millis() < 450)
+                                .unwrap_or(false)
+                            || g.queue
+                                .iter()
+                                .find(|x| x.id == id)
+                                .map(|x| matches!(x.status.as_str(), "QUEUED" | "BACKPORTING" | "INSTALLING"))
+                                .unwrap_or(false);
+                        if dup {
+                            false
+                        } else {
+                            g.last_send_trigger.insert(id.clone(), now);
+                            true
+                        }
+                    };
+                    if !allowed {
+                        return Some(IpcResponse::ok(json!({ "id": id, "started": false, "debounced": true })));
+                    }
+                    let ctrl = self.clone();
+                    let id_c = id.clone();
+                    self.rt.spawn(async move {
+                        ctrl.process_send_batch(vec![id_c], transport, delete_after).await;
+                    });
+                    IpcResponse::ok(json!({ "id": id, "started": true }))
+                } else {
+                    IpcResponse::err("PKG could not be added to queue")
                 }
             }
 
@@ -506,11 +603,43 @@ impl AppController {
                     }
                     _ => payload.get("ids").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default(),
                 };
+                // Idempotency & 450ms double-click debounce so rapid double-clicks never launch duplicate sends
+                let now = std::time::Instant::now();
+                let filtered_ids: Vec<String> = {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    g.last_send_trigger.retain(|_, ts| now.duration_since(*ts).as_secs() < 10);
+                    let mut out = Vec::new();
+                    for id in ids {
+                        if id.is_empty() || g.in_flight_send_ids.contains(&id) {
+                            continue;
+                        }
+                        if let Some(prev) = g.last_send_trigger.get(&id) {
+                            if now.duration_since(*prev).as_millis() < 450 {
+                                continue;
+                            }
+                        }
+                        let active_status = g
+                            .queue
+                            .iter()
+                            .find(|x| x.id == id)
+                            .map(|x| matches!(x.status.as_str(), "QUEUED" | "BACKPORTING" | "INSTALLING"))
+                            .unwrap_or(false);
+                        if active_status {
+                            continue;
+                        }
+                        g.last_send_trigger.insert(id.clone(), now);
+                        out.push(id);
+                    }
+                    out
+                };
+                if filtered_ids.is_empty() {
+                    return Some(IpcResponse::ok(json!({ "started": false, "deduplicated": true })));
+                }
                 let transport = s("transport");
                 let delete_after = b("deleteAfter", false);
                 let ctrl = self.clone();
                 self.rt.spawn(async move {
-                    ctrl.process_send_batch(ids, transport, delete_after).await;
+                    ctrl.process_send_batch(filtered_ids, transport, delete_after).await;
                 });
                 IpcResponse::ok(json!({ "started": true }))
             }
@@ -571,11 +700,21 @@ impl AppController {
                     }
                     out
                 };
-                let ip = self.active_ip("");
+                let (ip, port) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let c = g.settings.active_console();
+                    let cip = c.map(|x| x.ip.clone()).unwrap_or_default();
+                    let p = if g.settings.manual_port > 0 {
+                        g.settings.manual_port
+                    } else {
+                        c.map(|x| x.storm_port).filter(|&p| p > 0).unwrap_or(12813)
+                    };
+                    (cip, p)
+                };
                 let act = if cmd == "pause_group" { "pause" } else { "cancel" };
                 for (_, rtid) in targets {
                     if let (false, Some(r)) = (ip.is_empty(), rtid) {
-                        let _ = ps4_client::task_action(&ip, 12813, act, r).await;
+                        let _ = ps4_client::task_action(&ip, port, act, r).await;
                     }
                 }
                 self.push_state();
@@ -584,27 +723,30 @@ impl AppController {
 
 
             "pause_all" | "resume_all" | "cancel_all" => {
-                let (ip, port, tids) = {
-                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    match cmd {
-                        "pause_all" => g.queue_paused.store(true, Ordering::SeqCst),
-                        "resume_all" => { g.queue_paused.store(false, Ordering::SeqCst); g.queue_cancelled.store(false, Ordering::SeqCst); }
-                        "cancel_all" => { g.queue_cancelled.store(true, Ordering::SeqCst); g.queue_paused.store(false, Ordering::SeqCst); }
-                        _ => {}
-                    }
-                    let mut out = Vec::new();
-                    for it in g.queue.iter_mut() {
-                        if let Some(rtid) = it.task_id { out.push(rtid); }
-                        if cmd == "pause_all" && matches!(it.status.as_str(), "QUEUED" | "INSTALLING") {
-                            it.status = "PAUSED".into();
-                        } else if cmd == "resume_all" && it.status == "PAUSED" {
-                            it.status = "QUEUED".into();
-                        } else if cmd == "cancel_all" && matches!(it.status.as_str(), "QUEUED" | "INSTALLING" | "PAUSED" | "BACKPORTING") {
-                            it.status = "CANCELLED".into();
+                let (ip, port, tids) = if cmd == "cancel_all" {
+                    self.cancel_all_tasks()
+                } else {
+                    let res = {
+                        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        match cmd {
+                            "pause_all" => g.queue_paused.store(true, Ordering::SeqCst),
+                            "resume_all" => { g.queue_paused.store(false, Ordering::SeqCst); g.queue_cancelled.store(false, Ordering::SeqCst); }
+                            _ => {}
                         }
-                    }
-                    let c = g.settings.active_console().cloned();
-                    (c.as_ref().map(|x| x.ip.clone()).unwrap_or_default(), c.as_ref().map(|x| x.storm_port).unwrap_or(12813), out)
+                        let mut out = Vec::new();
+                        for it in g.queue.iter_mut() {
+                            if let Some(rtid) = it.task_id { out.push(rtid); }
+                            if cmd == "pause_all" && matches!(it.status.as_str(), "QUEUED" | "INSTALLING") {
+                                it.status = "PAUSED".into();
+                            } else if cmd == "resume_all" && it.status == "PAUSED" {
+                                it.status = "QUEUED".into();
+                            }
+                        }
+                        let c = g.settings.active_console().cloned();
+                        (c.as_ref().map(|x| x.ip.clone()).unwrap_or_default(), c.as_ref().map(|x| x.storm_port).unwrap_or(12813), out)
+                    };
+                    self.push_state();
+                    res
                 };
                 if !ip.is_empty() {
                     let act = if cmd == "pause_all" { "pause" } else if cmd == "resume_all" { "resume" } else { "cancel" };
@@ -612,7 +754,6 @@ impl AppController {
                         let _ = ps4_client::task_action(&ip, port, act, rtid).await;
                     }
                 }
-                self.push_state();
                 IpcResponse::ok(json!({ "ok": true }))
             }
 
@@ -625,9 +766,17 @@ impl AppController {
                 if !(url.starts_with("http://") || url.starts_with("https://")) {
                     return Some(IpcResponse::err("Valid http/https URL required"));
                 }
+                if crate::web::is_ssrf_blocked_async(&url).await {
+                    return Some(IpcResponse::err("Blocked private/loopback proxy URL"));
+                }
                 let mut total_sz = payload.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
                 if total_sz == 0 {
-                    if let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build() {
+                    if let Ok(client) = reqwest::Client::builder()
+                        .timeout(std::time::Duration::from_secs(6))
+                        .redirect(crate::web::ssrf_redirect_policy())
+                        .dns_resolver(Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
+                        .build()
+                    {
                         if let Ok(resp) = client.head(&url).send().await {
                             total_sz = resp.content_length().unwrap_or(0);
                         }
@@ -744,15 +893,33 @@ impl AppController {
             return;
         };
 
+        struct InFlightGuard {
+            inner: Arc<std::sync::Mutex<super::AppInner>>,
+            ids: Vec<String>,
+        }
+        impl Drop for InFlightGuard {
+            fn drop(&mut self) {
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                for id in &self.ids {
+                    g.in_flight_send_ids.remove(id);
+                }
+            }
+        }
+        let mut claimed_ids = Vec::new();
         let mut list = Vec::new();
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             for id in &ids {
+                if g.in_flight_send_ids.contains(id) {
+                    continue;
+                }
                 if let Some(pos) = g.queue.iter().position(|x| &x.id == id) {
                     if !overwrite && (g.queue[pos].installed_status == "same_version" || g.queue[pos].installed_status == "installed") {
                         g.queue[pos].status = "ALREADY_INSTALLED".into();
                         continue;
                     }
+                    g.in_flight_send_ids.insert(id.clone());
+                    claimed_ids.push(id.clone());
                     g.queue[pos].status = "QUEUED".into();
                     let cloned = g.queue[pos].clone();
                     let icon = g.pkg_icons.get(&cloned.id).cloned();
@@ -761,6 +928,14 @@ impl AppController {
                     list.push((cloned, icon, ctrl_pair.0, ctrl_pair.1));
                 }
             }
+        }
+        let _in_flight_guard = InFlightGuard {
+            inner: Arc::clone(&self.inner),
+            ids: claimed_ids,
+        };
+        if list.is_empty() {
+            self.push_state();
+            return;
         }
         // Pre-flight 2x largest-file disk-space check (BGFT transient space rule)
         if console.storage_free_gb > 0.0 {
@@ -890,16 +1065,33 @@ impl AppController {
             return;
         }
 
-        // Automatic Backport for Small Files when min_fw > my_firmware (genuine numeric compare!)
+        // Guard 0-byte or missing PKG files before sending to PS4
+        if item.size_bytes == 0 {
+            let msg = format!("Empty or unreadable PKG file (0 bytes): {}", item.file_name);
+            self.log("ERROR", &msg);
+            self.toast("err", &msg);
+            let mut g = self.inner.lock().unwrap_or_else(|x| x.into_inner());
+            if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
+                it.status = "ERROR".into();
+                it.message = msg;
+            }
+            drop(g);
+            self.push_state();
+            return;
+        }
+
+        // Automatic Backport for Small Files only when console firmware is actually known (never fail send if tools missing!)
         let mut serve_path = PathBuf::from(&item.path);
         let mut temp_bp_path: Option<PathBuf> = None;
         let console_fw = if !console.firmware.is_empty() { console.firmware.as_str() } else { my_fw };
+        let has_bp_tools = storage::find_tool_exe("orbis-pub-cmd.exe").is_some();
         let needs_auto_bp = auto_bp
+            && has_bp_tools
+            && !console.firmware.is_empty()
             && item.source_kind == "file"
             && item.size_bytes > 0
             && item.size_bytes <= bp_max_bytes
             && !item.min_fw.is_empty()
-            && !console_fw.is_empty()
             && backport::compare_fw(&item.min_fw, console_fw) == std::cmp::Ordering::Greater;
 
         if needs_auto_bp {
@@ -923,28 +1115,11 @@ impl AppController {
                     temp_bp_path = Some(bp_p);
                 }
                 Ok(Err(e)) => {
-                    let msg = format!("Auto-backport to {console_fw} failed: {e}");
-                    self.log("ERROR", &msg);
-                    let mut g = self.inner.lock().unwrap_or_else(|x| x.into_inner());
-                    if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
-                        it.status = "ERROR".into();
-                        it.message = msg;
-                    }
-                    drop(g);
-                    self.push_state();
-                    return;
+                    // Do not hard-abort direct PKG delivery if optional auto-backport failed; warn and proceed directly!
+                    self.log("WARN", &format!("Optional auto-backport to {console_fw} skipped for {}: {e}", item.file_name));
                 }
                 _ => {
-                    let msg = format!("Auto-backport to {console_fw} failed unexpectedly");
-                    self.log("ERROR", &msg);
-                    let mut g = self.inner.lock().unwrap_or_else(|x| x.into_inner());
-                    if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
-                        it.status = "ERROR".into();
-                        it.message = msg;
-                    }
-                    drop(g);
-                    self.push_state();
-                    return;
+                    self.log("WARN", &format!("Optional auto-backport to {console_fw} skipped for {}", item.file_name));
                 }
             }
         }
@@ -1058,15 +1233,28 @@ impl AppController {
 
                         // Poll true PS4 BGFT status every 2 seconds (prevents premature 20s exit & false delete!)
                         let mut ps4_done = false;
+                        let mut ps4_already = false;
                         let mut ps4_failed = false;
+                        let mut ps4_preparing = false;
                         if let Some(rtid) = tid {
                             if done_by_http || last_ps4_poll.elapsed().as_secs() >= 2 {
                                 last_ps4_poll = std::time::Instant::now();
                                 if let Ok((ps4_pct, ps4_state)) = ps4_client::get_task_progress(&console.ip, via_port, rtid).await {
                                     if ps4_pct > pct_now { pct_now = ps4_pct; }
                                     let low_st = ps4_state.to_ascii_lowercase();
-                                    if low_st.contains("completed") || low_st.contains("installed") {
+                                    if low_st == "already_installed" {
+                                        ps4_already = true;
+                                    } else if low_st == "task_not_found" {
+                                        if seen_bytes || done_by_http {
+                                            ps4_done = true;
+                                        } else {
+                                            ps4_already = true;
+                                            err_msg = "Already installed on PS4 (or task removed by receiver)".into();
+                                        }
+                                    } else if low_st.contains("completed") || low_st.contains("installed") {
                                         ps4_done = true;
+                                    } else if low_st.contains("preparing") {
+                                        ps4_preparing = true;
                                     } else if low_st.starts_with("err:") || low_st.contains("error") {
                                         ps4_failed = true;
                                         err_msg = ps4_state;
@@ -1087,6 +1275,10 @@ impl AppController {
                         }
                         self.push_state();
 
+                        if ps4_already {
+                            final_status = "ALREADY_INSTALLED".into();
+                            break;
+                        }
                         if ps4_done {
                             final_status = "INSTALLED".into();
                             break;
@@ -1095,17 +1287,50 @@ impl AppController {
                             final_status = "ERROR".into();
                             break;
                         }
-                        if !seen_bytes && started.elapsed().as_secs() >= stall_timeout {
+                        let eff_stall = if ps4_preparing { stall_timeout.max(35) } else { stall_timeout.max(25) };
+                        if !seen_bytes && started.elapsed().as_secs() >= eff_stall {
+                            let hits = srv.get_hit_count(&item.id);
+                            if hits == 0 {
+                                let health_url = format!("http://{local_ip}:{}/health", srv.port);
+                                let probe = ps4_client::probe_ps4_to_pc(&console.ip, via_port, &health_url).await;
+                                if probe.supported && !probe.reachable {
+                                    err_msg = format!(
+                                        "FIREWALL: PS4 ({}) cannot reach PC http://{local_ip}:{} (sceErr=0x{:08X}). Click Fix Firewall (Public + Private profile=any)!",
+                                        console.ip, srv.port, probe.error as u32
+                                    );
+                                } else {
+                                    err_msg = format!(
+                                        "FIREWALL / UNCONFIRMED: PS4 never requested http://{local_ip}:{} within {eff_stall}s. Check Windows Firewall (Public profile for 169.254.x.x) and PS4 free space.",
+                                        srv.port
+                                    );
+                                }
+                            }
                             final_status = "UNCONFIRMED".into();
                             break;
                         }
-                        if seen_bytes && idle_sec >= (stall_timeout as f64) * 2.0 {
+                        if seen_bytes && idle_sec >= (eff_stall as f64) * 2.0 {
                             final_status = if done_by_http && tid.is_none() { "INSTALLED".into() } else { "UNCONFIRMED".into() };
                             break;
                         }
                     }
                 }
+                // Enrich unreachable BGFT error with Firewall hint if PS4 never even hit our HTTP server
+                if final_status == "ERROR" && srv.get_hit_count(&item.id) == 0 && !err_msg.to_ascii_uppercase().contains("FIREWALL") {
+                    let health_url = format!("http://{local_ip}:{}/health", srv.port);
+                    let probe = ps4_client::probe_ps4_to_pc(&console.ip, via_port, &health_url).await;
+                    if probe.supported && !probe.reachable {
+                        err_msg = format!(
+                            "{err_msg} | FIREWALL: PS4 cannot reach http://{local_ip}:{} (check Windows Firewall Public profile)",
+                            srv.port
+                        );
+                    }
+                }
                 let err_dec = if !err_msg.is_empty() { ps4_tools::decode_ps4_error(&err_msg) } else { None };
+                let toast_err = if matches!(final_status.as_str(), "ERROR" | "UNCONFIRMED") {
+                    Some(format!("{}: {}", item.title, if !err_msg.is_empty() { err_msg.clone() } else { final_status.clone() }))
+                } else {
+                    None
+                };
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
                     it.status = final_status.clone();
@@ -1118,6 +1343,9 @@ impl AppController {
                     }
                 }
                 drop(g);
+                if let Some(te) = toast_err {
+                    self.toast("err", &te);
+                }
                 if delete_after && final_status == "INSTALLED" && item.source_kind == "file" {
                     let _ = fs::remove_file(&item.path);
                 }
@@ -1126,6 +1354,7 @@ impl AppController {
                 let es = e.to_string();
                 let dec = ps4_tools::decode_ps4_error(&es);
                 self.log("ERROR", &format!("Send failed for {}: {es}", item.title));
+                self.toast("err", &format!("{}: {es}", item.title));
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(it) = g.queue.iter_mut().find(|x| x.id == item.id) {
                     it.status = "ERROR".into();
@@ -1139,7 +1368,12 @@ impl AppController {
         }
         if cleanup_bp {
             if let Some(tp) = temp_bp_path {
-                let _ = fs::remove_file(tp);
+                let _ = fs::remove_file(&tp);
+                if let Some(parent) = tp.parent() {
+                    if parent.to_string_lossy().contains("STORM_BP_AUTO") {
+                        let _ = fs::remove_dir_all(parent);
+                    }
+                }
             }
         }
         self.push_state();

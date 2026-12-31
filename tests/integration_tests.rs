@@ -203,13 +203,17 @@ fn test_backport_fw_and_elf_patcher() {
 fn test_pkg_languages_pubtool_and_advisories_and_goldhen_allowlist() {
     use std::collections::{HashMap, HashSet};
     use storm_ps4_sender_core::models::{InstalledAppInfo, PkgItem};
-    use storm_ps4_sender_core::services::goldhen::is_official_goldhen_url;
+    use storm_ps4_sender_core::services::goldhen::{is_official_goldhen_redirect_url, is_official_goldhen_url};
     use storm_ps4_sender_core::services::patches::{compute_item_advisories, OfficialPatchInfo};
 
-    // 1. Official GoldHEN URL allowlist MUST block unofficial hosts
+    // 1. Official GoldHEN URL allowlist MUST block unofficial hosts, CDN initial URLs, and dot-segments
     assert!(is_official_goldhen_url("https://github.com/GoldHEN/GoldHEN/releases/download/2.4b18/GoldHEN_v2.4b18.7z"));
-    assert!(is_official_goldhen_url("https://objects.githubusercontent.com/some/file.7z"));
-    assert!(is_official_goldhen_url("https://release-assets.githubusercontent.com/some/file.7z"));
+    assert!(is_official_goldhen_url("https://ko-fi.com/sistro/shop"));
+    assert!(!is_official_goldhen_url("https://objects.githubusercontent.com/some/file.7z"));
+    assert!(!is_official_goldhen_url("https://release-assets.githubusercontent.com/some/file.7z"));
+    assert!(is_official_goldhen_redirect_url("https://objects.githubusercontent.com/some/file.7z"));
+    assert!(is_official_goldhen_redirect_url("https://release-assets.githubusercontent.com/some/file.7z"));
+    assert!(!is_official_goldhen_url("https://github.com/GoldHEN/GoldHEN/releases/download/../../evil/repo/x.7z"));
     assert!(!is_official_goldhen_url("https://evil.example.com/GoldHEN_v2.4b18.7z"));
     assert!(!is_official_goldhen_url("https://github.com/FakeUser/GoldHEN/releases/download/2.4/gh.7z"));
 
@@ -1392,7 +1396,9 @@ fn test_234_ssrf_and_cookie_host_binding() {
 
 #[test]
 fn test_234_updater_asset_sanitization_and_trusted_urls() {
-    use storm_ps4_sender_core::services::updater::{is_trusted_update_url, sanitize_asset_name};
+    use storm_ps4_sender_core::services::updater::{
+        is_trusted_update_redirect_url, is_trusted_update_url, sanitize_asset_name,
+    };
 
     assert_eq!(sanitize_asset_name("STORM_PS4_PKG_SENDER_2.3.4_Setup.exe"), "STORM_PS4_PKG_SENDER_2.3.4_Setup.exe");
     assert_eq!(sanitize_asset_name("../../Windows/System32/evil.exe"), "evil.exe");
@@ -1404,8 +1410,10 @@ fn test_234_updater_asset_sanitization_and_trusted_urls() {
     assert_eq!(sanitize_asset_name(""), "storm_update.bin");
 
     assert!(is_trusted_update_url("https://github.com/ReiKatari/STORM_PS4_PKG_SENDER/releases/download/2.3.4/setup.exe"));
-    assert!(is_trusted_update_url("https://objects.githubusercontent.com/github-production-release-asset/123"));
-    assert!(is_trusted_update_url("https://release-assets.githubusercontent.com/abc"));
+    assert!(!is_trusted_update_url("https://objects.githubusercontent.com/github-production-release-asset/123"));
+    assert!(!is_trusted_update_url("https://release-assets.githubusercontent.com/abc"));
+    assert!(is_trusted_update_redirect_url("https://objects.githubusercontent.com/github-production-release-asset/123"));
+    assert!(is_trusted_update_redirect_url("https://release-assets.githubusercontent.com/abc"));
     assert!(is_trusted_update_url("https://stormgamesworld.ru/downloads/setup.exe"));
     assert!(!is_trusted_update_url("http://github.com/ReiKatari/setup.exe"));
     assert!(!is_trusted_update_url("https://evil.example.com/setup.exe"));
@@ -1595,7 +1603,7 @@ fn test_240_hyper_velvet_normalization_and_window_settings() {
     assert_eq!(normalize_theme_id("elemental"), "elements");
     assert_eq!(normalize_theme_id("STORM DREAM"), "dream");
     assert_eq!(normalize_theme_id("city"), "city");
-    assert_eq!(normalize_theme_id("unknown_theme"), "midnight");
+    assert_eq!(normalize_theme_id("unknown_theme"), "day");
 
     // 13 canonical accents + legacy migration (#00FF66 -> #10B981)
     assert_eq!(normalize_accent_hex("#00ff66"), "#10B981");
@@ -2002,4 +2010,312 @@ fn test_250_remote_play_crypto_and_protocol() {
     // 7. DPAPI secret protection roundtrip (used for RemotePlayProfile regist_key & morning_b64)
     let protected = protect_secret("3132333435363738");
     assert_eq!(unprotect_secret(&protected), "3132333435363738");
+}
+
+#[test]
+fn test_260_hyperion_2026_def013_and_models() {
+    use storm_ps4_sender_core::models::{AppSettings, StorageVolumeInfo};
+    use storm_ps4_sender_core::storage::{
+        is_light_theme, normalize_icon_pack, normalize_layout_view, normalize_nav_structure,
+        save_settings, StoragePaths,
+    };
+
+    // 1. Default theme is STORM DAY (STORM HYPERION 2026 3.0.0)
+    let cfg = AppSettings::default_with("en", String::new(), String::new(), String::new());
+    assert_eq!(cfg.theme, "day");
+    assert_eq!(cfg.font, "Century Gothic");
+    assert_eq!(cfg.nav_structure, "s1");
+    assert_eq!(cfg.icon_pack, "studio_3d");
+    assert_eq!(cfg.layout_view, "flagship");
+    assert!(is_light_theme("day"));
+    assert!(is_light_theme("dream"));
+    assert!(is_light_theme("elements"));
+    assert!(is_light_theme("city"));
+    assert!(!is_light_theme("night"));
+    assert!(!is_light_theme("midnight"));
+    assert!(!is_light_theme("cyberpunk_2077"));
+
+    // 2. HYPERION normalizers clamp unknown values safely
+    assert_eq!(normalize_nav_structure("s5"), "s5");
+    assert_eq!(normalize_nav_structure("invalid"), "s1");
+    assert_eq!(normalize_icon_pack("neon_prism"), "neon_prism");
+    assert_eq!(normalize_icon_pack("unknown"), "studio_3d");
+    assert_eq!(normalize_layout_view("cybergrid"), "cybergrid");
+    assert_eq!(normalize_layout_view("unknown"), "flagship");
+
+    // 3. StorageVolumeInfo carries both legacy bytes and UI GB/name fields
+    let vol = StorageVolumeInfo {
+        id: "internal".into(),
+        name: "internal".into(),
+        path: "/user".into(),
+        free_bytes: 100 * 1073741824,
+        used_bytes: 400 * 1073741824,
+        total_bytes: 500 * 1073741824,
+        free_gb: 100.0,
+        total_gb: 500.0,
+    };
+    let j = serde_json::to_value(&vol).unwrap();
+    assert_eq!(j["name"], "internal");
+    assert_eq!(j["freeGb"], 100.0);
+    assert_eq!(j["totalGb"], 500.0);
+
+    // 4. DEF-013: save_settings writes local settings.json atomically and never panics
+    let tmp = std::env::temp_dir().join(format!("storm_260_def013_{}", rand::random::<u32>()));
+    let paths = StoragePaths::resolve(Some(&tmp));
+    save_settings(&paths, &cfg).unwrap();
+    assert!(paths.settings_file.exists());
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_260_appsec_remediation_hardening() {
+    use std::path::Path;
+    use storm_ps4_sender_core::services::goldhen_hub::is_official_goldhen_hub_url;
+    use storm_ps4_sender_core::services::ps4_client::validate_ps4_ip;
+    use storm_ps4_sender_core::services::torrent_engine::translate_nas_path;
+    use storm_ps4_sender_core::services::updater::{
+        is_allowed_update_asset_ext, is_trusted_publisher_subject, is_trusted_update_url,
+    };
+    use storm_ps4_sender_core::web::{is_allowed_auth_url, is_loopback_host_str};
+
+    // P0-001: Auth browser allowlist blocks file://, UNC, and off-domain URLs
+    assert!(is_allowed_auth_url("rutracker", "https://rutracker.org/forum/login.php"));
+    assert!(is_allowed_auth_url("pshome", "https://pshome.org/login"));
+    assert!(!is_allowed_auth_url("rutracker", "http://rutracker.org/forum/login.php"));
+    assert!(!is_allowed_auth_url("rutracker", "https://evil.example.com/?rutracker.org"));
+    assert!(!is_allowed_auth_url("rutracker", "file:///C:/Windows/System32/cmd.exe"));
+    assert!(!is_allowed_auth_url("rutracker", r"\\attacker\share\evil.exe"));
+
+    // P0-002: Updater URL & asset extension & publisher pinning
+    assert!(is_trusted_update_url(
+        "https://github.com/ReiKatari/STORM_PS4_PKG_SENDER/releases/download/2.5.0/STORM_PS4_PKG_SENDER_2.5.0_Setup.exe"
+    ));
+    assert!(is_trusted_update_url("https://stormgamesworld.ru/downloads/STORM_PS4_PKG_SENDER_2.5.0_Setup.exe"));
+    assert!(!is_trusted_update_url("https://github.com/Attacker/Repo/releases/download/1.0/evil.exe"));
+    assert!(!is_trusted_update_url("https://objects.githubusercontent.com/unscoped/evil.exe"));
+    assert!(!is_trusted_update_url("https://github.com/ReiKatari/STORM_PS4_PKG_SENDER/releases/download/../../evil/x.exe"));
+    assert!(is_allowed_update_asset_ext(Path::new("STORM_PS4_PKG_SENDER_2.5.0_Setup.exe")));
+    assert!(!is_allowed_update_asset_ext(Path::new("evil.bat")));
+    assert!(!is_allowed_update_asset_ext(Path::new("evil.ps1")));
+    assert!(!is_allowed_update_asset_ext(Path::new("evil.msi")));
+    assert!(is_trusted_publisher_subject("STORM TEAM"));
+    assert!(is_trusted_publisher_subject("STORM SOFT"));
+    assert!(is_trusted_publisher_subject("ReiKatari"));
+    assert!(!is_trusted_publisher_subject("Random Untrusted Corp"));
+
+    // P1-003: GoldHEN Hub URL dot-segment traversal blocked
+    assert!(is_official_goldhen_hub_url("https://raw.githubusercontent.com/GoldHEN/GoldHEN_Cheat_Repository/main/json/CUSA00001.json"));
+    assert!(!is_official_goldhen_hub_url("https://raw.githubusercontent.com/GoldHEN/../../attacker/repo/main/evil.prx"));
+    assert!(!is_official_goldhen_hub_url("https://objects.githubusercontent.com/random/evil.prx"));
+
+    // P2-001: IPv6 Host header validation
+    assert!(is_loopback_host_str("[::1]"));
+    assert!(is_loopback_host_str("[::1]:8899"));
+    assert!(is_loopback_host_str("127.0.0.1:8899"));
+    assert!(is_loopback_host_str("localhost:8899"));
+    assert!(!is_loopback_host_str("[::1].evil.com"));
+    assert!(!is_loopback_host_str("[::1]@evil.com"));
+    assert!(!is_loopback_host_str("[::1]:notaport"));
+
+    // P2-003: UTF-8 safe NAS path translation (non-ASCII prefix must not panic)
+    assert_eq!(
+        translate_nas_path("/downloads/game.pkg", "/downloads", r"Z:\PS4"),
+        r"Z:\PS4\game.pkg"
+    );
+    let _ = translate_nas_path("/İ/game.pkg", "/i", r"Z:\PS4");
+
+    // P2-006: PS4 IP validation rejects hostnames and URL injection
+    assert!(validate_ps4_ip("192.168.1.50").is_ok());
+    assert!(validate_ps4_ip("192.168.1.50@evil.com").is_err());
+    assert!(validate_ps4_ip("evil.com/path#").is_err());
+
+    // Round 3 P1-003 / P1-004: path segment sanitization in saves & backport
+    use storm_ps4_sender_core::services::backport::sanitize_fw_segment;
+    use storm_ps4_sender_core::services::saves::sanitize_save_segment;
+    assert_eq!(sanitize_save_segment("CUSA07408"), "CUSA07408");
+    assert_eq!(sanitize_save_segment("../../etc/passwd"), "etcpasswd");
+    assert_eq!(sanitize_save_segment("../../../"), "unknown");
+    assert_eq!(sanitize_fw_segment("9.00"), "9_00");
+    assert_eq!(sanitize_fw_segment("../../evil"), "____evil");
+    assert!(!sanitize_fw_segment("../../evil").contains('/'));
+    assert!(!sanitize_fw_segment("../../evil").contains('.'));
+    assert!(!sanitize_fw_segment("..\\..\\evil").contains('\\'));
+}
+
+#[tokio::test]
+async fn test_260_round3_ssrf_resolver_and_cloud() {
+    use reqwest::dns::{Name, Resolve};
+    use std::str::FromStr;
+    use storm_ps4_sender_core::services::cf_bypass::SsrfSafeSystemResolver;
+    use storm_ps4_sender_core::services::rutracker::resolve_cloud_direct_urls;
+
+    // 1. P1-001: SsrfSafeSystemResolver blocks loopback, link-local, and RFC1918 private IPs
+    let resolver = SsrfSafeSystemResolver;
+    for blocked in ["127.0.0.1", "169.254.169.254", "192.168.1.10", "10.0.0.1"] {
+        let name = Name::from_str(blocked).expect("valid resolver name");
+        let res = resolver.resolve(name).await;
+        assert!(res.is_err(), "SsrfSafeSystemResolver must block {blocked}");
+    }
+
+    // 2. P1-002: resolve_cloud_direct_urls rejects SSRF URLs & spoofed query-param hosts
+    let client = reqwest::Client::builder()
+        .redirect(storm_ps4_sender_core::web::ssrf_redirect_policy())
+        .dns_resolver(Arc::new(SsrfSafeSystemResolver))
+        .build()
+        .unwrap();
+    assert!(resolve_cloud_direct_urls(&client, "http://127.0.0.1:8899/?mediafire.com").await.is_err());
+    assert!(resolve_cloud_direct_urls(&client, "http://169.254.169.254/latest/meta-data/?wdfiles.ru").await.is_err());
+    assert!(resolve_cloud_direct_urls(&client, "https://attacker.invalid/?mediafire.com").await.is_err());
+}
+
+#[test]
+fn test_260_round3_cancel_all_tasks() {
+    use std::sync::atomic::Ordering;
+    use storm_ps4_sender_core::ipc::{AppController, HostBridge};
+    use storm_ps4_sender_core::models::{PipelineJob, PkgItem, UserEvent};
+    use storm_ps4_sender_core::storage::StoragePaths;
+
+    // 3. P0-001: shared platform-neutral AppController::cancel_all_tasks() transitions active queue + pipeline jobs
+    struct DummyHost;
+    impl HostBridge for DummyHost {
+        fn platform(&self) -> &'static str { "test" }
+        fn emit_event(&self, _event: UserEvent) {}
+        fn pick_files(&self, _ctrl: AppController, _mode: String) {}
+        fn pick_folder(&self, _ctrl: AppController, _target: String) {}
+        fn open_external(&self, _url: String) {}
+        fn open_auth_browser(&self, _site: String, _url: String) {}
+        fn window_cmd(&self, _cmd: String) {}
+        fn install_update_file(&self, _path: String) {}
+        fn set_clipboard(&self, _text: String) {}
+        fn show_in_folder(&self, _path: String) {}
+    }
+
+    let tmp = std::env::temp_dir().join(format!("storm_cancel_all_{}", rand::random::<u32>()));
+    let paths = StoragePaths::resolve(Some(&tmp));
+    let rt = Arc::new(tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap());
+    let ctrl = AppController::new(paths, Some("en"), Arc::new(DummyHost), rt);
+    {
+        let mut g = ctrl.inner.lock().unwrap();
+        g.queue_paused.store(true, Ordering::SeqCst);
+        g.queue.push(PkgItem {
+            id: "q1".into(), path: String::new(), file_name: "g.pkg".into(), title: "Game".into(),
+            title_id: "CUSA00001".into(), content_id: String::new(), version: "01.00".into(),
+            app_ver: "01.00".into(), pkg_ver: "01.00".into(), sdk_ver: String::new(),
+            creation_date: String::new(), region: "EU".into(), category: "GAME".into(),
+            sfo_category: "gd".into(), min_fw: "5.05".into(), languages: vec![],
+            has_rus: false, is_fpkg: true, parental_level: 0, vr_support: false,
+            pro_enhanced: false, hdr_support: false, keystone_present: false, keystone_sha256: String::new(),
+            source_kind: "file".into(), split_parts: vec![], archive_entry_offset: 0, archive_entry_size: 0,
+            proxy_url: String::new(), marriage_status: "unknown".into(), marriage_note: String::new(),
+            queue_warnings: vec![], error_code: String::new(), error_hint: String::new(),
+            installed_status: String::new(), installed_ver: String::new(),
+            latest_patch_ver: String::new(), latest_patch_fw: String::new(), latest_patch_size: 0,
+            backport_hint: String::new(), size_bytes: 1024, has_icon: false,
+            pinned: false, alias: String::new(), status: "INSTALLING".into(), progress: 42.0,
+            speed_mbps: 55.5, eta_sec: 12, task_id: Some(77), message: String::new(), valid: true,
+        });
+        g.pipeline_jobs.push(PipelineJob {
+            id: "p1".into(), title: "Job".into(), source: "direct".into(),
+            stage: "downloading".into(),
+            progress: 15.0, downloaded_bytes: 10, total_bytes: 100, speed_bps: 100,
+            delete_after: false, auto_install: false, output_files: vec![],
+            error: String::new(), created_at: String::new(),
+        });
+    }
+    let (_ip, _port, tids) = ctrl.cancel_all_tasks();
+    assert_eq!(tids, vec![77]);
+    {
+        let g = ctrl.inner.lock().unwrap();
+        assert!(!g.queue_paused.load(Ordering::SeqCst));
+        assert!(g.queue_cancelled.load(Ordering::SeqCst));
+        assert_eq!(g.queue[0].status, "CANCELLED");
+        assert_eq!(g.queue[0].speed_mbps, 0.0);
+        assert_eq!(g.pipeline_jobs[0].stage, "cancelled");
+    }
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn test_260_hardware_parity_url_encoding_errors_and_firewall() {
+    use storm_ps4_sender_core::models::UserEvent;
+    use storm_ps4_sender_core::services::http_pkg_server::{encode_url_path_segment, local_lan_ip_for, HttpPkgServer};
+    use storm_ps4_sender_core::services::ps4_tools::{check_windows_firewall_status, decode_ps4_error};
+
+    // 1. RFC 3986 %20 space encoding (never '+' which PS4/libSceHttp rejects)
+    let enc = encode_url_path_segment("God of War [CUSA07408] v1.35 + DLC (RUS).pkg");
+    assert!(enc.contains("%20"), "Spaces must encode as %20, got {enc}");
+    assert!(!enc.contains('+'), "Must not contain unescaped '+' in path segment: {enc}");
+    assert!(enc.contains("%2B"), "Literal '+' must encode as %2B: {enc}");
+
+    // 2. HttpPkgServer uses %20 and exposes hit counter
+    let tmp = std::env::temp_dir().join(format!("storm_http_enc_{}", rand::random::<u32>()));
+    fs::create_dir_all(&tmp).unwrap();
+    let pkg_file = tmp.join("My Game [CUSA00001].pkg");
+    fs::write(&pkg_file, b"\x7FCNT0000").unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let srv = HttpPkgServer::start(0).await.expect("HttpPkgServer::start");
+        let url = srv.url_for("169.254.242.10", "pkg-test-1", &pkg_file);
+        assert!(url.contains("%20"), "URL must use %20: {url}");
+        assert!(!url.contains('+'), "URL must not use '+': {url}");
+        assert_eq!(srv.get_hit_count("pkg-test-1"), 0);
+        srv.remove_file("pkg-test-1");
+    });
+    let _ = fs::remove_dir_all(&tmp);
+
+    // 3. Subnet-aware local_lan_ip_for never panics on APIPA / LAN targets
+    let ip_apipa = local_lan_ip_for("169.254.242.130");
+    assert!(!ip_apipa.is_empty());
+    let ip_lan = local_lan_ip_for("192.168.1.50");
+    assert!(!ip_lan.is_empty());
+
+    // 4. Expanded PS4/network/firewall error decoder covers real-hardware failure modes
+    for code in [
+        "FIREWALL",
+        "0x80410105",
+        "0xFFFFFFFF",
+        "0x80990001",
+        "CONNECTION REFUSED",
+        "TIMED OUT",
+        "NOT LISTENING",
+        "ALREADY INSTALLED",
+        "NOT ENOUGH FREE DISK SPACE",
+    ] {
+        let m = decode_ps4_error(code);
+        assert!(m.is_some(), "decode_ps4_error must decode {code}");
+    }
+
+    // 5. Windows Firewall status probe + Russian CP866 OEM netsh parsing + injection-proof script builder
+    use storm_ps4_sender_core::services::ps4_tools::{build_firewall_repair_scripts, parse_netsh_firewall_output};
+    let fw = check_windows_firewall_status(8899);
+    assert_eq!(fw.active_http_port, 8899);
+    assert!(!fw.summary.is_empty());
+
+    let ru_netsh_utf8 = "\
+Имя правила:                         STORM PS4 PKG SENDER HTTP\r\n\
+Включено:                            Да\r\n\
+Направление:                         Входящее\r\n\
+Профили:                             Доменный,Частный,Общий\r\n\
+Локальный порт:                      8899,12800-12820\r\n\
+Действие:                            Разрешить\r\n\r\n";
+    let (cp866_bytes, _, _) = encoding_rs::IBM866.encode(ru_netsh_utf8);
+    let parsed_ru = parse_netsh_firewall_output(&cp866_bytes, 8899);
+    assert!(parsed_ru.rules_present, "CP866 Russian netsh rule must be detected: {parsed_ru:?}");
+    assert!(parsed_ru.http_port_allowed, "CP866 Russian port 8899 must be detected");
+    assert!(parsed_ru.public_profile_covered, "CP866 Russian Общий profile must be detected");
+
+    // Adversarial exe path with ASCII apostrophe, PowerShell 5.1 Unicode smart quote U+2019, $, backtick, quotes, spaces, Cyrillic
+    let evil_path = "C:\\Users\\Rei's \u{2019}; calc.exe; \u{2018}$env:TEMP`\"Игры\"\\storm_ps4_pkg_sender.exe";
+    let (inner_ps, launcher_ps) = build_firewall_repair_scripts(evil_path, 8899).expect("build scripts");
+    assert!(inner_ps.contains("FromBase64String('"), "exe must be decoded from Base64");
+    assert!(!inner_ps.contains("calc.exe"), "raw path must NEVER appear in PowerShell script");
+    assert!(!inner_ps.contains('\u{2019}'), "Unicode smart quote must NEVER appear raw in PowerShell script");
+    assert!(inner_ps.contains("System32\\netsh.exe"), "netsh must be pinned under System32");
+    assert!(launcher_ps.contains("System32\\WindowsPowerShell\\v1.0\\powershell.exe"), "powershell must be pinned under System32");
+    assert!(launcher_ps.contains("$ErrorActionPreference = 'Stop'") && launcher_ps.contains("-PassThru"), "UAC cancel/exit propagation required");
+    assert!(build_firewall_repair_scripts("C:\\bad\npath.exe", 8899).is_err(), "newline in exe path must be rejected");
+
+    // 6. Law 77 fullscreen events construct cleanly
+    let _e1 = UserEvent::ToggleFullscreen;
+    let _e2 = UserEvent::ExitFullscreen;
 }

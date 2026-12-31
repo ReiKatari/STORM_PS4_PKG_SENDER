@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 use axum::extract::{Path as AxPath, State};
-use axum::http::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE};
+use axum::http::header::{ACCEPT_RANGES, CONNECTION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -75,7 +75,22 @@ pub struct HttpPkgServerState {
     entries: Arc<Mutex<HashMap<String, VirtualPkgEntry>>>,
     catalog: Arc<Mutex<HashMap<String, VirtualPkgEntry>>>,
     telemetry: Arc<Mutex<HashMap<String, ServeTelemetry>>>,
+    hits: Arc<Mutex<HashMap<String, u64>>>,
     listen_port: Arc<Mutex<u16>>,
+}
+
+/// RFC 3986 path-segment percent-encoding (encodes space as `%20`, NEVER `+`, for PS4 libSceHttp/BGFT parity).
+pub fn encode_url_path_segment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 16);
+    for &b in raw.as_bytes() {
+        let unreserved = b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~');
+        if unreserved {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 struct NoDelayListener(TcpListener);
@@ -226,9 +241,19 @@ impl HttpPkgServer {
             .route("/bench/{mb}", get(serve_bench))
             .with_state(state.clone());
 
-        let listener = match TcpListener::bind(("0.0.0.0", preferred_port)).await {
-            Ok(l) => l,
-            Err(_) => TcpListener::bind(("0.0.0.0", 0)).await?,
+        let mut bound = TcpListener::bind(("0.0.0.0", preferred_port)).await.ok();
+        if bound.is_none() {
+            // Stay inside firewall-covered range 12815-12820 before falling back to ephemeral port 0
+            for alt in 12815u16..=12820u16 {
+                if let Ok(l) = TcpListener::bind(("0.0.0.0", alt)).await {
+                    bound = Some(l);
+                    break;
+                }
+            }
+        }
+        let listener = match bound {
+            Some(l) => l,
+            None => TcpListener::bind(("0.0.0.0", 0)).await?,
         };
         let port = listener.local_addr()?.port();
         *state.listen_port.lock().unwrap_or_else(|e| e.into_inner()) = port;
@@ -256,10 +281,15 @@ impl HttpPkgServer {
     }
 
     pub fn register_entry(&self, entry: VirtualPkgEntry) -> String {
-        let encoded_name: String = url::form_urlencoded::byte_serialize(entry.file_name.as_bytes()).collect();
+        let encoded_name = encode_url_path_segment(&entry.file_name);
         let id = entry.id.clone();
         self.state.entries.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), entry);
+        self.state.hits.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         format!("/pkg/{id}/{encoded_name}")
+    }
+
+    pub fn get_hit_count(&self, id: &str) -> u64 {
+        self.state.hits.lock().unwrap_or_else(|e| e.into_inner()).get(id).copied().unwrap_or(0)
     }
 
     pub fn set_catalog_entry(&self, entry: VirtualPkgEntry) {
@@ -297,23 +327,77 @@ impl HttpPkgServer {
     pub fn remove_file(&self, id: &str) {
         self.state.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.state.telemetry.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.state.hits.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     }
 }
 
+/// Enumerate all non-loopback local IPv4 addresses (including Direct Ethernet 169.254.x.x APIPA).
+pub fn list_local_ipv4_addrs() -> Vec<std::net::Ipv4Addr> {
+    let mut out = Vec::new();
+    if let Ok(ifas) = local_ip_address::list_afinet_netifas() {
+        for (_name, ip) in ifas {
+            if let std::net::IpAddr::V4(v4) = ip {
+                if !v4.is_loopback() && !v4.is_unspecified() && !out.contains(&v4) {
+                    out.push(v4);
+                }
+            }
+        }
+    }
+    if let Ok(std::net::IpAddr::V4(v4)) = local_ip_address::local_ip() {
+        if !v4.is_loopback() && !v4.is_unspecified() && !out.contains(&v4) {
+            out.push(v4);
+        }
+    }
+    out
+}
+
 pub fn local_lan_ip_for(remote_ip: &str) -> String {
+    let target_v4 = remote_ip.trim().parse::<std::net::Ipv4Addr>().ok();
+    let local_v4s = list_local_ipv4_addrs();
+
+    // 1. Direct subnet / APIPA (169.254.0.0/16) affinity match (fixes Direct Ethernet on Win11 with Wi-Fi active!)
+    if let Some(t) = target_v4 {
+        let to = t.octets();
+        // Exact /24 match first
+        if let Some(m) = local_v4s.iter().find(|ip| {
+            let o = ip.octets();
+            o[0] == to[0] && o[1] == to[1] && o[2] == to[2]
+        }) {
+            return m.to_string();
+        }
+        // Direct Ethernet APIPA /16 match (169.254.x.y <-> 169.254.a.b)
+        if to[0] == 169 && to[1] == 254 {
+            if let Some(m) = local_v4s.iter().find(|ip| {
+                let o = ip.octets();
+                o[0] == 169 && o[1] == 254
+            }) {
+                return m.to_string();
+            }
+        }
+        // Private /16 match (172.16-31.* or 10.*)
+        if let Some(m) = local_v4s.iter().find(|ip| {
+            let o = ip.octets();
+            (to[0] == 10 && o[0] == 10) || (to[0] == 172 && o[0] == 172 && o[1] == to[1])
+        }) {
+            return m.to_string();
+        }
+    }
+
+    // 2. OS routing table UDP connect probe
     if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
         if sock.connect(format!("{remote_ip}:12813")).is_ok() {
             if let Ok(addr) = sock.local_addr() {
                 let ip = addr.ip().to_string();
-                if !ip.starts_with("127.") {
+                if !ip.starts_with("127.") && ip != "0.0.0.0" {
                     return ip;
                 }
             }
         }
     }
-    local_ip_address::local_ip()
+    local_v4s
+        .first()
         .map(|ip| ip.to_string())
-        .unwrap_or_else(|_| "127.0.0.1".to_string())
+        .unwrap_or_else(|| "127.0.0.1".to_string())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -407,7 +491,7 @@ async fn serve_catalog(State(st): State<HttpPkgServerState>, hdrs: HeaderMap) ->
     let mut items: Vec<CatalogItemJson> = src_map
         .values()
         .map(|e| {
-            let encoded_name: String = url::form_urlencoded::byte_serialize(e.file_name.as_bytes()).collect();
+            let encoded_name = encode_url_path_segment(&e.file_name);
             CatalogItemJson {
                 id: e.id.clone(),
                 title: e.title.clone(),
@@ -441,6 +525,10 @@ async fn serve_head_inner(st: &HttpPkgServerState, id: &str) -> Response {
     let Some(entry) = find_entry(st, id) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
+    {
+        let mut h = st.hits.lock().unwrap_or_else(|e| e.into_inner());
+        *h.entry(id.to_string()).or_insert(0) += 1;
+    }
     let total = match &entry.source {
         PkgSource::File(p) => tokio::fs::metadata(p).await.map(|m| m.len()).unwrap_or(entry.total_bytes),
         _ => entry.total_bytes,
@@ -450,6 +538,7 @@ async fn serve_head_inner(st: &HttpPkgServerState, id: &str) -> Response {
         .header(CONTENT_TYPE, "application/octet-stream")
         .header(CONTENT_LENGTH, total.to_string())
         .header(ACCEPT_RANGES, "bytes")
+        .header(CONNECTION, "close")
         .body(axum::body::Body::empty())
         .unwrap()
 }
@@ -466,6 +555,10 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
     let Some(entry) = find_entry(&st, &id) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
+    {
+        let mut h = st.hits.lock().unwrap_or_else(|e| e.into_inner());
+        *h.entry(id.clone()).or_insert(0) += 1;
+    }
 
     let total = match &entry.source {
         PkgSource::File(p) => match tokio::fs::metadata(p).await {
@@ -592,16 +685,24 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
             axum::body::Body::from_stream(stream)
         }
         PkgSource::ProxyUrl { url, cookie, .. } => {
-            static PROXY_HTTP: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
-            let client = PROXY_HTTP.get_or_init(|| {
+            if crate::web::is_ssrf_blocked_async(&url).await {
+                return (StatusCode::FORBIDDEN, "Blocked private/loopback proxy URL").into_response();
+            }
+            static PROXY_HTTP: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+            let client = match PROXY_HTTP.get_or_init(|| {
                 reqwest::Client::builder()
                     .pool_max_idle_per_host(8)
                     .tcp_keepalive(std::time::Duration::from_secs(30))
                     .tcp_nodelay(true)
+                    .redirect(crate::web::ssrf_redirect_policy())
+                    .dns_resolver(Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
                     .connect_timeout(std::time::Duration::from_secs(10))
                     .build()
-                    .unwrap_or_default()
-            });
+                    .map_err(|e| e.to_string())
+            }) {
+                Ok(c) => c,
+                Err(_) => return (StatusCode::BAD_GATEWAY, "Proxy HTTP client init error").into_response(),
+            };
             let mut req = client.get(&url);
             if !cookie.trim().is_empty() {
                 req = req.header("Cookie", cookie.trim());
@@ -632,11 +733,14 @@ async fn serve_get_inner(st: HttpPkgServerState, id: String, hdrs: HeaderMap) ->
         .status(status)
         .header(CONTENT_TYPE, "application/octet-stream")
         .header(CONTENT_LENGTH, content_len.to_string())
-        .header(ACCEPT_RANGES, "bytes");
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONNECTION, "close");
     if let Some((s, e)) = range {
         builder = builder.header(CONTENT_RANGE, format!("bytes {s}-{e}/{total}"));
     }
-    builder.body(body).unwrap()
+    builder
+        .body(body)
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Response build error").into_response())
 }
 
 async fn serve_bench(AxPath(mb): AxPath<u64>) -> Response {
@@ -654,5 +758,5 @@ async fn serve_bench(AxPath(mb): AxPath<u64>) -> Response {
         .status(StatusCode::OK)
         .header(CONTENT_LENGTH, total.to_string())
         .body(axum::body::Body::from_stream(stream))
-        .unwrap()
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Bench build error").into_response())
 }

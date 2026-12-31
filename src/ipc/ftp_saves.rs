@@ -85,15 +85,25 @@ impl AppController {
                 let is_remote = b("isRemote", false);
                 let ip = self.active_ip(&s("ip"));
                 let bytes_res: Result<Vec<u8>> = if is_remote {
-                    let fp = self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.manual_ftp_port;
+                    let fp = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
                     tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-                        let mut ftp = ftp_client::FtpClient::connect(&ip, if fp == 0 { 2121 } else { fp }, 6)?;
+                        let mut ftp = ftp_client::FtpClient::connect(&ip, fp, 6)?;
                         let data = ftp.read_bytes(&path, 8 * 1024 * 1024)?;
                         ftp.quit();
                         Ok(data)
                     }).await.unwrap_or_else(|e| Err(e.into()))
                 } else {
-                    fs::read(&path).map_err(|e| e.into())
+                    let p = PathBuf::from(&path);
+                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
+                        Err(anyhow::anyhow!("Preview allowed only for image files"))
+                    } else if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                        Err(anyhow::anyhow!("Invalid local image path"))
+                    } else if fs::metadata(&p).map(|m| m.len() > 16 * 1024 * 1024).unwrap_or(true) {
+                        Err(anyhow::anyhow!("Image not found or exceeds 16 MB limit"))
+                    } else {
+                        fs::read(&p).map_err(|e| e.into())
+                    }
                 };
                 match bytes_res {
                     Ok(raw) => {
@@ -110,11 +120,8 @@ impl AppController {
 
             "saves_list" => {
                 let ip = self.active_ip(&s("ip"));
-                let (ftp_port, cache_dir) = {
-                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    let fp = g.settings.consoles.iter().find(|c| c.ip == ip).map(|c| c.ftp_port).unwrap_or(2121);
-                    (fp, g.paths.icons_cache_dir.clone())
-                };
+                let ftp_port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
+                let cache_dir = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone();
                 match saves::list_console_saves(&ip, ftp_port, &cache_dir).await {
                     Ok(list) => IpcResponse::ok(json!(list)),
                     Err(e) => IpcResponse::err(e),
@@ -127,11 +134,8 @@ impl AppController {
                 let selected: Vec<saves::Ps4SaveEntry> = payload.get("saves").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
                 let as_zip = b("asZip", true);
                 let include_trophies = b("includeTrophies", false);
-                let (ftp_port, dest) = {
-                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    let fp = g.settings.consoles.iter().find(|c| c.ip == ip).map(|c| c.ftp_port).unwrap_or(2121);
-                    (fp, PathBuf::from(&g.settings.save_backup_dir))
-                };
+                let ftp_port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
+                let dest = PathBuf::from(&self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.save_backup_dir);
                 match saves::backup_saves(&ip, ftp_port, selected, &dest, as_zip, include_trophies).await {
                     Ok(out) => IpcResponse::ok(json!({ "path": out.to_string_lossy() })),
                     Err(e) => IpcResponse::err(e),
@@ -266,7 +270,7 @@ impl AppController {
         Some(resp)
     }
 
-    fn resolve_ftp_port(&self, ip: &str, explicit_port: Option<u64>) -> u16 {
+    pub(super) fn resolve_ftp_port(&self, ip: &str, explicit_port: Option<u64>) -> u16 {
         if let Some(p) = explicit_port.filter(|&p| p > 0 && p <= 65535) {
             return p as u16;
         }

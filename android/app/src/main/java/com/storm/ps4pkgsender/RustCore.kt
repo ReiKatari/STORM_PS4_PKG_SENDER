@@ -12,4 +12,5 @@ object RustCore {
     external fun setExternalStorageRoots(rootsJson: String)
     external fun getActiveTaskCount(): Int
     external fun getActiveTaskLabel(): String
+    external fun cancelAllTasks()
 }

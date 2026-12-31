@@ -3,12 +3,14 @@
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="color-scheme" content="only light"/>
+  <meta name="theme-color" content="#f8fafd"/>
   <title>STORM PS4 PKG SENDER</title>
   <link rel="icon" type="image/png" href="/assets/icon_128.png"/>
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
 </head>
-<body class="theme-midnight">
+<body class="theme-day" data-struct="s1" data-view="flagship" data-icon-pack="studio_3d" data-design-system="STORM MONOLITH">
   <div class="resize-grip n" data-resize="resize_n"></div>
   <div class="resize-grip s" data-resize="resize_s"></div>
   <div class="resize-grip e" data-resize="resize_e"></div>
@@ -18,7 +20,15 @@
   <div class="resize-grip se" data-resize="resize_se"></div>
   <div class="resize-grip sw" data-resize="resize_sw"></div>
 
-  <!-- Titlebar with Hamburger Sidebar Toggle (Law 60) -->
+  <!-- Law 71 Live Drag-and-Drop Overlay -->
+  <div class="drop-overlay hidden" id="dropOverlay">
+    <div class="drop-overlay-card">
+      <svg class="storm-ico" style="width:42px;height:42px" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-sky)"/><polyline points="7 10 12 15 17 10" stroke="var(--ico-cyan)"/><line x1="12" y1="15" x2="12" y2="3" stroke="var(--ico-violet)"/></svg>
+      <b data-i18n="empty_queue"></b>
+    </div>
+  </div>
+
+  <!-- Titlebar (STORM MONOLITH + DEF-014 Unified Framed Window Controls) -->
   <header class="titlebar">
     <div class="titlebar-left">
       <button class="tb-icon-btn" id="btnToggleSidebar" data-i18n-title="toggle_sidebar" title="Menu">
@@ -31,21 +41,31 @@
       </div>
     </div>
     <div class="tb-drag" id="tbDrag"></div>
-    <button class="tb-win" id="btnMin" data-i18n-title="win_min">
-      <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="8.5" x2="13" y2="8.5" stroke="var(--ico-sky)"/></svg>
+    <button class="hyp-cmd-trigger" id="btnCmdPalette" title="Ctrl+K">
+      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/></svg>
+      <span class="cmd-lbl" data-i18n="search"></span>
+      <kbd class="hyp-kbd">Ctrl+K</kbd>
     </button>
-    <button class="tb-win" id="btnMax" data-i18n-title="win_max">
-      <svg viewBox="0 0 16 16" fill="none" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.14" stroke="var(--ico-cyan)"/></svg>
-    </button>
-    <button class="tb-win close" id="btnClose" data-i18n-title="close">
-      <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="var(--ico-rose)"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="var(--ico-rose)"/></svg>
-    </button>
+    <div class="win-controls" id="winControls">
+      <button class="tb-win" id="btnMin" data-i18n-title="win_min">
+        <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="8.5" x2="13" y2="8.5" stroke="var(--ico-sky)"/></svg>
+      </button>
+      <button class="tb-win" id="btnMax" data-i18n-title="win_max">
+        <svg class="ico-max" viewBox="0 0 16 16" fill="none" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.14" stroke="var(--ico-cyan)"/></svg>
+        <svg class="ico-restore hidden" viewBox="0 0 16 16" fill="none" stroke-width="1.5"><rect x="4.5" y="2.5" width="9" height="9" rx="1.2" stroke="var(--ico-sky)"/><rect x="2.5" y="4.5" width="9" height="9" rx="1.2" fill="var(--surface-solid)" stroke="var(--ico-cyan)"/></svg>
+      </button>
+      <button class="tb-win close" id="btnClose" data-i18n-title="close">
+        <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="var(--ico-rose)"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="var(--ico-rose)"/></svg>
+      </button>
+    </div>
   </header>
 
-  <div class="app-shell">
+  <div class="sidebar-scrim hidden" id="sidebarScrim"></div>
+
+  <div class="app-shell" id="appShell">
     <nav class="sidebar" id="sidebar"></nav>
     <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" data-sidebar-resizer="1"></div>
-    <main class="main-view">
+    <main class="main-view" id="mainView">
       <!-- 1. PKG SENDER -->
       <section class="page active" id="page-sender">
         <div class="stats-grid">
@@ -54,27 +74,27 @@
           <div class="card stat-card hv-facet-field"><div class="stat-val" id="statSpeed">0 MB/s</div><div class="stat-lbl hv-field-label" data-i18n="stat_lan_speed"></div></div>
           <div class="card stat-card hv-facet-field"><div class="stat-val" id="statConsolePort">Auto</div><div class="stat-lbl hv-field-label" data-i18n="stat_active_port"></div></div>
         </div>
-        <div class="chart-box"><canvas id="speedChart"></canvas><span class="chart-empty-hint" id="chartEmptyHint" data-i18n="chart_idle"></span></div>
+        <div class="chart-box"><canvas id="speedChart"></canvas><span class="chart-empty-hint" id="chartEmptyHint" data-i18n="chart_idle"></span><div id="stSpeedMeter" class="st-meter" aria-hidden="true"><i class="st-meter-seg"></i><i class="st-meter-seg"></i><i class="st-meter-seg"></i><i class="st-meter-seg"></i><i class="st-meter-seg"></i><i class="st-meter-seg"></i><i class="st-meter-seg is-mid"></i><i class="st-meter-seg is-mid"></i><i class="st-meter-seg is-mid"></i><i class="st-meter-seg is-peak"></i><i class="st-meter-seg is-peak"></i><i class="st-meter-seg is-peak"></i></div></div>
 
         <!-- Advisory Strip -->
         <div class="advisory-bar" id="senderAdvisoryBar">
           <div id="advisorySummary" class="tb-group"></div>
           <div class="grow"></div>
           <div class="tb-group">
-            <button class="btn xs" id="btnSyncInstalled" data-i18n="btn_sync_installed"></button>
+            <button class="btn xs" id="btnSyncInstalled"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.22"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-cyan)" fill-opacity="0.14"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span data-i18n="btn_sync_installed"></span></button>
             <button class="btn xs" id="btnCheckPatches" data-i18n="btn_check_patches"></button>
             <button class="btn xs" id="btnAddStreamUrl" data-i18n="btn_stream_url"></button>
           </div>
         </div>
 
-        <!-- Bar 1: Library, Search, Grouping, Sorting, Hide Pinned, Columns -->
+        <!-- Bar 1: Library, Search, Grouping, Sorting, Columns -->
         <div class="toolbar-card" id="senderLibBar">
           <div class="tb-group">
             <button class="btn sm primary" id="btnAddPkg" data-i18n="add_files"></button>
             <button class="btn sm" id="btnAddFolder" data-i18n="add_folder"></button>
           </div>
           <div class="tb-div"></div>
-          <input class="input grow" id="queueSearchInput" data-i18n-ph="search_queue_ph" style="height:28px;min-width:150px"/>
+          <input class="input grow" id="queueSearchInput" data-i18n-ph="search_queue_ph" style="height:28px;min-width:140px"/>
           <div class="tb-div"></div>
           <div class="tb-group">
             <button class="btn sm active-toggle" id="btnToggleGroup" data-i18n="group_by_game"></button>
@@ -84,7 +104,9 @@
           <div class="tb-group" style="width:100%;justify-content:space-between;padding-top:3px;border-top:1px solid var(--grid-h)">
             <div class="tb-group">
               <div id="ddSortWrap"></div>
-              <button class="icon-btn" id="btnSortDir" data-i18n-title="sort_dir_tip">&#9650;</button>
+              <button class="icon-btn" id="btnSortDir" data-i18n-title="sort_dir_tip">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>
+              </button>
               <div id="ddPostQueueWrap"></div>
             </div>
             <div class="tb-group">
@@ -94,14 +116,11 @@
           </div>
         </div>
 
-        <!-- Bar 2: Transport, Manual Port, Overwrite, Auto-Backport, Auto-Delete, Bulk Playback -->
+        <!-- Bar 2: Transport & Bulk Playback (Deduplicated - Overwrite/Auto-BP/Delete live in Settings) -->
         <div class="toolbar-card" id="senderPlayBar">
           <div class="tb-group">
             <div id="ddTransportWrap"></div>
-            <input class="input port-input" type="number" min="1" max="65535" id="manualPortInput" data-i18n-ph="port_ph" data-i18n-title="manual_port_tip"/>
-            <label class="chk-pill"><input type="checkbox" id="chkOverwrite"/><span data-i18n="overwrite_lbl"></span></label>
-            <label class="chk-pill"><input type="checkbox" id="chkAutoBackport" checked/><span data-i18n="auto_bp_lbl"></span></label>
-            <label class="chk-pill"><input type="checkbox" id="chkSenderDeleteAfter"/><span data-i18n="delete_after"></span></label>
+            <span class="badge xs cyan clickable" id="senderActiveFlagsBadge" title=""></span>
           </div>
           <div class="grow"></div>
           <div class="tb-group">
@@ -111,6 +130,21 @@
             <button class="btn sm ok" id="btnResumeAll" data-i18n="resume_all"></button>
             <button class="btn sm danger" id="btnCancelAll" data-i18n="cancel_all"></button>
             <button class="btn sm danger" id="btnClearQueue" data-i18n="clear_queue"></button>
+          </div>
+        </div>
+
+        <!-- Inline Send-Error Diagnostic Banner (visible on ERROR/UNCONFIRMED queue items) -->
+        <div class="sender-error-banner hidden" id="senderErrorBanner">
+          <div class="sender-error-copy">
+            <b id="senderErrorTitle"></b>
+            <span id="senderErrorDetail"></span>
+          </div>
+          <div class="tb-group">
+            <button class="btn xs" id="btnBannerErrDetails" data-i18n="btn_err_details"></button>
+            <button class="btn xs primary desktop-only" id="btnBannerFixFirewall" data-i18n="btn_fix_firewall"></button>
+            <button class="icon-btn xs" id="btnDismissSenderErr" data-i18n-title="close">
+              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>
+            </button>
           </div>
         </div>
 
@@ -140,13 +174,12 @@
           </div>
           <button class="btn sm" id="btnRtRefreshIndex" data-i18n="rt_refresh_btn"></button>
           <button class="btn sm" id="btnRtLogin" data-i18n="login_btn"></button>
-          <label class="chk-pill"><input type="checkbox" id="chkRtDeleteAfter"/><span data-i18n="delete_after"></span></label>
           <span class="badge xs cyan" id="rtStatusBadge">-</span>
         </div>
         <div class="games-grid" id="rtGrid"></div>
         <div class="table-wrap hidden" id="rtTableWrap">
           <table class="data-table">
-            <thead><tr><th data-i18n="col_title"></th><th style="width:102px" data-i18n="col_tid_only"></th><th style="width:68px" data-i18n="col_fw"></th><th style="width:66px" data-i18n="col_lang"></th><th style="width:86px" data-i18n="col_size"></th><th style="width:68px" data-i18n="rt_col_seeds"></th><th style="width:196px" data-i18n="col_actions"></th></tr></thead>
+            <thead><tr><th class="col-title" data-i18n="col_title"></th><th style="width:102px" data-i18n="col_tid_only"></th><th style="width:68px" data-i18n="col_fw"></th><th style="width:66px" data-i18n="col_lang"></th><th style="width:86px" data-i18n="col_size"></th><th style="width:68px" data-i18n="rt_col_seeds"></th><th style="width:196px" data-i18n="col_actions"></th></tr></thead>
             <tbody id="rtTbody"></tbody>
           </table>
         </div>
@@ -166,7 +199,6 @@
         <div class="toolbar-card" id="portalNormalBar">
           <input class="input grow" id="portalSearchInput" data-i18n-ph="portal_search_ph"/>
           <button class="btn primary" id="btnPortalSearch" data-i18n="search"></button>
-          <label class="chk-pill"><input type="checkbox" id="chkPortalDeleteAfter"/><span data-i18n="delete_after"></span></label>
           <button class="btn hidden" id="btnPshomeLogout" data-i18n="btn_pshome_logout"></button>
         </div>
         <div class="portal-subcats hidden" id="pshomeSubCats">
@@ -193,20 +225,20 @@
           <input class="input grow" id="dlDirectUrl" data-i18n-ph="dl_url_ph"/>
           <button class="btn primary" id="btnStartDirect" data-i18n="btn_start"></button>
           <button class="btn" id="btnFastExtract" data-i18n="btn_extract"></button>
-          <button class="btn" id="btnRefreshQbit">qBittorrent</button>
-          <button class="btn" id="btnTorznabSearch">Torznab</button>
+          <button class="btn desktop-only" id="btnRefreshQbit">qBittorrent</button>
+          <button class="btn desktop-only" id="btnTorznabSearch">Torznab</button>
         </div>
-        <div class="card" id="stormTorrentPanel" style="display:flex;flex-direction:column;gap:7px;max-height:46%;min-height:130px">
+        <div class="card desktop-only" id="stormTorrentPanel" style="display:flex;flex-direction:column;gap:7px;max-height:46%;min-height:130px">
           <div class="toolbar" style="justify-content:space-between">
             <div class="tb-group">
               <span class="dot" id="stDot"></span>
               <b>STORM TORRENT</b>
               <span class="badge xs cyan" id="stVersion">-</span>
-              <span class="badge xs cyan" id="stScopeBadge"></span>
+              <span class="badge xs cyan hidden" id="stScopeBadge"></span>
               <span class="muted mono" style="font-size:11px" id="stStatsLine"></span>
             </div>
             <div class="tb-group">
-              <button class="btn xs active-toggle" id="btnStFilterPs4">PS4</button>
+              <button class="btn xs active-toggle" id="btnStFilterPs4"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.22"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-cyan)" fill-opacity="0.14"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span>PS4</span></button>
               <button class="btn xs" id="btnStFilterAll" data-i18n="gh_kind_all"></button>
               <button class="btn xs" id="btnStRefresh" data-i18n="refresh"></button>
               <button class="btn xs primary" id="btnStOpen" data-i18n="st_open_btn"></button>
@@ -214,14 +246,14 @@
           </div>
           <div class="table-wrap" style="flex:1;min-height:68px">
             <table class="data-table">
-              <thead><tr><th data-i18n="col_title"></th><th style="width:140px" data-i18n="col_progress"></th><th style="width:110px" data-i18n="st_col_speed"></th><th style="width:82px" data-i18n="col_cat"></th><th style="width:200px" data-i18n="col_actions"></th></tr></thead>
+              <thead><tr><th class="col-title" data-i18n="col_title"></th><th style="width:140px" data-i18n="col_progress"></th><th style="width:110px" data-i18n="st_col_speed"></th><th style="width:82px" data-i18n="col_cat"></th><th style="width:200px" data-i18n="col_actions"></th></tr></thead>
               <tbody id="stTbody"></tbody>
             </table>
           </div>
         </div>
         <div class="table-wrap" style="flex:1">
           <table class="data-table">
-            <thead><tr><th data-i18n="col_task"></th><th data-i18n="col_source"></th><th data-i18n="col_stage"></th><th data-i18n="col_progress"></th><th data-i18n="col_autodel"></th><th data-i18n="col_actions"></th></tr></thead>
+            <thead><tr><th class="col-title" data-i18n="col_task"></th><th data-i18n="col_source"></th><th data-i18n="col_stage"></th><th data-i18n="col_progress"></th><th data-i18n="col_autodel"></th><th data-i18n="col_actions"></th></tr></thead>
             <tbody id="pipelineTbody"></tbody>
           </table>
         </div>
@@ -241,7 +273,7 @@
           <input class="input port-input" type="number" min="5" max="1440" id="autoBackupInterval" value="60" style="width:62px"/>
           <span class="muted" style="font-size:11px" data-i18n="unit_min"></span>
           <div class="grow"></div>
-          <button class="btn primary" id="btnTransferSaves" data-i18n="transfer_ps4"></button>
+          <button class="btn primary" id="btnTransferSaves"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.38"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-sky)" fill-opacity="0.28"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span data-i18n="transfer_ps4"></span></button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -249,7 +281,7 @@
               <tr>
                 <th style="width:34px"><input type="checkbox" id="chkSavesAll"/></th>
                 <th style="width:60px" data-i18n="col_cover"></th>
-                <th data-i18n="col_game"></th>
+                <th class="col-title" data-i18n="col_game"></th>
                 <th data-i18n="col_tid_only"></th>
                 <th data-i18n="col_user"></th>
                 <th style="width:94px" data-i18n="col_keystone"></th>
@@ -258,7 +290,7 @@
                 <th data-i18n="col_date"></th>
               </tr>
             </thead>
-            <tbody id="savesTbody"></tbody>
+            <tbody id="savesTbody"><tr><td colspan="9" class="empty-state" data-i18n="empty_saves"></td></tr></tbody>
           </table>
         </div>
       </section>
@@ -275,23 +307,41 @@
 
         <div id="ctab-apps" class="ctab-pane">
           <div class="toolbar-card">
-            <button class="btn primary" id="btnDiscoverPs4" data-i18n="discover_ps4"></button>
-            <input class="input" id="manualIpInput" data-i18n-ph="ip_ph" style="width:155px"/>
-            <input class="input port-input" type="number" min="1" max="65535" id="consolePortInput" data-i18n-ph="port_ph"/>
-            <button class="btn" id="btnAddConsole" data-i18n="btn_add"></button>
+            <div class="tb-group">
+              <input class="input" id="manualIpInput" data-i18n-ph="ip_ph" style="width:200px;min-width:170px;max-width:100%"/>
+              <button class="btn primary" id="btnAddConsole" data-i18n="btn_add"></button>
+            </div>
             <div class="tb-div"></div>
-            <button class="btn" id="btnDiagnostics" data-i18n="diag_btn"></button>
-            <button class="btn" id="btnSendPayload" data-i18n="send_payload"></button>
-            <button class="btn ok" id="btnRefreshApps" data-i18n="refresh"></button>
-            <div class="grow"></div>
-            <button class="btn xs" id="btnPowerNotify" data-i18n="btn_notify_tv"></button>
-            <button class="btn xs" id="btnClearRemoteTasks" data-i18n="btn_clear_remote"></button>
-            <button class="btn xs warn" id="btnPowerRest" data-i18n="power_rest"></button>
-            <button class="btn xs warn" id="btnPowerReboot" data-i18n="power_reboot"></button>
-            <button class="btn xs danger" id="btnPowerShutdown" data-i18n="power_shutdown"></button>
+            <div class="tb-group">
+              <button class="btn" id="btnDiagnostics" data-i18n="diag_btn"></button>
+              <button class="btn" id="btnSendPayload" data-i18n="send_payload"></button>
+              <button class="btn ok" id="btnRefreshApps" data-i18n="refresh"></button>
+            </div>
+            <div class="tb-group" style="width:100%;justify-content:space-between;padding-top:4px;border-top:1px solid var(--grid-h)">
+              <div class="tb-group">
+                <button class="btn xs" id="btnPowerNotify" data-i18n="btn_notify_tv"></button>
+                <button class="btn xs" id="btnClearRemoteTasks"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.22"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-cyan)" fill-opacity="0.14"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span data-i18n="btn_clear_remote"></span></button>
+              </div>
+              <div class="tb-group">
+                <button class="btn xs warn" id="btnPowerRest" data-i18n="power_rest"></button>
+                <button class="btn xs warn" id="btnPowerReboot" data-i18n="power_reboot"></button>
+                <button class="btn xs danger" id="btnPowerShutdown" data-i18n="power_shutdown"></button>
+              </div>
+            </div>
           </div>
           <div class="console-top-grid">
-            <div class="card" id="consoleInfoCard"><span class="muted" data-i18n="console_hint"></span></div>
+            <div class="card diag-strip" id="consoleDiagStrip">
+              <div class="diag-strip-head">
+                <b data-i18n="diag_strip_title"></b>
+                <div class="tb-group">
+                  <button class="btn xs primary desktop-only hidden" id="btnFixFirewall" data-i18n="btn_fix_firewall"></button>
+                  <button class="btn xs" id="btnDiagQuickRefresh" data-i18n="refresh"></button>
+                </div>
+              </div>
+              <div class="diag-kv-grid" id="consoleDiagGrid">
+                <span class="muted" style="grid-column:1/-1;font-size:11.4px" data-i18n="console_hint"></span>
+              </div>
+            </div>
             <div class="card" id="consoleMaintCard" style="display:flex;flex-direction:column;gap:7px">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
                 <b data-i18n="fan_threshold_lbl"></b>
@@ -313,8 +363,8 @@
           <div class="card" id="consoleVolumesBox" style="display:none;gap:8px;flex-wrap:wrap"></div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th data-i18n="col_game"></th><th data-i18n="col_tid_only"></th><th data-i18n="col_ver"></th><th data-i18n="col_storage"></th><th data-i18n="col_size"></th><th data-i18n="col_actions"></th></tr></thead>
-              <tbody id="appsTbody"></tbody>
+              <thead><tr><th class="col-title" data-i18n="col_game"></th><th data-i18n="col_tid_only"></th><th data-i18n="col_ver"></th><th data-i18n="col_storage"></th><th data-i18n="col_size"></th><th data-i18n="col_actions"></th></tr></thead>
+              <tbody id="appsTbody"><tr><td colspan="6" class="empty-state" data-i18n="console_hint"></td></tr></tbody>
             </table>
           </div>
         </div>
@@ -336,8 +386,8 @@
             <button class="btn sm active-toggle" id="btnGhFilterAll" data-i18n="gh_filter_all"></button>
             <button class="btn sm" id="btnGhFilterMyFw" data-i18n="gh_filter_myfw"></button>
             <div class="tb-div"></div>
-            <span class="muted" style="font-size:11.3px" data-i18n="gh_bin_port_lbl"></span>
-            <input class="input port-input" type="number" min="1" max="65535" id="ghBinPortInput" value="9090"/>
+            <span class="hv-field-label" style="font-size:11.3px" data-i18n="gh_bin_port_lbl"></span>
+            <span class="badge xs cyan clickable" id="ghBinPortBadge">9090</span>
           </div>
           <div class="table-wrap">
             <table class="data-table">
@@ -364,7 +414,7 @@
             <div class="toolbar">
               <b data-i18n="gh_patches_title"></b>
               <div class="grow"></div>
-              <input class="input" id="ghRepoSearch" data-i18n-ph="search" style="width:180px;height:27px"/>
+              <input class="input" id="ghRepoSearch" data-i18n-ph="search" style="width:170px;max-width:100%;height:27px"/>
               <button class="btn sm active-toggle" id="btnGhKindAll" data-i18n="gh_kind_all"></button>
               <button class="btn sm" id="btnGhKindPatch" data-i18n="gh_kind_patch"></button>
               <button class="btn sm" id="btnGhKindCheat" data-i18n="gh_kind_cheat"></button>
@@ -372,20 +422,41 @@
             </div>
             <div class="table-wrap" style="min-height:170px;max-height:290px">
               <table class="data-table">
-                <thead><tr><th style="width:74px" data-i18n="col_cat"></th><th style="min-width:220px" data-i18n="col_game"></th><th style="width:100px" data-i18n="col_tid_only"></th><th style="width:76px" data-i18n="col_ver"></th><th style="width:110px" data-i18n="col_status"></th><th style="width:100px" data-i18n="col_actions"></th></tr></thead>
+                <thead><tr><th style="width:74px" data-i18n="col_cat"></th><th style="min-width:200px" class="col-title" data-i18n="col_game"></th><th style="width:100px" data-i18n="col_tid_only"></th><th style="width:76px" data-i18n="col_ver"></th><th style="width:110px" data-i18n="col_status"></th><th style="width:100px" data-i18n="col_actions"></th></tr></thead>
                 <tbody id="ghRepoTbody"></tbody>
               </table>
+            </div>
+          </div>
+
+          <div class="card" id="stormBgDaemonCard">
+            <div class="storm-bg-head">
+              <div class="storm-bg-title">
+                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;flex-shrink:0"><rect x="4" y="4" width="16" height="16" rx="3" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><path d="M9 12h6M12 9v6" stroke="var(--ico-cyan)"/></svg>
+                <b data-i18n="gh_storm_bg_title"></b>
+                <span class="badge xs" id="stormBgStatusBadge">-</span>
+              </div>
+              <div class="mono storm-bg-meta" id="stormBgDaemonMeta">-</div>
+            </div>
+            <p class="storm-bg-desc" data-i18n="gh_storm_bg_desc"></p>
+            <div class="storm-bg-controls">
+              <div id="ddStormBgSectionWrap"></div>
+              <div class="tb-group">
+                <button class="btn xs primary" id="btnStormBgInstall" data-i18n="gh_storm_bg_install"></button>
+                <button class="btn xs" id="btnStormBgToggle" data-i18n="gh_storm_bg_enable"></button>
+                <button class="btn xs" id="btnStormBgPick" data-i18n="gh_storm_bg_pick"></button>
+                <button class="btn xs" id="btnStormBgRefresh" data-i18n="refresh"></button>
+              </div>
             </div>
           </div>
 
           <div class="dual-ftp-grid" style="min-height:250px">
             <div class="card" style="display:flex;flex-direction:column;gap:7px">
               <div class="toolbar"><b data-i18n="gh_config_title"></b><div class="grow"></div><button class="btn xs" id="btnGhCfgLoad" data-i18n="refresh"></button><button class="btn xs primary" id="btnGhCfgSave" data-i18n="save"></button></div>
-              <div class="settings-grid" id="ghCfgForm"></div>
+              <div class="hyp-option-grid hyp-option-grid-2" id="ghCfgForm"></div>
             </div>
             <div class="card" style="display:flex;flex-direction:column;gap:7px">
-              <div class="toolbar"><b data-i18n="gh_plugins_title"></b><div class="grow"></div><button class="btn xs" id="btnGhPlgLoad" data-i18n="refresh"></button><button class="btn xs primary" id="btnGhPlgSave" data-i18n="save"></button></div>
-              <div id="ghPluginsList" style="display:flex;flex-wrap:wrap;gap:5px"></div>
+              <div class="toolbar"><b data-i18n="gh_plugins_title"></b><div class="grow"></div><label class="inline-check" style="gap:6px"><input type="checkbox" id="chkGhPlgAutoIni" checked/><span data-i18n="gh_plg_auto_ini"></span></label><button class="btn xs" id="btnGhPlgLoad" data-i18n="refresh"></button><button class="btn xs primary" id="btnGhPlgSave" data-i18n="save"></button></div>
+              <div id="ghPluginsList"></div>
               <textarea class="input mono" id="ghPluginsIniText" rows="7" style="height:auto;padding:8px;resize:vertical" placeholder="[default]&#10;/data/GoldHEN/plugins/game_patch.prx"></textarea>
             </div>
           </div>
@@ -400,7 +471,7 @@
             <button class="btn sm" id="btnKlogCopy" data-i18n="copy_btn"></button>
             <div class="tb-div"></div>
             <div class="tb-group" id="klogFilters">
-              <button class="btn xs active-toggle" data-kf="ALL">ALL</button>
+              <button class="btn xs active-toggle" data-kf="ALL" data-i18n="gh_kind_all"></button>
               <button class="btn xs" data-kf="BGFT">BGFT</button>
               <button class="btn xs" data-kf="AppInstUtil">AppInstUtil</button>
               <button class="btn xs" data-kf="GoldHEN">GoldHEN</button>
@@ -435,7 +506,7 @@
         <div class="toolbar-card rp-toolbar">
           <div class="tb-group">
             <button class="btn sm" id="btnRpDiscover" data-i18n="rp_btn_discover"></button>
-            <input class="input mono" id="rpHostInput" data-i18n-ph="ip_ph" style="width:142px"/>
+            <input class="input mono" id="rpHostInput" data-i18n-ph="ip_ph" style="width:142px;max-width:100%"/>
             <div id="ddRpQualityWrap"></div>
             <div id="ddRpFpsWrap"></div>
             <div class="rp-bitrate-wrap">
@@ -450,7 +521,7 @@
             <button class="btn sm primary" id="btnRpConnect" data-i18n="rp_btn_connect"></button>
             <button class="btn sm" id="btnRpPair" data-i18n="rp_btn_pair"></button>
             <button class="btn sm" id="btnRpTouchToggle" data-i18n="rp_btn_touch"></button>
-            <button class="btn sm" id="btnRpFullscreen" data-i18n="rp_btn_fullscreen"></button>
+            <button class="btn sm desktop-only" id="btnRpFullscreen" data-i18n="rp_btn_fullscreen"></button>
             <button class="btn sm" id="btnRpControlsHelp" data-i18n="rp_btn_controls"></button>
           </div>
         </div>
@@ -501,10 +572,6 @@
               </svg>
               <b style="font-size:15px" data-i18n="rp_idle_title"></b>
               <p class="muted" id="rpIdleMsg" style="font-size:12px;text-align:center;max-width:440px" data-i18n="rp_idle_desc"></p>
-              <div class="tb-group">
-                <button class="btn primary" id="btnRpIdleConnect" data-i18n="rp_btn_connect"></button>
-                <button class="btn" id="btnRpIdlePair" data-i18n="rp_btn_pair"></button>
-              </div>
             </div>
           </div>
 
@@ -575,7 +642,7 @@
             <span class="hv-field-label" style="font-size:10.6px" data-i18n="rp_touch_scale"></span>
             <input type="range" id="rngRpTouchScale" min="70" max="130" value="100" style="width:68px"/>
             <div class="tb-div"></div>
-            <button class="btn xs" id="btnRpPsHome" data-i18n="rp_btn_ps_home"></button>
+            <button class="btn xs desktop-only" id="btnRpPsHome" data-i18n="rp_btn_ps_home"></button>
             <button class="btn xs" id="btnRpIdr" data-i18n="rp_btn_keyframe"></button>
             <button class="btn xs" id="btnRpScreenshot" data-i18n="rp_btn_screenshot"></button>
             <button class="btn xs warn" id="btnRpRestMode" data-i18n="power_rest"></button>
@@ -591,7 +658,9 @@
               <span data-i18n="ftp_local_title"></span>
               <div class="tb-group">
                 <div id="ddLocalDriveWrap" style="min-width:80px"></div>
-                <button class="btn xs" id="btnLocalUp">&#11014;</button>
+                <button class="btn xs" id="btnLocalUp" data-i18n-title="ftp_up">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/><line x1="12" y1="9" x2="12" y2="20" stroke="var(--ico-cyan)"/></svg>
+                </button>
                 <button class="btn xs ok" id="btnLocalToQueue" data-i18n="ftp_to_queue"></button>
               </div>
             </div>
@@ -601,7 +670,7 @@
             </div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th data-i18n="col_name"></th><th style="width:76px" data-i18n="col_size"></th><th style="width:96px" data-i18n="col_actions"></th></tr></thead>
+                <thead><tr><th class="col-title" data-i18n="col_name"></th><th style="width:76px" data-i18n="col_size"></th><th style="width:104px" data-i18n="col_actions"></th></tr></thead>
                 <tbody id="localFtpTbody"></tbody>
               </table>
             </div>
@@ -611,7 +680,9 @@
             <div class="ftp-head">
               <span data-i18n="ftp_remote_title"></span>
               <div class="tb-group">
-                <button class="btn xs" id="btnFtpUp">&#11014;</button>
+                <button class="btn xs" id="btnFtpUp" data-i18n-title="ftp_up">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/><line x1="12" y1="9" x2="12" y2="20" stroke="var(--ico-cyan)"/></svg>
+                </button>
                 <button class="btn xs" id="btnFtpMkdir" data-i18n="btn_mkdir"></button>
               </div>
             </div>
@@ -632,7 +703,7 @@
             </div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th data-i18n="col_name"></th><th style="width:76px" data-i18n="col_size"></th><th style="width:104px" data-i18n="col_actions"></th></tr></thead>
+                <thead><tr><th class="col-title" data-i18n="col_name"></th><th style="width:76px" data-i18n="col_size"></th><th style="width:104px" data-i18n="col_actions"></th></tr></thead>
                 <tbody id="ftpTbody"></tbody>
               </table>
             </div>
@@ -650,7 +721,7 @@
               <button class="btn" id="btnBpExtractPass" data-i18n="bp_extract_pass"></button>
             </div>
             <div class="toolbar">
-              <span class="muted" data-i18n="target_fw_lbl"></span>
+              <span class="hv-field-label" data-i18n="target_fw_lbl"></span>
               <div id="ddBpFwWrap"></div>
               <input class="input grow" id="bpNewTitle" data-i18n-ph="bp_title_ph"/>
             </div>
@@ -692,13 +763,13 @@
               <div id="rmStatus" class="muted" style="font-size:11.3px"></div>
             </div>
 
-            <div class="card" style="display:flex;flex-direction:column;gap:8px">
+            <div class="card desktop-only" id="usbAssistantCard" style="display:flex;flex-direction:column;gap:8px">
               <div class="toolbar">
                 <b data-i18n="usb_title"></b>
                 <div class="grow"></div>
                 <button class="btn xs" id="btnUsbRefresh" data-i18n="refresh"></button>
               </div>
-              <div id="usbDrivesList" class="muted" style="font-size:11.4px"></div>
+              <div id="usbDrivesList" class="hyp-option-grid hyp-option-grid-2 muted" style="font-size:11.4px"></div>
               <div class="toolbar">
                 <button class="btn sm ok" id="btnUsbPrepare" data-i18n="usb_prepare_btn"></button>
               </div>
@@ -709,7 +780,6 @@
             <div class="toolbar" style="justify-content:space-between">
               <b data-i18n="sfo_title"></b>
               <div class="tb-group">
-                <button class="btn xs" id="btnSfoPickPkg" data-i18n="browse"></button>
                 <button class="btn xs" id="btnSfoValidate" data-i18n="btn_validate_pkg"></button>
                 <button class="btn xs primary" id="btnSfoSaveInplace" data-i18n="sfo_save_btn"></button>
               </div>
@@ -726,7 +796,7 @@
         <div class="guide-shell" id="guideShell"></div>
       </section>
 
-      <!-- 10. CANONICAL SETTINGS (STORM LIMITS 1-to-1, Laws 59-65) -->
+      <!-- 10. CANONICAL SETTINGS (STORM MONOLITH - Structured Equal-Column Grids + Switch Cards) -->
       <section class="page" id="page-settings">
         <div class="sub-tabs" id="settingsSubTabs">
           <button class="sub-tab active" data-stab="appearance">
@@ -748,7 +818,7 @@
         </div>
 
         <div class="settings-scroll">
-          <!-- Appearance (exact 4-card STORM LIMITS layout) -->
+          <!-- Appearance (STORM MONOLITH: 13 Themes, 13 Accents, 11 Fonts, 5 Structures, 5 Icon Packs, 4 Views) -->
           <div class="stab-pane" id="stab-appearance" style="display:flex;flex-direction:column;gap:10px">
             <div class="settings-section-card">
               <div class="settings-grid">
@@ -759,7 +829,7 @@
                   </span>
                   <div id="setLang"></div>
                 </div>
-                <div class="set-field">
+                <div class="set-field desktop-only">
                   <span class="set-label set-ico-lbl">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-teal)" fill-opacity="0.18"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
                     <span data-i18n="scale_lbl"></span>
@@ -775,16 +845,16 @@
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
                   <span data-i18n="preview_title"></span>
                 </span>
-                <span class="preview-state-badge" id="previewStateBadge">MIDNIGHT - #8B5CF6 - Century Gothic</span>
+                <span class="preview-state-badge" id="previewStateBadge">STORM DAY - #8B5CF6 - Century Gothic</span>
               </div>
-              <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="midnight">
+              <div class="appearance-preview-card" id="appearancePreview" data-preview-theme="day">
                 <div class="ap-titlebar">
                   <div class="ap-tb-left">
                     <span class="ap-logo-dot"></span>
                     <span>STORM PS4 PKG SENDER</span>
-                    <span class="ap-live-pill">PRO</span>
+                    <span class="ap-live-pill">MONOLITH</span>
                   </div>
-                  <div class="ap-win-dots"><span></span><span></span><span></span></div>
+                  <div class="ap-win-dots desktop-only"><span></span><span></span><span></span></div>
                 </div>
                 <div class="ap-body">
                   <div class="ap-sidebar">
@@ -805,7 +875,7 @@
                         <span class="ap-btn-primary" data-i18n="send_all"></span>
                         <span class="ap-btn-ghost" data-i18n="btn_check_patches"></span>
                       </div>
-                      <span class="ap-meta tabular">78.35 <span data-i18n="unit_gb"></span> - 68%</span>
+                      <span class="ap-meta tabular" id="previewSampleMeta">78.35 GB - 68%</span>
                     </div>
                   </div>
                 </div>
@@ -838,9 +908,53 @@
                 <div class="hv-icon-grid" id="fontPills"></div>
               </div>
             </div>
+
+            <!-- STORM MONOLITH: Navigation Structure, Layout View & Icon Pack (Equal-Column Grids) -->
+            <div class="settings-section-card" style="display:flex;flex-direction:column;gap:12px">
+              <div class="set-field desktop-only">
+                <span class="set-label set-ico-lbl">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-indigo)" fill-opacity="0.18" stroke="var(--ico-indigo)"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>
+                  <span data-i18n="hyp_nav_struct_lbl"></span>
+                </span>
+                <div class="hyp-option-grid hyp-option-grid-5" id="navStructureGrid"></div>
+              </div>
+              <div class="set-field">
+                <span class="set-label set-ico-lbl">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><rect x="3" y="14" width="18" height="7" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.20" stroke="var(--ico-violet)"/></svg>
+                  <span data-i18n="hyp_layout_view_lbl"></span>
+                </span>
+                <div class="hyp-option-grid hyp-option-grid-4" id="layoutViewGrid"></div>
+              </div>
+              <div class="set-field">
+                <span class="set-label set-ico-lbl">
+                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/></svg>
+                  <span data-i18n="hyp_icon_pack_lbl"></span>
+                </span>
+                <div class="hyp-option-grid hyp-option-grid-5" id="iconPackGrid"></div>
+              </div>
+              <div id="glassBlurCard" class="st-slider-card"><div class="st-slider-head"><label for="setGlassBlur" data-i18n="setting_glass_blur">Размытие стекла</label><span id="valGlassBlur" class="st-slider-val">18px</span></div><div class="st-range-wrap"><input type="range" id="setGlassBlur" class="st-range" min="0" max="28" step="1" value="18"><div class="st-range-ticks"><i class="is-major"></i><i></i><i class="is-major"></i><i></i><i class="is-major"></i></div></div></div>
+              <div class="hyp-option-grid hyp-option-grid-2">
+                <label class="hyp-switch-card st-toggle-card" for="setGlassEnabled">
+                  <span class="hyp-sw-copy"><b data-i18n="setting_glass_enabled">Матовое стекло</b><span class="hyp-switch-desc" data-i18n="setting_glass_enabled_desc">Дымчатое обсидиановое стекло для темных тем и светлая керамика для светлых.</span></span>
+                  <input type="checkbox" class="hv-switch-input storm-switch" id="setGlassEnabled" checked/>
+                </label>
+                <label class="hyp-switch-card st-toggle-card" for="setDotGridEnabled">
+                  <span class="hyp-sw-copy"><b data-i18n="setting_dot_grid">Оптическая сетка фона</b><span class="hyp-switch-desc" data-i18n="setting_dot_grid_desc">Точечный оптический растр 22x22 px на подложке рабочего пространства.</span></span>
+                  <input type="checkbox" class="hv-switch-input storm-switch" id="setDotGridEnabled" checked/>
+                </label>
+                <label class="hyp-switch-card desktop-only">
+                  <span class="hyp-sw-copy"><b data-i18n="hyp_icon_only_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkIconOnlyNav"/>
+                </label>
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="hyp_reduced_motion_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkReducedMotion"/>
+                </label>
+              </div>
+            </div>
           </div>
 
-          <!-- System, PS4 & Network (Law 61 Common STORM block + App-Unique block) -->
+          <!-- System, PS4 & Network (DEF-012 Bordered Switch Cards + Deduplicated Actions) -->
           <div class="stab-pane hidden" id="stab-network" style="display:flex;flex-direction:column;gap:10px">
             <div class="settings-section-card">
               <div class="settings-section-head">
@@ -849,27 +963,28 @@
                   <span data-i18n="sys_common_title"></span>
                 </span>
               </div>
-              <div style="display:flex;flex-wrap:wrap;gap:14px">
-                <label class="chk-pill"><input type="checkbox" id="chkCloseToTray"/><span data-i18n="tray_lbl"></span></label>
-                <label class="chk-pill"><input type="checkbox" id="chkAutoCheckUpdates"/><span data-i18n="setting_auto_updates"></span></label>
-                <label class="chk-pill"><input type="checkbox" id="chkEcosystemSync"/><span data-i18n="ecosystem_sync_lbl"></span></label>
+              <div class="hyp-option-grid hyp-option-grid-3">
+                <label class="hyp-switch-card desktop-only" id="cardCloseToTray">
+                  <span class="hyp-sw-copy"><b data-i18n="tray_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkCloseToTray"/>
+                </label>
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="setting_auto_updates"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkAutoCheckUpdates"/>
+                </label>
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="ecosystem_sync_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkEcosystemSync"/>
+                </label>
               </div>
-              <div class="sys-btn-row">
-                <button class="btn sm primary" id="btnSetCheckUpd">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
-                  <span data-i18n="check_updates"></span>
-                </button>
-                <button class="btn sm" id="btnOpenDataDir">
+              <div class="hyp-option-grid hyp-option-grid-2">
+                <button class="btn sm desktop-only" id="btnOpenDataDir">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>
                   <span data-i18n="open_data_folder"></span>
                 </button>
                 <button class="btn sm" id="btnStartTour">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-cyan)" fill-opacity="0.18" stroke="var(--ico-cyan)"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" stroke="var(--ico-violet)"/></svg>
                   <span data-i18n="start_tour"></span>
-                </button>
-                <button class="btn sm" id="btnOpenRefGuide">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" fill="var(--ico-indigo)" fill-opacity="0.20" stroke="var(--ico-indigo)"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" stroke="var(--ico-sky)"/><circle cx="12" cy="17" r="0.8" fill="var(--ico-cyan)" stroke="none"/></svg>
-                  <span data-i18n="btn_guide_ref"></span>
                 </button>
               </div>
               <div class="sys-path-line" id="sysDataDirLine"></div>
@@ -890,9 +1005,14 @@
                 <div class="set-field"><span class="set-label"><span data-i18n="concurrent_lbl"></span>: <b id="lblConcurrentVal" class="mono">1</b></span><input type="range" id="rngConcurrent" min="1" max="4" value="1"/></div>
                 <div class="set-field"><span class="set-label" data-i18n="upd_mirror_lbl"></span><div id="ddUpdMirrorWrap"></div></div>
               </div>
-              <div class="set-row">
-                <label class="chk-pill"><input type="checkbox" id="chkSetOverwrite"/><span data-i18n="overwrite_lbl"></span></label>
-                <button class="btn primary sm" id="btnSaveNetSettings" data-i18n="save"></button>
+              <div class="hyp-option-grid hyp-option-grid-2">
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="overwrite_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkSetOverwrite"/>
+                </label>
+                <div style="display:flex;align-items:center;justify-content:flex-end">
+                  <button class="btn primary sm" id="btnSaveNetSettings" data-i18n="save"></button>
+                </div>
               </div>
             </div>
 
@@ -907,9 +1027,9 @@
             </div>
           </div>
 
-          <!-- Downloads, STORM TORRENT & Backport -->
+          <!-- Downloads, STORM TORRENT & Backport (Responsive, DEF-012 Switch Cards) -->
           <div class="stab-pane hidden" id="stab-downloads" style="display:flex;flex-direction:column;gap:10px">
-            <div class="settings-section-card">
+            <div class="settings-section-card desktop-only" id="cardStormTorrentSettings">
               <div class="settings-section-head">
                 <span class="settings-section-title">
                   <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>
@@ -921,67 +1041,84 @@
                 <div class="set-field"><span class="set-label" data-i18n="st_mode_lbl"></span><div id="ddTorrentModeWrap"></div></div>
                 <div class="set-field"><span class="set-label">STORM TORRENT URL</span><input class="input" id="setStormTorrentUrl" placeholder="http://127.0.0.1:18090"/></div>
                 <div class="set-field"><span class="set-label">PIN (x-storm-pin)</span><input class="input" id="setStormTorrentPin" data-i18n-ph="opt_optional"/></div>
-                <div class="set-field"><span class="set-label" data-i18n="st_auth_lbl"></span><div style="display:flex;gap:8px"><input class="input grow" id="setStormTorrentUser" data-i18n-ph="lbl_qbit_user_ph"/><input class="input grow" id="setStormTorrentPass" type="password" data-i18n-ph="lbl_qbit_pass_ph"/></div></div>
+                <div class="set-field"><span class="set-label" data-i18n="st_auth_lbl"></span><div class="set-pair-row"><input class="input grow" id="setStormTorrentUser" data-i18n-ph="lbl_qbit_user_ph"/><input class="input grow" id="setStormTorrentPass" type="password" data-i18n-ph="lbl_qbit_pass_ph"/></div></div>
               </div>
-              <div class="set-row">
-                <label class="chk-pill"><input type="checkbox" id="chkStormTorrentAutoImport"/><span data-i18n="st_auto_import_lbl"></span></label>
-                <div class="tb-group">
+              <div class="hyp-option-grid hyp-option-grid-2">
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="st_auto_import_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkStormTorrentAutoImport"/>
+                </label>
+                <div style="display:flex;align-items:center;justify-content:flex-end">
                   <button class="btn sm" id="btnProbeStormTorrent" data-i18n="st_probe_btn"></button>
-                  <button class="btn sm" id="btnOpenStormTorrentSet" data-i18n="st_open_btn"></button>
                 </div>
               </div>
             </div>
 
             <div class="settings-section-card" style="display:flex;flex-direction:column;gap:10px">
+              <div class="hyp-option-grid hyp-option-grid-2">
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="delete_after"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkAutoDeleteAfter"/>
+                </label>
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="auto_bp_settings_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkSetAutoBp"/>
+                </label>
+              </div>
               <div class="set-row">
-                <label class="chk-pill"><input type="checkbox" id="chkSetAutoBp"/><span data-i18n="auto_bp_settings_lbl"></span></label>
-                <div style="display:flex;align-items:center;gap:10px;width:280px">
-                  <span class="muted" style="font-size:11.3px" data-i18n="auto_bp_max_lbl"></span>
+                <span class="set-label" data-i18n="auto_bp_max_lbl"></span>
+                <div class="set-control-wide">
                   <input type="range" id="rngBpMaxMb" min="1" max="500" step="1" value="25" style="flex:1"/>
                   <b id="lblBpMaxMbVal" class="mono">25</b>
                 </div>
               </div>
-              <div class="set-row"><span data-i18n="dl_dir_lbl"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setDlDir"/><button class="btn sm" id="btnPickDlDir" data-i18n="browse"></button></div></div>
-              <div class="set-row"><span data-i18n="ex_dir_lbl"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setExDir"/><button class="btn sm" id="btnPickExDir" data-i18n="browse"></button></div></div>
-              <div class="set-row"><span data-i18n="saves_dir_lbl"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setSavesDir"/><button class="btn sm" id="btnPickSavesDir" data-i18n="browse"></button></div></div>
+              <div class="set-row"><span class="set-label" data-i18n="dl_dir_lbl"></span><div class="set-path-group"><input class="input grow" id="setDlDir"/><button class="btn sm" id="btnPickDlDir" data-i18n="browse"></button></div></div>
+              <div class="set-row"><span class="set-label" data-i18n="ex_dir_lbl"></span><div class="set-path-group"><input class="input grow" id="setExDir"/><button class="btn sm" id="btnPickExDir" data-i18n="browse"></button></div></div>
+              <div class="set-row"><span class="set-label" data-i18n="saves_dir_lbl"></span><div class="set-path-group"><input class="input grow" id="setSavesDir"/><button class="btn sm" id="btnPickSavesDir" data-i18n="browse"></button></div></div>
               <div class="set-row">
-                <span data-i18n="conns_lbl"></span>
-                <div style="display:flex;align-items:center;gap:10px;width:240px">
+                <span class="set-label" data-i18n="conns_lbl"></span>
+                <div class="set-control-wide">
                   <input type="range" id="rngConns" min="1" max="16" value="16" style="flex:1"/>
                   <b id="lblConnsVal" class="mono">16</b>
                 </div>
               </div>
-              <div class="set-row"><span data-i18n="profile_lbl"></span><div id="ddProfileWrap"></div></div>
-              <div class="set-row"><span data-i18n="lbl_rt_mirror"></span><input class="input" id="setRtMirror" style="width:280px"/></div>
-              <div class="set-row">
-                <label class="chk-pill"><input type="checkbox" id="chkRtUseDoh"/><span data-i18n="rt_doh_lbl"></span></label>
-                <input class="input" id="setRtProxy" placeholder="socks5://127.0.0.1:1080" style="width:280px"/>
+              <div class="set-row"><span class="set-label" data-i18n="profile_lbl"></span><div id="ddProfileWrap"></div></div>
+              <div class="set-row"><span class="set-label" data-i18n="lbl_rt_mirror"></span><input class="input set-control-wide" id="setRtMirror"/></div>
+              <div class="hyp-option-grid hyp-option-grid-2">
+                <label class="hyp-switch-card">
+                  <span class="hyp-sw-copy"><b data-i18n="rt_doh_lbl"></b></span>
+                  <input type="checkbox" class="hv-switch-input" id="chkRtUseDoh"/>
+                </label>
+                <div class="set-field">
+                  <span class="set-label" data-i18n="lbl_proxy"></span>
+                  <input class="input" id="setRtProxy" placeholder="socks5://127.0.0.1:1080"/>
+                </div>
               </div>
-              <div class="set-row"><span data-i18n="lbl_qbit_url"></span><input class="input" id="setQbitUrl" style="width:260px"/></div>
-              <div class="set-row"><span data-i18n="lbl_qbit_auth"></span><div style="display:flex;gap:8px"><input class="input" id="setQbitUser" data-i18n-ph="lbl_qbit_user_ph"/><input class="input" id="setQbitPass" type="password" data-i18n-ph="lbl_qbit_pass_ph"/></div></div>
-              <div class="set-row"><span data-i18n="lbl_torznab"></span><div style="display:flex;gap:8px;width:62%"><input class="input grow" id="setTorznabUrl"/><input class="input" id="setTorznabKey" style="width:160px"/></div></div>
+              <div class="set-row desktop-only"><span class="set-label" data-i18n="lbl_qbit_url"></span><input class="input set-control-wide" id="setQbitUrl"/></div>
+              <div class="set-row desktop-only"><span class="set-label" data-i18n="lbl_qbit_auth"></span><div class="set-pair-row set-control-wide"><input class="input grow" id="setQbitUser" data-i18n-ph="lbl_qbit_user_ph"/><input class="input grow" id="setQbitPass" type="password" data-i18n-ph="lbl_qbit_pass_ph"/></div></div>
+              <div class="set-row desktop-only"><span class="set-label" data-i18n="lbl_torznab"></span><div class="set-pair-row set-path-group"><input class="input grow" id="setTorznabUrl"/><input class="input grow" id="setTorznabKey"/></div></div>
               <div class="set-row"><div class="grow"></div><button class="btn primary sm" id="btnSaveSettings" data-i18n="save"></button></div>
             </div>
           </div>
 
-          <!-- About (exact 3 STORM LIMITS blocks, Law 66 3x2 KPI grid) -->
+          <!-- About (Canonical 3-Block STORM Layout, Zero Monochrome SVGs) -->
           <div class="stab-pane hidden" id="stab-about" style="display:flex;flex-direction:column;gap:11px">
             <div class="about-header">
               <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER" width="64" height="64"/>
               <div class="about-header-copy">
                 <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
-                <div class="about-version-line" id="aboutVer">2.5.0</div>
-                <p class="about-desc" data-i18n="about_desc"></p>
+                <div class="about-version-line" id="aboutVer">2.6.0</div>
+                <p class="about-desc" id="aboutDesc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
-                  <button class="btn primary sm" id="btnCheckUpdates">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m8 17 4 4 4-4"/></svg>
+                  <button class="btn hv-btn-primary primary sm" id="btnCheckUpdates">
+                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" stroke="#ffffff"/><path d="M12 12v9" stroke="#ffffff"/><path d="m8 17 4 4 4-4" stroke="#ffffff"/></svg>
                     <span data-i18n="check_updates"></span>
                   </button>
-                  <button class="btn sm" id="btnOpenSgw">
+                  <button class="btn sm" id="btnOpenSgw" data-open-url="https://stormgamesworld.ru/programs?repo=STORM_PS4_PKG_SENDER">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>
                     <span>STORM GAMES WORLD</span>
                   </button>
-                  <button class="btn sm" id="btnOpenGithub">
+                  <button class="btn sm" id="btnOpenGithub" data-open-url="https://github.com/ReiKatari/STORM_PS4_PKG_SENDER">
                     <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>
                     <span>GitHub</span>
                   </button>
@@ -1002,7 +1139,7 @@
                 <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/></svg>
                 <span data-i18n="about_credits_title"></span>
               </strong>
-              <div class="about-ack-line" data-i18n="about_credits_body"></div>
+              <p class="about-ack-line" data-i18n="about_credits_body"></p>
             </div>
           </div>
         </div>
@@ -1010,17 +1147,30 @@
     </main>
   </div>
 
-  <!-- Unified 3-Zone Footer Statusbar (Law 60) -->
+  <!-- Mobile 5-Tab Bottom Bar (<= 860px, prevents 11-icon cramming on 390px) -->
+  <nav class="mob-bottom-nav" id="mobileBottomNav"></nav>
+
+  <!-- Unified 3-Zone Footer Statusbar (Deduplicated: brand stays in titlebar) -->
   <footer class="statusbar" id="statusBar">
     <div class="sb-left">
       <span class="dot" id="sbDot"></span>
-      <span class="sb-brand" id="sbBrand">STORM PS4 PKG SENDER</span>
-      <span class="sb-sep">|</span>
       <span id="sbEngine">HTTP</span>
     </div>
     <div class="sb-center" id="sbCenter"></div>
     <div class="sb-right" id="sbRight"></div>
   </footer>
+
+  <!-- Ctrl+K Smart Search / Command Palette (STORM MONOLITH) -->
+  <div class="hyp-overlay hidden" id="cmdPaletteOverlay">
+    <div class="hyp-cmd-box">
+      <div class="hyp-cmd-head">
+        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/></svg>
+        <input class="input grow" id="cmdPaletteInput" data-i18n-ph="cmd_palette_ph" autocomplete="off"/>
+        <kbd class="hyp-kbd">Esc</kbd>
+      </div>
+      <div class="hyp-cmd-list" id="cmdPaletteList"></div>
+    </div>
+  </div>
 
   <!-- Centered Modal (NO X in header, click-outside & Escape close, Laws 51/55) -->
   <div class="modal-backdrop hidden" id="modalBackdrop">

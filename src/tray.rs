@@ -13,13 +13,14 @@ use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen,
     CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, EndPaint, FillRect, GetMonitorInfoW,
-    InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, SelectObject, SetBkMode, SetTextColor,
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DT_LEFT, DT_RIGHT,
-    DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, FF_SWISS, FW_BOLD, FW_NORMAL, MONITORINFO,
-    MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, SRCCOPY, TRANSPARENT,
+    HMONITOR, InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, SelectObject, SetBkMode,
+    SetTextColor, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
+    DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT, DT_RTLREADING, DT_SINGLELINE, DT_VCENTER, FF_SWISS,
+    FW_BOLD, FW_NORMAL, MONITORINFO, MONITOR_DEFAULTTONEAREST, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
+    PS_SOLID, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE,
 };
@@ -27,15 +28,20 @@ use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
-    GetMessageW, GetWindowLongPtrW, LoadCursorW, LoadImageW, PostMessageW, PostQuitMessage,
-    RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, TranslateMessage, GWLP_USERDATA, HICON, HWND_TOPMOST, IDC_ARROW, IMAGE_ICON,
-    LR_DEFAULTSIZE, LR_LOADFROMFILE, MSG, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WM_ACTIVATE,
-    WM_APP, WM_DESTROY, WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, GetClientRect,
+    GetCursorPos, GetMessageW, GetWindowLongPtrW, LoadCursorW, LoadImageW, PostMessageW,
+    PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, TranslateMessage, GWLP_USERDATA, HICON,
+    HWND_TOPMOST, IDC_ARROW, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MSG, SM_CXSMICON,
+    SM_CYSMICON, SWP_SHOWWINDOW, SW_HIDE, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_DESTROY,
+    WM_ERASEBKGND, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_PAINT, WM_RBUTTONUP, WNDCLASSW, WS_CLIPSIBLINGS, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+
+#[link(name = "shcore")]
+extern "system" {
+    fn GetDpiForMonitor(hmonitor: HMONITOR, dpi_type: i32, dpi_x: *mut u32, dpi_y: *mut u32) -> i32;
+}
 
 use crate::models::{APP_NAME, UserEvent};
 
@@ -43,7 +49,7 @@ const WM_TRAY_ICON: u32 = WM_APP + 70;
 const WM_EXIT_TRAY: u32 = WM_APP + 71;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-const MENU_W_96: i32 = 286;
+const MENU_W_96: i32 = 304;
 const ITEM_H_96: i32 = 34;
 const SEP_H_96: i32 = 9;
 const PAD_V_96: i32 = 6;
@@ -58,6 +64,17 @@ fn scale_dpi(px: i32, dpi: i32) -> i32 {
 unsafe fn window_dpi(hwnd: HWND) -> i32 {
     let d = GetDpiForWindow(hwnd) as i32;
     if d >= 96 { d } else { 96 }
+}
+
+unsafe fn monitor_dpi(mon: HMONITOR, fallback_hwnd: HWND) -> i32 {
+    if !mon.is_null() {
+        let mut dx: u32 = 0;
+        let mut dy: u32 = 0;
+        if GetDpiForMonitor(mon, 0, &mut dx, &mut dy) == 0 && dx >= 96 {
+            return dx as i32;
+        }
+    }
+    window_dpi(fallback_hwnd)
 }
 
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
@@ -147,7 +164,7 @@ impl TrayHandle {
         let resolved_lang = crate::storage::resolve_effective_lang(&initial_lang);
         let style = Arc::new(Mutex::new(TrayStyle {
             lang: resolved_lang,
-            theme: if initial_theme.is_empty() { "midnight".into() } else { initial_theme },
+            theme: if initial_theme.is_empty() { "day".into() } else { initial_theme },
             accent: if initial_accent.is_empty() { "#8B5CF6".into() } else { initial_accent },
         }));
         let style_bg = style.clone();
@@ -180,14 +197,20 @@ impl TrayHandle {
                 let corner = DWMWCP_DONOTROUND;
                 let _ = DwmSetWindowAttribute(menu_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
 
-                // Prefer embedded PE resource icon (#1 from winres), fallback to external AppIcon.ico
-                let mut hicon = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE) as HICON;
+                // Prefer embedded PE resource icon (#1 from winres) sized for SM_CXSMICON at current DPI
+                let init_dpi = window_dpi(hwnd) as u32;
+                let ico_w = GetSystemMetricsForDpi(SM_CXSMICON, init_dpi).max(16);
+                let ico_h = GetSystemMetricsForDpi(SM_CYSMICON, init_dpi).max(16);
+                let mut hicon = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, ico_w, ico_h, 0) as HICON;
+                if hicon.is_null() {
+                    hicon = LoadImageW(hinst, 1usize as *const u16, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE) as HICON;
+                }
                 if hicon.is_null() {
                     let icon_path = std::env::current_exe().ok()
                         .and_then(|p| p.parent().map(|d| d.join("assets").join("AppIcon.ico")))
                         .unwrap_or_default();
                     if icon_path.is_file() {
-                        hicon = LoadImageW(ptr::null_mut(), wide(&icon_path.to_string_lossy()).as_ptr(), IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE) as HICON;
+                        hicon = LoadImageW(ptr::null_mut(), wide(&icon_path.to_string_lossy()).as_ptr(), IMAGE_ICON, ico_w, ico_h, LR_LOADFROMFILE) as HICON;
                     }
                 }
 
@@ -225,6 +248,9 @@ impl TrayHandle {
                 }
                 let b = Box::from_raw(ctx);
                 Shell_NotifyIconW(NIM_DELETE, &b.nid);
+                if !b.nid.hIcon.is_null() {
+                    let _ = DestroyIcon(b.nid.hIcon);
+                }
                 let _ = DestroyWindow(b.menu_hwnd);
                 let _ = DestroyWindow(hwnd);
             })
@@ -282,10 +308,10 @@ unsafe extern "system" fn tray_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             } else if ev == WM_RBUTTONUP {
                 let mut pt: POINT = std::mem::zeroed();
                 GetCursorPos(&mut pt);
-                let dpi = window_dpi(ctx.menu_hwnd);
+                let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                let dpi = monitor_dpi(mon, ctx.menu_hwnd);
                 let menu_w = scale_dpi(MENU_W_96, dpi);
                 let menu_h = scale_dpi(MENU_H_96, dpi);
-                let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
                 let mut mi: MONITORINFO = std::mem::zeroed();
                 mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
                 let (mut x, mut y) = (pt.x - menu_w / 2, pt.y - menu_h - scale_dpi(6, dpi));
@@ -454,9 +480,9 @@ unsafe extern "system" fn menu_wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
                     (3, l3, pad_v + item_h * 3 + sep_h),
                 ];
                 let dt_flags = if is_rtl {
-                    DT_RIGHT | DT_RTLREADING | DT_SINGLELINE | DT_VCENTER
+                    DT_RIGHT | DT_RTLREADING | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
                 } else {
-                    DT_LEFT | DT_SINGLELINE | DT_VCENTER
+                    DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS
                 };
                 for (idx, txt, top) in items {
                     let mut irc = RECT { left: 2, top, right: w - 2, bottom: top + item_h };

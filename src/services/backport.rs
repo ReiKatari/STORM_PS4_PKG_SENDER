@@ -437,7 +437,11 @@ pub fn remarry_update_to_base_with_passcodes(
     generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
     apply_passcode_to_gp4(&gp4_path, &base_passcode);
 
-    let out_name = format!("{}-REMARRIED.pkg", if cid.is_empty() { "UPDATE" } else { &cid });
+    let safe_cid: String = cid
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    let out_name = format!("{}-REMARRIED.pkg", if safe_cid.is_empty() { "UPDATE" } else { &safe_cid });
     let out_pkg = out_dir.join(out_name);
     let mut build = Command::new(&cmd_exe);
     hide_win(&mut build);
@@ -477,6 +481,16 @@ fn apply_passcode_to_gp4(gp4_path: &Path, passcode: &str) {
     }
 }
 
+pub fn sanitize_fw_segment(fw: &str) -> String {
+    let cleaned: String = fw
+        .trim()
+        .chars()
+        .map(|c| if c == '.' { '_' } else { c })
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    if cleaned.is_empty() { "fw".to_string() } else { cleaned }
+}
+
 pub fn backport_pkg_with_progress<F>(
     pkg_path: &Path,
     target_fw: &str,
@@ -491,7 +505,8 @@ where
 {
     let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
         .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
-    let work_dir = std::env::temp_dir().join(format!("storm_bp_{}_{}", target_fw.replace('.', "_"), rand::random::<u64>()));
+    let safe_fw = sanitize_fw_segment(target_fw);
+    let work_dir = std::env::temp_dir().join(format!("storm_bp_{}_{}", safe_fw, rand::random::<u64>()));
     fs::create_dir_all(&work_dir)?;
     let _guard = TempDirGuard::new(work_dir.clone(), cleanup_temp);
     fs::create_dir_all(out_dir)?;
@@ -562,7 +577,19 @@ where
     apply_passcode_to_gp4(&gp4_path, pass);
 
     on_progress(92, "building_pkg");
-    let out_name = format!("{}-BP-{}.pkg", if cid.is_empty() { "PACKAGE" } else { &cid }, target_fw);
+    let safe_cid: String = cid
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    let safe_fw: String = target_fw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-')
+        .collect();
+    let out_name = format!(
+        "{}-BP-{}.pkg",
+        if safe_cid.is_empty() { "PACKAGE" } else { &safe_cid },
+        if safe_fw.is_empty() { "9.00" } else { &safe_fw }
+    );
     let out_pkg = out_dir.join(out_name);
 
     let mut build = Command::new(&cmd_exe);
@@ -689,7 +716,19 @@ where
         generate_gp4(&work_dir, &gp4_path, &cid, &cat)?;
         apply_passcode_to_gp4(&gp4_path, pass);
 
-        let out_name = format!("{}-BP-{}.pkg", if cid.is_empty() { "PACKAGE" } else { &cid }, fw);
+        let safe_cid: String = cid
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        let safe_fw: String = fw
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-')
+            .collect();
+        let out_name = format!(
+            "{}-BP-{}.pkg",
+            if safe_cid.is_empty() { "PACKAGE" } else { &safe_cid },
+            if safe_fw.is_empty() { "9.00" } else { &safe_fw }
+        );
         let out_pkg = out_dir.join(out_name);
         let mut build = Command::new(&cmd_exe);
         hide_win(&mut build);

@@ -645,8 +645,11 @@ pub fn translate_nas_path(source_path: &str, remote_prefix: &str, local_prefix: 
     if remote_prefix.is_empty() || local_prefix.is_empty() { return source_path.to_string(); }
     let norm_s = source_path.replace('\\', "/");
     let norm_r = remote_prefix.replace('\\', "/").trim_end_matches('/').to_string();
-    if norm_s.to_lowercase().starts_with(&(norm_r.to_lowercase() + "/")) {
-        let rel = &norm_s[norm_r.len() + 1..];
+    let prefix_ascii = format!("{}/", norm_r.to_ascii_lowercase());
+    let s_ascii = norm_s.to_ascii_lowercase();
+    let cut = norm_r.len() + 1;
+    if s_ascii.starts_with(&prefix_ascii) && norm_s.is_char_boundary(cut) {
+        let rel = &norm_s[cut..];
         return PathBuf::from(local_prefix).join(rel).to_string_lossy().to_string();
     }
     source_path.to_string()

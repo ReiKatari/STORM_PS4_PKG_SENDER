@@ -50,9 +50,18 @@ pub struct SaveBackupManifest {
     pub saves: Vec<Ps4SaveEntry>,
 }
 
+pub fn sanitize_save_segment(v: &str) -> String {
+    let c: String = v
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-')
+        .collect();
+    if c.is_empty() { "unknown".to_string() } else { c }
+}
+
 /// Lists all saves from a PS4 console via INSTALLER 2.0.0 `/api/saves/list` (fast)
 /// with automatic fallback to direct GoldHEN FTP `2121` scan, and caches `icon0.png` covers.
 pub async fn list_console_saves(ip: &str, ftp_port: u16, icons_cache_dir: &Path) -> Result<Vec<Ps4SaveEntry>> {
+    crate::services::ps4_client::validate_ps4_ip(ip)?;
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(6)).build()?;
     let mut entries = Vec::new();
 
@@ -153,16 +162,21 @@ pub async fn list_console_saves(ip: &str, ftp_port: u16, icons_cache_dir: &Path)
 
         // Cache game icons (icon0.png) and read keystone fingerprint locally
         let _ = fs::create_dir_all(&cache_dir);
+        let safe_seg = |v: &str| -> String {
+            let c: String = v.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-').collect();
+            if c.is_empty() { "unknown".to_string() } else { c }
+        };
         for item in &mut out {
-            let ic_path = cache_dir.join(format!("{}.png", item.title_id));
+            let stid = safe_seg(&item.title_id);
+            let ic_path = cache_dir.join(format!("{stid}.png"));
             if !ic_path.is_file() {
-                if let Ok(bytes) = ftp.read_bytes(&format!("/user/appmeta/{}/icon0.png", item.title_id), 2 * 1024 * 1024) {
+                if let Ok(bytes) = ftp.read_bytes(&format!("/user/appmeta/{stid}/icon0.png"), 2 * 1024 * 1024) {
                     if bytes.starts_with(b"\x89PNG") {
                         let _ = fs::write(&ic_path, &bytes);
                     }
                 }
             }
-            if let Some(ks) = read_keystone_from_appmeta(&mut ftp, &item.title_id) {
+            if let Some(ks) = read_keystone_from_appmeta(&mut ftp, &stid) {
                 item.has_keystone = true;
                 item.keystone_sha256 = format!("{:x}", Sha256::digest(&ks))[..16].to_string();
             }
@@ -213,8 +227,12 @@ pub async fn backup_saves(
         return Err(anyhow!("No saves selected for backup"));
     }
     let ts = chrono::Local::now().format("%d.%m.%Y_%H-%M-%S");
+    let safe_label_seg = |v: &str| -> String {
+        let c: String = v.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-').collect();
+        if c.is_empty() { "SAVE".to_string() } else { c }
+    };
     let label = if selected.len() == 1 {
-        selected[0].title_id.clone()
+        safe_label_seg(&selected[0].title_id)
     } else {
         format!("BULK_{}_SAVES", selected.len())
     };
@@ -229,26 +247,32 @@ pub async fn backup_saves(
         let mut keystones: HashMap<String, String> = HashMap::new();
         let mut backed_trophy_users = std::collections::HashSet::<String>::new();
 
+        let safe_seg = |v: &str| -> String {
+            let c: String = v.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-').collect();
+            if c.is_empty() { "unknown".to_string() } else { c }
+        };
         for s in &sel_c {
-            let local_save = bdir_c.join("user").join("home").join(&s.user_id).join("savedata").join(&s.title_id);
+            let suid = safe_seg(&s.user_id);
+            let stid = safe_seg(&s.title_id);
+            let local_save = bdir_c.join("user").join("home").join(&suid).join("savedata").join(&stid);
             let _ = ftp.download_dir_recursive(&s.remote_path, &local_save)?;
             // Also backup savedata_meta if present (prevents corrupted save metadata on restore)
-            let remote_meta = format!("/user/home/{}/savedata_meta/{}", s.user_id, s.title_id);
-            let local_meta = bdir_c.join("user").join("home").join(&s.user_id).join("savedata_meta").join(&s.title_id);
+            let remote_meta = format!("/user/home/{}/savedata_meta/{}", suid, stid);
+            let local_meta = bdir_c.join("user").join("home").join(&suid).join("savedata_meta").join(&stid);
             let _ = ftp.download_dir_recursive(&remote_meta, &local_meta);
             // Backup matching keystone alongside save to avoid CE-33116-4 on restore/transfer
-            if let Some(ks) = read_keystone_from_appmeta(&mut ftp, &s.title_id) {
-                let ks_dir = bdir_c.join("keystones").join(&s.title_id);
+            if let Some(ks) = read_keystone_from_appmeta(&mut ftp, &stid) {
+                let ks_dir = bdir_c.join("keystones").join(&stid);
                 let _ = fs::create_dir_all(&ks_dir);
                 let _ = fs::write(ks_dir.join("keystone"), &ks);
-                keystones.insert(s.title_id.clone(), format!("{:x}", Sha256::digest(&ks))[..16].to_string());
+                keystones.insert(stid.clone(), format!("{:x}", Sha256::digest(&ks))[..16].to_string());
             }
-            if include_trophies && backed_trophy_users.insert(s.user_id.clone()) {
-                let tr_local = bdir_c.join("user").join("home").join(&s.user_id).join("trophy");
-                let _ = ftp.download_dir_recursive(&format!("/user/home/{}/trophy", s.user_id), &tr_local);
+            if include_trophies && backed_trophy_users.insert(suid.clone()) {
+                let tr_local = bdir_c.join("user").join("home").join(&suid).join("trophy");
+                let _ = ftp.download_dir_recursive(&format!("/user/home/{}/trophy", suid), &tr_local);
             }
             // Also include Apollo-compatible mirror layout
-            let apollo_save = bdir_c.join("PS4").join("APOLLO").join(format!("{}_{}", s.user_id, s.title_id));
+            let apollo_save = bdir_c.join("PS4").join("APOLLO").join(format!("{}_{}", suid, stid));
             let _ = copy_dir_recursive(&local_save, &apollo_save);
         }
 
@@ -293,14 +317,29 @@ pub async fn transfer_saves_console_to_console(
     inject_keystone: bool,
     include_trophies: bool,
 ) -> Result<(usize, String)> {
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
     let tmp = std::env::temp_dir().join(format!("storm_transfer_{}", rand::random::<u64>()));
+    let _tmp_guard = TempDirGuard(tmp.clone());
     let backup_dir = backup_saves(src_ip, src_ftp_port, saves.clone(), &tmp, false, include_trophies).await?;
 
     let dst_ip_c = dst_ip.to_string();
-    let t_uid = target_user_id.to_string();
+    let safe_seg = |v: &str| -> String {
+        let c: String = v.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-').collect();
+        if c.is_empty() { "unknown".to_string() } else { c }
+    };
+    let t_uid = safe_seg(target_user_id);
     let src_acc = saves.first().map(|s| s.account_id.clone()).unwrap_or_default();
 
     let (uploaded, warning) = tokio::task::spawn_blocking(move || -> Result<(usize, String)> {
+        let safe_seg = |v: &str| -> String {
+            let c: String = v.chars().filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '-').collect();
+            if c.is_empty() { "unknown".to_string() } else { c }
+        };
         let mut ftp = FtpClient::connect(&dst_ip_c, dst_ftp_port, 10)?;
         let dst_acc = ftp
             .read_bytes(&format!("/system_data/priv/home/{t_uid}/np/account.dat"), 16)
@@ -319,44 +358,47 @@ pub async fn transfer_saves_console_to_console(
 
         let mut count = 0usize;
         for s in &saves {
-            let local_save = backup_dir.join("user").join("home").join(&s.user_id).join("savedata").join(&s.title_id);
+            let suid = safe_seg(&s.user_id);
+            let stid = safe_seg(&s.title_id);
+            let local_save = backup_dir.join("user").join("home").join(&suid).join("savedata").join(&stid);
             if !local_save.is_dir() { continue; }
-            let src_ks_path = backup_dir.join("keystones").join(&s.title_id).join("keystone");
+            let src_ks_path = backup_dir.join("keystones").join(&stid).join("keystone");
             let mut ks_mismatch = false;
             if src_ks_path.is_file() {
                 if let Ok(src_ks) = fs::read(&src_ks_path) {
                     let src_h = format!("{:x}", Sha256::digest(&src_ks))[..16].to_string();
-                    if let Some(dst_ks) = read_keystone_from_appmeta(&mut ftp, &s.title_id) {
+                    if let Some(dst_ks) = read_keystone_from_appmeta(&mut ftp, &stid) {
                         let dst_h = format!("{:x}", Sha256::digest(&dst_ks))[..16].to_string();
                         if src_h != dst_h {
                             if inject_keystone {
-                                let _ = ftp.upload_bytes(&format!("/user/appmeta/{}/keystone.orig.bak", s.title_id), &dst_ks);
-                                let _ = ftp.upload_bytes(&format!("/user/appmeta/{}/keystone", s.title_id), &src_ks);
-                                warnings.push(format!("{} keystone injected (backup saved as keystone.orig.bak).", s.title_id));
+                                let _ = ftp.upload_bytes(&format!("/user/appmeta/{stid}/keystone.orig.bak"), &dst_ks);
+                                let _ = ftp.upload_bytes(&format!("/user/appmeta/{stid}/keystone"), &src_ks);
+                                warnings.push(format!("{stid} keystone injected (backup saved as keystone.orig.bak)."));
                             } else {
                                 ks_mismatch = true;
-                                warnings.push(format!("{} keystone mismatch ({src_h} vs {dst_h}, CE-33116-4 risk) - staged to /data/apollo/.", s.title_id));
+                                warnings.push(format!("{stid} keystone mismatch ({src_h} vs {dst_h}, CE-33116-4 risk) - staged to /data/apollo/."));
                             }
                         }
                     }
                 }
             }
             if apollo_staging_on_target || account_mismatch || ks_mismatch {
-                let remote_apollo = format!("/data/apollo/{}_{}", t_uid, s.title_id);
+                let remote_apollo = format!("/data/apollo/{t_uid}_{stid}");
                 ftp.upload_dir_recursive(&local_save, &remote_apollo)?;
             } else {
-                let remote_save = format!("/user/home/{t_uid}/savedata/{}", s.title_id);
+                let remote_save = format!("/user/home/{t_uid}/savedata/{stid}");
                 ftp.upload_dir_recursive(&local_save, &remote_save)?;
-                let local_meta = backup_dir.join("user").join("home").join(&s.user_id).join("savedata_meta").join(&s.title_id);
+                let local_meta = backup_dir.join("user").join("home").join(&suid).join("savedata_meta").join(&stid);
                 if local_meta.is_dir() {
-                    let _ = ftp.upload_dir_recursive(&local_meta, &format!("/user/home/{t_uid}/savedata_meta/{}", s.title_id));
+                    let _ = ftp.upload_dir_recursive(&local_meta, &format!("/user/home/{t_uid}/savedata_meta/{stid}"));
                 }
             }
             count += 1;
         }
         if include_trophies {
             if let Some(first) = saves.first() {
-                let tr_local = backup_dir.join("user").join("home").join(&first.user_id).join("trophy");
+                let first_uid = sanitize_save_segment(&first.user_id);
+                let tr_local = backup_dir.join("user").join("home").join(&first_uid).join("trophy");
                 if tr_local.is_dir() {
                     let _ = ftp.upload_dir_recursive(&tr_local, &format!("/user/home/{t_uid}/trophy"));
                 }
@@ -379,11 +421,21 @@ pub async fn restore_local_backup(
     target_user_id: &str,
     inject_keystone: bool,
 ) -> Result<(usize, String)> {
+    struct RestoreTmpGuard(Option<PathBuf>);
+    impl Drop for RestoreTmpGuard {
+        fn drop(&mut self) {
+            if let Some(p) = &self.0 {
+                let _ = fs::remove_dir_all(p);
+            }
+        }
+    }
     let mut work_dir = backup_path.to_path_buf();
     let mut temp_cleanup: Option<PathBuf> = None;
+    let mut _restore_guard = RestoreTmpGuard(None);
 
     if backup_path.is_file() && backup_path.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("zip")).unwrap_or(false) {
         let tmp = std::env::temp_dir().join(format!("storm_restore_{}", rand::random::<u64>()));
+        _restore_guard.0 = Some(tmp.clone());
         crate::archive::fast_extract::extract_archive_fast(
             backup_path,
             &tmp,
@@ -397,8 +449,12 @@ pub async fn restore_local_backup(
         temp_cleanup = Some(tmp);
     }
 
+    crate::services::ps4_client::validate_ps4_ip(dst_ip)?;
     let ip_c = dst_ip.to_string();
-    let uid = target_user_id.to_string();
+    let uid = sanitize_save_segment(target_user_id);
+    if uid == "unknown" {
+        return Err(anyhow!("Invalid target PS4 user ID"));
+    }
     let (count, note) = tokio::task::spawn_blocking(move || -> Result<(usize, String)> {
         let mut ftp = FtpClient::connect(&ip_c, dst_ftp_port, 10)?;
         let mut restored = 0usize;
@@ -428,7 +484,11 @@ pub async fn restore_local_backup(
                 if sd.is_dir() {
                     for g in fs::read_dir(&sd)?.flatten() {
                         if g.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                            let tid = g.file_name().to_string_lossy().to_string();
+                            let raw_tid = g.file_name().to_string_lossy().to_string();
+                            let tid = sanitize_save_segment(&raw_tid);
+                            if tid != raw_tid || tid == "unknown" {
+                                continue;
+                            }
                             let src_ks_p = work_dir.join("keystones").join(&tid).join("keystone");
                             let mut stage_apollo = account_mismatch;
                             if src_ks_p.is_file() {

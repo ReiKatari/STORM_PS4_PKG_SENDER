@@ -27,13 +27,14 @@ class StormFileProvider : ContentProvider() {
 
         fun resolveApkFile(context: Context, fileName: String): File {
             val cleanName = File(fileName).name
-            if (cleanName.isBlank() || cleanName == "." || cleanName == "..") {
+            if (cleanName.isBlank() || cleanName == "." || cleanName == ".." || !cleanName.lowercase().endsWith(".apk")) {
                 return File(context.cacheDir, "update.apk")
             }
             val allowedRoots = listOfNotNull(
                 context.externalCacheDir,
                 context.cacheDir,
                 File(context.filesDir, "updates"),
+                File(context.filesDir, "storm_ps4_pkg_sender/updates"),
                 context.getExternalFilesDir("updates"),
                 File(Environment.getExternalStorageDirectory(), "STORM PS4 PKG SENDER/updates"),
                 File(Environment.getExternalStorageDirectory(), "STORM PS4 PKG SENDER/downloads")
@@ -46,9 +47,11 @@ class StormFileProvider : ContentProvider() {
                     if (candCanon.startsWith(rootCanon + File.separator) && candidate.exists() && candidate.isFile) {
                         return candidate
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    android.util.Log.w("StormFileProvider", "Skipping unreadable root ${root.absolutePath}: ${e.message}")
+                }
             }
-            return File(context.cacheDir, cleanName)
+            return File(File(context.filesDir, "storm_ps4_pkg_sender/updates"), cleanName)
         }
     }
 

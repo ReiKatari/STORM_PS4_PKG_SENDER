@@ -968,16 +968,31 @@ fn is_ps4_downloadable_name(name: &str) -> bool {
     false
 }
 
+fn host_matches(host: &str, domain: &str) -> bool {
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
 /// Resolves single files AND multi-file cloud folders (GoFile, Yandex.Disk, PixelDrain lists)
 /// into `(suggested_filename, direct_download_url)` pairs.
 pub async fn resolve_cloud_direct_urls(
     client: &reqwest::Client,
     url: &str,
 ) -> Result<Vec<(String, String)>> {
-    let low = url.to_ascii_lowercase();
+    if crate::web::is_ssrf_blocked_async(url).await {
+        return Err(anyhow!("Blocked private/loopback cloud URL"));
+    }
+    let parsed = url::Url::parse(url.trim()).map_err(|_| anyhow!("Invalid cloud URL"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(anyhow!("Unsupported cloud URL scheme"));
+    }
+    let host = parsed
+        .host_str()
+        .map(|h| h.to_ascii_lowercase())
+        .ok_or_else(|| anyhow!("Missing cloud URL host"))?;
+    let path = parsed.path();
 
-    if low.contains("pixeldrain.com/l/") {
-        let id = url.split("/l/").nth(1).unwrap_or("").split(['?', '#', '/']).next().unwrap_or("");
+    if host_matches(&host, "pixeldrain.com") && path.starts_with("/l/") {
+        let id = path.trim_start_matches("/l/").split('/').next().unwrap_or("");
         if let Ok(val) = client
             .get(format!("https://pixeldrain.com/api/list/{id}"))
             .send()
@@ -1001,8 +1016,8 @@ pub async fn resolve_cloud_direct_urls(
         }
     }
 
-    if low.contains("pixeldrain.com/u/") {
-        let id = url.split("/u/").nth(1).unwrap_or("").split(['?', '#']).next().unwrap_or("");
+    if host_matches(&host, "pixeldrain.com") && path.starts_with("/u/") {
+        let id = path.trim_start_matches("/u/").split('/').next().unwrap_or("");
         let mut fname = String::new();
         if let Ok(resp) = client.get(format!("https://pixeldrain.com/api/file/{id}/info")).send().await {
             if let Ok(info) = resp.json::<Value>().await {
@@ -1014,7 +1029,7 @@ pub async fn resolve_cloud_direct_urls(
         return Ok(vec![(fname, format!("https://pixeldrain.com/api/file/{id}?download"))]);
     }
 
-    if low.contains("disk.yandex.") {
+    if host == "disk.yandex.ru" || host == "disk.yandex.com" || host == "yadi.sk" || host.starts_with("disk.yandex.") {
         let enc: String = url::form_urlencoded::byte_serialize(url.as_bytes()).collect();
         let meta_api = format!("https://cloud-api.yandex.net/v1/disk/public/resources?public_key={enc}&limit=100");
         if let Ok(resp) = client.get(&meta_api).send().await {
@@ -1064,17 +1079,17 @@ pub async fn resolve_cloud_direct_urls(
         }
     }
 
-    if low.contains("drive.google.com/file/d/") {
-        let id = url.split("/file/d/").nth(1).unwrap_or("").split(['/', '?']).next().unwrap_or("");
+    if host == "drive.google.com" && path.starts_with("/file/d/") {
+        let id = path.trim_start_matches("/file/d/").split('/').next().unwrap_or("");
         return Ok(vec![(String::new(), format!("https://drive.usercontent.google.com/download?id={id}&export=download&confirm=t"))]);
     }
 
-    if low.contains("dropbox.com") {
+    if host_matches(&host, "dropbox.com") {
         let sep = if url.contains('?') { "&" } else { "?" };
         return Ok(vec![(String::new(), format!("{}{sep}dl=1", url.replace("dl=0", "dl=1")))]);
     }
 
-    if low.contains("mediafire.com") {
+    if host_matches(&host, "mediafire.com") {
         let html = client.get(url).send().await?.text().await?;
         let re = Regex::new(r#"https://download\d*\.mediafire\.com/[^"'\s<>]+"#)?;
         if let Some(m) = re.find(&html) {
@@ -1084,8 +1099,8 @@ pub async fn resolve_cloud_direct_urls(
         }
     }
 
-    if low.contains("workupload.com/file/") {
-        let id = url.split("/file/").nth(1).unwrap_or("").split(['?', '#']).next().unwrap_or("");
+    if host_matches(&host, "workupload.com") && path.starts_with("/file/") {
+        let id = path.trim_start_matches("/file/").split('/').next().unwrap_or("");
         let api = format!("https://workupload.com/api/file/getDownloadServer/{id}");
         if let Ok(val) = client.get(api).send().await?.json::<Value>().await {
             if let Some(u) = val.pointer("/data/url").and_then(|v| v.as_str()) {
@@ -1094,7 +1109,7 @@ pub async fn resolve_cloud_direct_urls(
         }
     }
 
-    if low.contains("wdfiles.ru") {
+    if host_matches(&host, "wdfiles.ru") {
         let html = client.get(url).send().await?.text().await?;
         let re = Regex::new(r#"https?://wdfiles\.ru/[^\s"'<>]*/download/[^\s"'<>]+"#)?;
         if let Some(m) = re.find(&html) {
@@ -1102,8 +1117,8 @@ pub async fn resolve_cloud_direct_urls(
         }
     }
 
-    if low.contains("gofile.io/d/") {
-        let id = url.split("/d/").nth(1).unwrap_or("").split(['?', '#', '/']).next().unwrap_or("");
+    if host_matches(&host, "gofile.io") && path.starts_with("/d/") {
+        let id = path.trim_start_matches("/d/").split('/').next().unwrap_or("");
         if let Ok(tok_val) = client.post("https://api.gofile.io/accounts").send().await?.json::<Value>().await {
             if let Some(tok) = tok_val.pointer("/data/token").and_then(|v| v.as_str()) {
                 if let Ok(cnt) = client

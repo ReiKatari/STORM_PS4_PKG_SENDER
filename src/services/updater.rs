@@ -42,7 +42,15 @@ pub fn compare_versions(a: &str, b: &str) -> i32 {
 
 fn format_iso_date(iso: &str) -> String {
     let s = iso.trim();
-    if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+    if s.len() >= 10
+        && s.is_char_boundary(4)
+        && s.is_char_boundary(5)
+        && s.is_char_boundary(7)
+        && s.is_char_boundary(8)
+        && s.is_char_boundary(10)
+        && s.as_bytes()[4] == b'-'
+        && s.as_bytes()[7] == b'-'
+    {
         return format!("{}.{}.{}", &s[8..10], &s[5..7], &s[0..4]);
     }
     s.to_string()
@@ -196,20 +204,63 @@ pub fn sanitize_asset_name(raw: &str) -> String {
 }
 
 pub fn is_trusted_update_url(url_str: &str) -> bool {
-    let Ok(u) = url::Url::parse(url_str) else { return false; };
-    if u.scheme() != "https" {
+    let raw = url_str.trim();
+    if raw.contains("..") || raw.contains('\\') || raw.contains('@') || raw.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(raw) else { return false; };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
         return false;
     }
     let Some(host) = u.host_str() else { return false; };
     let h = host.to_ascii_lowercase();
+    let path = u.path();
+    match h.as_str() {
+        "github.com" => path.starts_with("/ReiKatari/STORM_PS4_PKG_SENDER/releases/download/"),
+        "stormgamesworld.ru" | "www.stormgamesworld.ru" => path.starts_with('/'),
+        _ => false,
+    }
+}
+
+pub fn is_trusted_update_redirect_url(url_str: &str) -> bool {
+    if is_trusted_update_url(url_str) {
+        return true;
+    }
+    let raw = url_str.trim();
+    if raw.contains("..") || raw.contains('\\') || raw.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(raw) else { return false; };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    let Some(host) = u.host_str() else { return false; };
     matches!(
-        h.as_str(),
-        "github.com"
-            | "objects.githubusercontent.com"
-            | "release-assets.githubusercontent.com"
-            | "stormgamesworld.ru"
-            | "www.stormgamesworld.ru"
+        host.to_ascii_lowercase().as_str(),
+        "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
     )
+}
+
+pub fn is_allowed_update_asset_ext(path: &std::path::Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else { return false; };
+    #[cfg(target_os = "windows")]
+    {
+        ext.eq_ignore_ascii_case("exe")
+    }
+    #[cfg(target_os = "android")]
+    {
+        ext.eq_ignore_ascii_case("apk")
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    {
+        ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("apk") || ext.eq_ignore_ascii_case("zip")
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn is_trusted_publisher_subject(subject: &str) -> bool {
+    let up = subject.trim().to_ascii_uppercase();
+    up.contains("STORM TEAM") || up.contains("STORM SOFT") || up.contains("REIKATARI")
 }
 
 #[cfg(target_os = "windows")]
@@ -217,6 +268,13 @@ pub fn verify_authenticode_signature(path: &std::path::Path) -> Result<()> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::core::GUID;
+    use windows_sys::Win32::Security::Cryptography::{
+        CertCloseStore, CertFindCertificateInStore, CertFreeCertificateContext, CertGetNameStringW,
+        CryptMsgClose, CryptMsgGetParam, CryptQueryObject, CERT_FIND_SUBJECT_CERT, CERT_INFO,
+        CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+        CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE, CMSG_SIGNER_INFO,
+        CMSG_SIGNER_INFO_PARAM, PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    };
     use windows_sys::Win32::Security::WinTrust::{
         WinVerifyTrust, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE,
         WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
@@ -254,11 +312,115 @@ pub fn verify_authenticode_signature(path: &std::path::Path) -> Result<()> {
     unsafe {
         let _ = WinVerifyTrust((-1isize) as _, &mut action, &mut data as *mut _ as _);
     }
-    if status == 0 {
-        Ok(())
-    } else {
-        Err(anyhow!("Authenticode signature check failed (status 0x{:08X})", status as u32))
+    if status != 0 {
+        return Err(anyhow!(
+            "Authenticode signature check failed (status 0x{:08X})",
+            status as u32
+        ));
     }
+
+    // Verify signer publisher subject matches STORM TEAM / STORM SOFT / ReiKatari
+    let mut encoding = 0u32;
+    let mut content_type = 0u32;
+    let mut format_type = 0u32;
+    let mut store: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut msg: *mut std::ffi::c_void = std::ptr::null_mut();
+    let queried = unsafe {
+        CryptQueryObject(
+            CERT_QUERY_OBJECT_FILE,
+            wide_path.as_ptr() as *const std::ffi::c_void,
+            CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+            CERT_QUERY_FORMAT_FLAG_BINARY,
+            0,
+            &mut encoding,
+            &mut content_type,
+            &mut format_type,
+            &mut store,
+            &mut msg,
+            std::ptr::null_mut(),
+        )
+    };
+    if queried == 0 || store.is_null() || msg.is_null() {
+        unsafe {
+            if !store.is_null() { CertCloseStore(store, 0); }
+            if !msg.is_null() { CryptMsgClose(msg); }
+        }
+        return Err(anyhow!("Unable to extract embedded Authenticode signer certificate"));
+    }
+
+    let mut signer_sz = 0u32;
+    let got_sz = unsafe {
+        CryptMsgGetParam(msg, CMSG_SIGNER_INFO_PARAM, 0, std::ptr::null_mut(), &mut signer_sz)
+    };
+    if got_sz == 0 || (signer_sz as usize) < std::mem::size_of::<CMSG_SIGNER_INFO>() {
+        unsafe {
+            CertCloseStore(store, 0);
+            CryptMsgClose(msg);
+        }
+        return Err(anyhow!("Unable to read Authenticode signer info size"));
+    }
+    let mut signer_buf = vec![0u8; signer_sz as usize];
+    let got_info = unsafe {
+        CryptMsgGetParam(
+            msg,
+            CMSG_SIGNER_INFO_PARAM,
+            0,
+            signer_buf.as_mut_ptr() as *mut std::ffi::c_void,
+            &mut signer_sz,
+        )
+    };
+    if got_info == 0 {
+        unsafe {
+            CertCloseStore(store, 0);
+            CryptMsgClose(msg);
+        }
+        return Err(anyhow!("Unable to read Authenticode signer info"));
+    }
+
+    let signer_info = unsafe { std::ptr::read_unaligned(signer_buf.as_ptr().cast::<CMSG_SIGNER_INFO>()) };
+    let mut cert_info: CERT_INFO = unsafe { std::mem::zeroed() };
+    cert_info.Issuer = signer_info.Issuer;
+    cert_info.SerialNumber = signer_info.SerialNumber;
+
+    let cert_ctx = unsafe {
+        CertFindCertificateInStore(
+            store,
+            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+            0,
+            CERT_FIND_SUBJECT_CERT,
+            &cert_info as *const CERT_INFO as *const std::ffi::c_void,
+            std::ptr::null(),
+        )
+    };
+    let mut subject_name = String::new();
+    if !cert_ctx.is_null() {
+        let mut name_buf = [0u16; 256];
+        let chars = unsafe {
+            CertGetNameStringW(
+                cert_ctx,
+                CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                0,
+                std::ptr::null(),
+                name_buf.as_mut_ptr(),
+                name_buf.len() as u32,
+            )
+        };
+        if chars > 1 {
+            subject_name = String::from_utf16_lossy(&name_buf[..(chars as usize - 1)]);
+        }
+        unsafe { CertFreeCertificateContext(cert_ctx); }
+    }
+    unsafe {
+        CertCloseStore(store, 0);
+        CryptMsgClose(msg);
+    }
+
+    if !is_trusted_publisher_subject(&subject_name) {
+        return Err(anyhow!(
+            "Untrusted Authenticode publisher '{subject_name}' (expected STORM TEAM / STORM SOFT / ReiKatari)"
+        ));
+    }
+    Ok(())
 }
 
 pub async fn download_update<F>(url: &str, dest_path: PathBuf, on_progress: F) -> Result<PathBuf>
@@ -280,12 +442,15 @@ where
     if !is_trusted_update_url(url) {
         return Err(anyhow!("Blocked untrusted update download host"));
     }
+    if !is_allowed_update_asset_ext(&dest_path) {
+        return Err(anyhow!("Blocked disallowed update file extension"));
+    }
 
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 8 {
             return attempt.error("Too many redirects");
         }
-        if !is_trusted_update_url(attempt.url().as_str()) {
+        if !is_trusted_update_redirect_url(attempt.url().as_str()) {
             return attempt.error("Blocked redirect to untrusted host");
         }
         attempt.follow()

@@ -111,16 +111,29 @@ fn mark_img_failed(key: String) {
     }
 }
 
+fn ct_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    if ab.len() != bb.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in ab.iter().zip(bb.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 fn check_auth(hdrs: &HeaderMap, q_tok: &str, expected: &str) -> bool {
-    if q_tok == expected { return true; }
+    if ct_eq(q_tok, expected) { return true; }
     if let Some(h) = hdrs.get("x-storm-token").and_then(|v| v.to_str().ok()) {
-        if h == expected { return true; }
+        if ct_eq(h, expected) { return true; }
     }
     if let Some(ck) = hdrs.get(COOKIE).and_then(|v| v.to_str().ok()) {
         for part in ck.split(';') {
             let t = part.trim();
             if let Some(val) = t.strip_prefix("storm_tok=") {
-                if val == expected { return true; }
+                if ct_eq(val, expected) { return true; }
             }
         }
     }
@@ -133,13 +146,36 @@ fn bytes_resp(ct: &'static str, data: Vec<u8>) -> Response {
         .header(CONTENT_TYPE, ct)
         .header(CACHE_CONTROL, "no-store")
         .body(axum::body::Body::from(data))
-        .unwrap()
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Response error").into_response())
+}
+
+pub fn is_loopback_host_str(host: &str) -> bool {
+    let trimmed = host.trim();
+    if trimmed.is_empty() { return false; }
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        let Some((addr, after)) = rest.split_once(']') else { return false; };
+        if !addr.eq_ignore_ascii_case("::1") { return false; }
+        if after.is_empty() { return true; }
+        return after
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .is_some();
+    }
+    let (h, port_opt) = match trimmed.split_once(':') {
+        Some((host_part, port_part)) => (host_part, Some(port_part)),
+        None => (trimmed, None),
+    };
+    if let Some(p) = port_opt {
+        if p.parse::<u16>().is_err() {
+            return false;
+        }
+    }
+    h.eq_ignore_ascii_case("127.0.0.1") || h.eq_ignore_ascii_case("localhost")
 }
 
 fn is_loopback_host(hdrs: &HeaderMap) -> bool {
-    let Some(host) = hdrs.get("host").and_then(|v| v.to_str().ok()) else { return true; };
-    let h = host.split(':').next().unwrap_or("").trim().to_ascii_lowercase();
-    h == "127.0.0.1" || h == "localhost" || h == "[::1]" || h.is_empty()
+    let Some(host) = hdrs.get("host").and_then(|v| v.to_str().ok()) else { return false; };
+    is_loopback_host_str(host)
 }
 
 pub fn is_ssrf_blocked_ip(ip: std::net::IpAddr) -> bool {
@@ -204,28 +240,72 @@ fn is_known_portal_host(host: &str) -> bool {
     KNOWN.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
-async fn is_ssrf_blocked_async(url_str: &str) -> bool {
+pub fn ssrf_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 6 {
+            return attempt.error("Too many redirects");
+        }
+        if is_ssrf_blocked(attempt.url().as_str()) {
+            return attempt.error("Blocked redirect to private/loopback/untrusted target");
+        }
+        attempt.follow()
+    })
+}
+
+pub async fn is_ssrf_blocked_async(url_str: &str) -> bool {
     if is_ssrf_blocked(url_str) {
         return true;
     }
     let Ok(parsed) = url::Url::parse(url_str) else { return true; };
-    let Some(host) = parsed.host_str() else { return true; };
+    let Some(host) = parsed.host_str().map(|s| s.to_string()) else { return true; };
     // Known PS4 portal domains may be ISP-sinkholed in local DNS and are resolved via DoH in cf_bypass.
-    if is_known_portal_host(host) {
+    if is_known_portal_host(&host) {
         return false;
     }
     let port = parsed.port_or_known_default().unwrap_or(443);
-    if let Ok(Ok(addrs)) = tokio::time::timeout(
+    let res = match tokio::time::timeout(
         Duration::from_secs(2),
-        tokio::net::lookup_host((host, port)),
+        tokio::net::lookup_host((host.as_str(), port)),
     ).await {
-        for addr in addrs {
-            if is_ssrf_blocked_ip(addr.ip()) {
-                return true;
+        Ok(Ok(addrs)) => {
+            let mut saw_any = false;
+            for addr in addrs {
+                saw_any = true;
+                if is_ssrf_blocked_ip(addr.ip()) {
+                    return true;
+                }
             }
+            !saw_any
         }
+        // Fail closed on DNS failure / timeout to prevent unvalidated outbound probes
+        _ => true,
+    };
+    res
+}
+
+pub fn is_allowed_auth_url(site: &str, url_str: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url_str.trim()) else { return false; };
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
     }
-    false
+    let Some(host) = parsed.host_str() else { return false; };
+    let h = host.to_ascii_lowercase();
+    let allowed: &[&str] = match site.trim().to_ascii_lowercase().as_str() {
+        "pshome" => &["pshome.org"],
+        "rutracker" => &["rutracker.org", "rutracker.net", "rutracker.nl"],
+        "dlpsgame" => &["dlpsgame.com", "dlpsgame.org"],
+        "catorrent" => &["catorrent.net"],
+        "ps4torrent" => &["ps4torrent.net"],
+        "torfiles" => &["torfiles.ru"],
+        "kofi" | "goldhen" => &["ko-fi.com"],
+        "" => &[
+            "pshome.org", "rutracker.org", "rutracker.net", "rutracker.nl",
+            "dlpsgame.com", "dlpsgame.org", "catorrent.net", "ps4torrent.net",
+            "torfiles.ru", "ko-fi.com",
+        ],
+        _ => return false,
+    };
+    allowed.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
 pub fn site_matches_host(site: &str, url_str: &str) -> bool {
@@ -313,12 +393,22 @@ pub fn start_server(
             .layer(cors)
             .with_state(st_c);
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind local ui server");
-        let port = listener.local_addr().expect("local addr").port();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
-        port
+        let bind_res: std::io::Result<u16> = async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let port = listener.local_addr()?.port();
+            tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            Ok(port)
+        }
+        .await;
+        match bind_res {
+            Ok(port) => port,
+            Err(e) => {
+                eprintln!("[web] failed to start local ui server: {e}");
+                0
+            }
+        }
     });
 
     (port, token, state)
@@ -326,7 +416,7 @@ pub fn start_server(
 
 async fn serve_index(State(st): State<WebState>, Query(q): Query<TokenQuery>) -> Response {
     let mut r = bytes_resp("text/html; charset=utf-8", UI_INDEX_HTML.as_bytes().to_vec());
-    if !st.token.is_empty() && q.token == st.token {
+    if !st.token.is_empty() && ct_eq(&q.token, &st.token) {
         let ck = format!("storm_tok={}; Path=/; HttpOnly; SameSite=Strict", st.token);
         if let Ok(hv) = ck.parse() {
             r.headers_mut().insert(SET_COOKIE, hv);
@@ -397,7 +487,7 @@ async fn serve_font(AxPath(name): AxPath<String>) -> Response {
             .header(CONTENT_TYPE, "font/woff2")
             .header(CACHE_CONTROL, "public, max-age=86400")
             .body(axum::body::Body::from(bytes.to_vec()))
-            .unwrap();
+            .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Response error").into_response());
     }
     (StatusCode::NOT_FOUND, "Font not found").into_response()
 }
@@ -417,7 +507,7 @@ fn img_cached_resp(ct: &'static str, bytes: Vec<u8>) -> Response {
         .header(CONTENT_TYPE, ct)
         .header(CACHE_CONTROL, "public, max-age=604800")
         .body(axum::body::Body::from(bytes))
-        .unwrap()
+        .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Response error").into_response())
 }
 
 async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_file: Option<&std::path::Path>) -> Option<(&'static str, Vec<u8>)> {
@@ -451,8 +541,7 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
                 let cf_owned = cf.to_path_buf();
                 let bytes_clone = bytes.clone();
                 let _ = tokio::task::spawn_blocking(move || {
-                    if let Some(par) = cf_owned.parent() { let _ = std::fs::create_dir_all(par); }
-                    let _ = std::fs::write(&cf_owned, &bytes_clone);
+                    let _ = crate::storage::atomic_write(&cf_owned, &bytes_clone);
                 }).await;
             }
             return Some((ct, bytes));
@@ -584,7 +673,6 @@ async fn handle_save_icon(
             return bytes_resp("image/png", bytes);
         }
     }
-    let _ = json!({});
     bytes_resp("image/png", ICON_128_PNG.to_vec())
 }
 

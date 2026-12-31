@@ -79,10 +79,13 @@ fn shared_client(use_doh: bool) -> Result<&'static reqwest::Client> {
         .pool_max_idle_per_host(8)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
+        .redirect(crate::web::ssrf_redirect_policy())
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(15));
     if use_doh {
         b = b.dns_resolver(Arc::new(StormDohResolver));
+    } else {
+        b = b.dns_resolver(Arc::new(SsrfSafeSystemResolver));
     }
     let built = b.build()?;
     let _ = cell.set(built);
@@ -140,6 +143,40 @@ fn get_tls_config() -> Arc<ClientConfig> {
         .clone()
 }
 
+pub struct SsrfSafeSystemResolver;
+
+impl Resolve for SsrfSafeSystemResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            if let Ok(ip) = host.parse::<IpAddr>() {
+                if crate::web::is_ssrf_blocked_ip(ip) {
+                    let err: Box<dyn std::error::Error + Send + Sync> = Box::new(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Blocked private/loopback IP",
+                    ));
+                    return Err(err);
+                }
+                let addrs: Addrs = Box::new(vec![SocketAddr::new(ip, 0)].into_iter());
+                return Ok(addrs);
+            }
+            let sys: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| !crate::web::is_ssrf_blocked_ip(a.ip()))
+                .collect();
+            if sys.is_empty() {
+                let err: Box<dyn std::error::Error + Send + Sync> = Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Blocked private/loopback DNS resolution",
+                ));
+                return Err(err);
+            }
+            let addrs: Addrs = Box::new(sys.into_iter());
+            Ok(addrs)
+        })
+    }
+}
+
 pub struct StormDohResolver;
 
 impl Resolve for StormDohResolver {
@@ -147,15 +184,26 @@ impl Resolve for StormDohResolver {
         let host = name.as_str().to_string();
         Box::pin(async move {
             if let Ok(ip) = host.parse::<IpAddr>() {
+                if crate::web::is_ssrf_blocked_ip(ip) {
+                    let err: Box<dyn std::error::Error + Send + Sync> = Box::new(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Blocked private/loopback IP",
+                    ));
+                    return Err(err);
+                }
                 let addrs: Addrs = Box::new(vec![SocketAddr::new(ip, 0)].into_iter());
                 return Ok(addrs);
             }
             if let Ok(g) = doh_cache().read() {
                 if let Some(ips) = g.get(&host) {
-                    if !ips.is_empty() {
-                        let addrs: Addrs = Box::new(
-                            ips.iter().map(|&ip| SocketAddr::new(ip, 0)).collect::<Vec<_>>().into_iter(),
-                        );
+                    let safe_ips: Vec<SocketAddr> = ips
+                        .iter()
+                        .copied()
+                        .filter(|ip| !crate::web::is_ssrf_blocked_ip(*ip))
+                        .map(|ip| SocketAddr::new(ip, 0))
+                        .collect();
+                    if !safe_ips.is_empty() {
+                        let addrs: Addrs = Box::new(safe_ips.into_iter());
                         return Ok(addrs);
                     }
                 }
@@ -177,6 +225,7 @@ impl Resolve for StormDohResolver {
                                         .filter_map(|a| {
                                             a.get("data").and_then(|d| d.as_str()).and_then(|s| s.parse().ok())
                                         })
+                                        .filter(|ip: &IpAddr| !crate::web::is_ssrf_blocked_ip(*ip))
                                         .collect()
                                 })
                                 .unwrap_or_default();
@@ -193,7 +242,17 @@ impl Resolve for StormDohResolver {
                     }
                 }
             }
-            let sys: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let sys: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| !crate::web::is_ssrf_blocked_ip(a.ip()))
+                .collect();
+            if sys.is_empty() {
+                let err: Box<dyn std::error::Error + Send + Sync> = Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Blocked private/loopback DNS resolution",
+                ));
+                return Err(err);
+            }
             let addrs: Addrs = Box::new(sys.into_iter());
             Ok(addrs)
         })
@@ -219,6 +278,7 @@ pub fn build_doh_client(
     }
     let mut b = reqwest::Client::builder()
         .default_headers(headers)
+        .redirect(crate::web::ssrf_redirect_policy())
         .connect_timeout(Duration::from_secs(6))
         .timeout(Duration::from_secs(timeout_secs));
     let p_trim = proxy.trim();
@@ -226,6 +286,8 @@ pub fn build_doh_client(
         b = b.proxy(reqwest::Proxy::all(p_trim)?);
     } else if use_doh {
         b = b.dns_resolver(Arc::new(StormDohResolver));
+    } else {
+        b = b.dns_resolver(Arc::new(SsrfSafeSystemResolver));
     }
     Ok(b.build()?)
 }

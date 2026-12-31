@@ -1,6 +1,6 @@
 [package]
 name = "storm_ps4_pkg_sender"
-version = "2.5.0"
+version = "2.6.0"
 edition = "2021"
 description = "STORM PS4 PKG SENDER - High-speed PS4 PKG installer, portal browser, archiver, saves manager, and PS4 Remote Play"
 
@@ -73,7 +73,6 @@ sha2 = "0.10"
 sha1 = "0.10"
 hmac = "0.12"
 aes = "0.8"
-cfb-mode = "0.8"
 ghash = "0.5"
 k256 = { version = "0.13", features = ["ecdh", "arithmetic"] }
 
@@ -113,3 +112,6 @@ winres = "0.1"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
+
+[dev-dependencies]
+cfb-mode = "0.8"

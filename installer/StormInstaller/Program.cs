@@ -50,12 +50,12 @@ namespace StormPs4PkgSender.Installer
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
-            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 6);
 
             if (!_pressed)
             {
                 Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
-                using var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9);
+                using var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 6);
                 using var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(32, 15, 23, 42) : Color.FromArgb(140, 0, 0, 0));
                 g.FillPath(shadowBrush, shadowPath);
             }
@@ -91,9 +91,14 @@ namespace StormPs4PkgSender.Installer
             {
                 g.FillPath(grad, path);
             }
-            using (var topPen = new Pen(borderCol, 1.0f))
+            using (var topPen = new Pen(borderCol, 1.1f))
             {
                 g.DrawPath(topPen, path);
+            }
+            // STORM MONOLITH top glass bevel highlight
+            using (var bevelPen = new Pen(Color.FromArgb(IsDayTheme ? 150 : 48, 255, 255, 255), 1f))
+            {
+                g.DrawLine(bevelPen, rect.X + 6, rect.Y + 1, rect.Right - 6, rect.Y + 1);
             }
 
             var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix;
@@ -153,11 +158,24 @@ namespace StormPs4PkgSender.Installer
                 g.DrawPath(pen, boxPath);
             }
 
-            var textRect = rtl
-                ? new Rectangle(2, 0, Math.Max(10, Width - boxSize - 12), Height)
-                : new Rectangle(boxSize + 10, 0, Math.Max(10, Width - boxSize - 12), Height);
-            var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
-            TextRenderer.DrawText(g, Text, Font, textRect, ForeColor, flags);
+            int textW = Math.Max(10, Width - boxSize - 14);
+            int textX = rtl ? 2 : boxSize + 10;
+            var baseFlags = TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak |
+                            (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
+            var measured = TextRenderer.MeasureText(g, Text, Font, new Size(textW, Height + 20), baseFlags);
+            if (measured.Height <= Font.Height + 4)
+            {
+                var singleRect = new Rectangle(textX, 0, textW, Height);
+                var singleFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix |
+                                  (rtl ? (TextFormatFlags.Right | TextFormatFlags.RightToLeft) : TextFormatFlags.Left);
+                TextRenderer.DrawText(g, Text, Font, singleRect, ForeColor, singleFlags);
+            }
+            else
+            {
+                int ty = Math.Max(0, (Height - measured.Height) / 2);
+                var wrapRect = new Rectangle(textX, ty, textW, Height - ty);
+                TextRenderer.DrawText(g, Text, Font, wrapRect, ForeColor, baseFlags);
+            }
         }
     }
 
@@ -315,10 +333,10 @@ namespace StormPs4PkgSender.Installer
             g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
-            using var path = InstallerForm.GetRoundedRectPath(rect, 9);
+            using var path = InstallerForm.GetRoundedRectPath(rect, 6);
 
             Rectangle shadowRect = new Rectangle(1, 4, Width - 3, Height - 5);
-            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 9))
+            using (var shadowPath = InstallerForm.GetRoundedRectPath(shadowRect, 6))
             using (var shadowBrush = new SolidBrush(IsDayTheme ? Color.FromArgb(22, 15, 23, 42) : Color.FromArgb(120, 0, 0, 0)))
             {
                 g.FillPath(shadowBrush, shadowPath);
@@ -336,20 +354,20 @@ namespace StormPs4PkgSender.Installer
 
             if (_focused)
             {
-                using var glowPen = new Pen(Color.FromArgb(56, AccentColor), 2.0f);
+                using var glowPen = new Pen(Color.FromArgb(65, AccentColor), 2.4f);
                 g.DrawPath(glowPen, path);
-                using var borderPen = new Pen(AccentColor, 1.0f);
+                using var borderPen = new Pen(AccentColor, 1.4f);
                 g.DrawPath(borderPen, path);
             }
             else if (_hover)
             {
-                using var borderPen = new Pen(Color.FromArgb(185, AccentColor), 1.0f);
+                using var borderPen = new Pen(Color.FromArgb(185, AccentColor), 1.3f);
                 g.DrawPath(borderPen, path);
             }
             else
             {
-                Color borderCol = IsDayTheme ? Color.FromArgb(148, 163, 184) : Color.FromArgb(77, 218, 206, 255);
-                using var borderPen = new Pen(borderCol, 1.0f);
+                Color borderCol = IsDayTheme ? Color.FromArgb(148, 163, 184) : Color.FromArgb(88, 76, 134);
+                using var borderPen = new Pen(borderCol, 1.2f);
                 g.DrawPath(borderPen, path);
             }
         }
@@ -1253,7 +1271,7 @@ namespace StormPs4PkgSender.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:EmbeddedFonts] {ex.Message}"); }
         }
 
         public static FontFamily? TryGet(string name)
@@ -1299,11 +1317,13 @@ namespace StormPs4PkgSender.Installer
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM PS4 PKG SENDER";
-        private const string AppVersion = "2.5.0";
+        private const string AppVersion = "2.6.0";
         private const string AppFolderName = "STORM PS4 PKG SENDER";
         private const string ExeName = "STORM PS4 PKG SENDER.exe";
         private const string UninstallExeName = "Uninstall.exe";
         private const string UninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM PS4 PKG SENDER";
+        private const string LegacyUninstallSubKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER";
+        private const string StormAppRegSubKey = @"Software\STORM\Apps\STORM_PS4_PKG_SENDER";
 
         private static readonly LangPack[] Languages = BuildLanguages();
 
@@ -1337,9 +1357,10 @@ namespace StormPs4PkgSender.Installer
         private readonly List<Font> _chromeFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
-        private string _committedTheme = "MIDNIGHT";
+        private string _committedTheme = "STORM DAY";
         private int _committedAccentIndex = 0;
         private string _committedFont = "Century Gothic";
+        private bool _userChangedAppearance = false;
 
         private StormProgressBar progressBar = null!;
         private Label lblStatus = null!;
@@ -1351,7 +1372,7 @@ namespace StormPs4PkgSender.Installer
         private Bitmap? _stormBrandBitmap;
         private bool isInstalling = false;
         private bool isCompleted = false;
-        private bool isDayTheme = false;
+        private bool isDayTheme = true;
         private Color currentAccent = Color.FromArgb(139, 92, 246);
         private LangPack currentPack = Languages[1]; // en fallback
         private string? detectedInstallLocation;
@@ -1360,29 +1381,209 @@ namespace StormPs4PkgSender.Installer
         private static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
 
         [DllImport("dwmapi.dll", PreserveSig = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+        [DllImport("ole32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int RevokeDragDrop(IntPtr hwnd);
+
         [DllImport("shell32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern void DragAcceptFiles(IntPtr hwnd, bool fAccept);
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern uint DragQueryFile(IntPtr hDrop, uint iFile, System.Text.StringBuilder? lpszFile, int cch);
 
         [DllImport("shell32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern void DragFinish(IntPtr hDrop);
 
         [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, uint message, uint action, IntPtr pChangeFilterStruct);
 
         [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern bool ChangeWindowMessageFilter(uint message, uint action);
 
         [DllImport("shell32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool DeleteFileW(string name);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr GetShellWindow();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CloseHandle(IntPtr hObject);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool LookupPrivilegeValueW(string? lpSystemName, string lpName, out LUID lpLuid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AdjustTokenPrivileges(
+            IntPtr TokenHandle, bool DisableAllPrivileges, ref TOKEN_PRIVILEGES NewState,
+            uint BufferLength, IntPtr PreviousState, IntPtr ReturnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DuplicateTokenEx(
+            IntPtr hExistingToken, uint dwDesiredAccess, IntPtr lpTokenAttributes,
+            int ImpersonationLevel, int TokenType, out IntPtr phNewToken);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool CreateProcessWithTokenW(
+            IntPtr hToken, uint dwLogonFlags, string? lpApplicationName, string? lpCommandLine,
+            uint dwCreationFlags, IntPtr lpEnvironment, string? lpCurrentDirectory,
+            ref STARTUPINFO lpStartupInfo, out PROCESS_INFORMATION lpProcessInformation);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct LUID { public uint LowPart; public int HighPart; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TOKEN_PRIVILEGES
+        {
+            public uint PrivilegeCount;
+            public LUID Luid;
+            public uint Attributes;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFO
+        {
+            public int cb;
+            public string? lpReserved;
+            public string? lpDesktop;
+            public string? lpTitle;
+            public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+            public short wShowWindow, cbReserved2;
+            public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION
+        {
+            public IntPtr hProcess, hThread;
+            public uint dwProcessId, dwThreadId;
+        }
+
+        /// <summary>
+        /// Law 71 (G-UNIVERSAL-DRAG-DROP): Launch the installed application de-elevated
+        /// (Medium Integrity via Explorer shell token) so OLE Drag-and-Drop and WebView2 work without UIPI block.
+        /// </summary>
+        internal static void LaunchAppDeElevated(string exePath, string workingDir)
+        {
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath)) return;
+            IntPtr hCurToken = IntPtr.Zero;
+            IntPtr hShellProc = IntPtr.Zero;
+            IntPtr hShellToken = IntPtr.Zero;
+            IntPtr hPrimaryToken = IntPtr.Zero;
+            try
+            {
+                const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
+                const uint TOKEN_QUERY = 0x0008;
+                const uint TOKEN_DUPLICATE = 0x0002;
+                const uint TOKEN_ASSIGN_PRIMARY = 0x0001;
+                const uint TOKEN_ADJUST_DEFAULT = 0x0080;
+                const uint TOKEN_ADJUST_SESSIONID = 0x0100;
+                const uint PROCESS_QUERY_INFORMATION = 0x0400;
+                const uint SE_PRIVILEGE_ENABLED = 0x00000002;
+                const uint LOGON_WITH_PROFILE = 0x00000001;
+
+                if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, out hCurToken))
+                {
+                    if (LookupPrivilegeValueW(null, "SeIncreaseQuotaPrivilege", out var luid))
+                    {
+                        var tp = new TOKEN_PRIVILEGES { PrivilegeCount = 1, Luid = luid, Attributes = SE_PRIVILEGE_ENABLED };
+                        AdjustTokenPrivileges(hCurToken, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+                    }
+                }
+                IntPtr shellWnd = GetShellWindow();
+                if (shellWnd != IntPtr.Zero)
+                {
+                    GetWindowThreadProcessId(shellWnd, out uint shellPid);
+                    if (shellPid != 0)
+                    {
+                        hShellProc = OpenProcess(PROCESS_QUERY_INFORMATION, false, shellPid);
+                        if (hShellProc != IntPtr.Zero && OpenProcessToken(hShellProc, TOKEN_DUPLICATE | TOKEN_QUERY, out hShellToken))
+                        {
+                            uint desiredAccess = TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY
+                                               | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_SESSIONID;
+                            if (DuplicateTokenEx(hShellToken, desiredAccess, IntPtr.Zero, 2, 1, out hPrimaryToken))
+                            {
+                                var si = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
+                                if (CreateProcessWithTokenW(
+                                        hPrimaryToken, LOGON_WITH_PROFILE, exePath, $"\"{exePath}\"", 0,
+                                        IntPtr.Zero, string.IsNullOrWhiteSpace(workingDir) ? Path.GetDirectoryName(exePath) : workingDir,
+                                        ref si, out var pi))
+                                {
+                                    if (pi.hThread != IntPtr.Zero) CloseHandle(pi.hThread);
+                                    if (pi.hProcess != IntPtr.Zero) CloseHandle(pi.hProcess);
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:LaunchDeElevatedToken] {ex.Message}"); }
+            finally
+            {
+                if (hPrimaryToken != IntPtr.Zero) CloseHandle(hPrimaryToken);
+                if (hShellToken != IntPtr.Zero) CloseHandle(hShellToken);
+                if (hShellProc != IntPtr.Zero) CloseHandle(hShellProc);
+                if (hCurToken != IntPtr.Zero) CloseHandle(hCurToken);
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                    Arguments = $"\"{exePath}\"",
+                    UseShellExecute = true
+                });
+                return;
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:LaunchExplorer] {ex.Message}"); }
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = workingDir, UseShellExecute = true });
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:LaunchFallback] {ex.Message}"); }
+        }
 
         private const uint MSGFLT_ALLOW = 1;
         private const uint WM_DROPFILES = 0x0233;
@@ -1406,13 +1607,13 @@ namespace StormPs4PkgSender.Installer
                 $"Desktop-Verknüpfung erstellen ({AppDisplayName}.lnk)",
                 "Im Startmenü registrieren",
                 "Windows-Firewall-Ausnahmen hinzufügen (TCP/UDP)",
-                "Zertifikat STORM SERTIFICATE (SIGNATURE) registrieren",
+                "Zertifikat STORM CERTIFICATE (SIGNATURE) registrieren",
                 $"{AppDisplayName} nach der Installation starten",
                 "Lange Dateipfade aktivieren (Windows LongPathsEnabled)",
                 ".pkg-Dateien mit STORM PS4 PKG SENDER verknüpfen",
                 "Abbrechen", "Schließen", "Installieren", "Fertig",
                 "Laufende Prozesse werden beendet...",
-                "Zertifikat STORM SERTIFICATE (SIGNATURE) wird registriert...",
+                "Zertifikat STORM CERTIFICATE (SIGNATURE) wird registriert...",
                 $"Dateien von {AppDisplayName} werden entpackt...",
                 "Verknüpfungen und Windows-Registrierung werden erstellt...",
                 "Windows-Firewall-Regeln werden eingerichtet...",
@@ -1422,24 +1623,24 @@ namespace StormPs4PkgSender.Installer
                 $"{AppDisplayName} - Deinstallation"),
 
             new LangPack("en", "English", false,
-                $"Setup Wizard - {AppVersion}",
-                "Installation Mode:",
-                $"Standard Installation to C:\\Program Files\\{AppFolderName}",
-                "Portable Mode (Creates .portable and data/ folder, zero registry writes)",
-                "Destination Folder (Drag-and-Drop from Explorer supported):",
+                $"Setup wizard - {AppVersion}",
+                "Installation mode:",
+                $"Standard installation to C:\\Program Files\\{AppFolderName}",
+                "Portable mode (creates .portable and data/ folder, zero registry writes)",
+                "Destination folder (drag-and-drop from Explorer supported):",
                 "Browse...",
                 "Drag and drop any folder from Windows Explorer directly into this window",
-                "System Integration Options:",
-                $"Create Desktop Shortcut ({AppDisplayName}.lnk)",
-                "Add to Windows Start Menu and Apps List",
-                "Add Windows Firewall Inbound and Outbound Exceptions",
-                "Register Unified Certificate STORM SERTIFICATE (SIGNATURE)",
+                "System integration options:",
+                $"Create desktop shortcut ({AppDisplayName}.lnk)",
+                "Add to Windows Start menu and apps list",
+                "Add Windows Firewall inbound and outbound exceptions",
+                "Register unified certificate STORM CERTIFICATE (SIGNATURE)",
                 $"Launch {AppDisplayName} after installation",
                 "Enable long file paths (Windows LongPathsEnabled)",
                 "Associate .pkg files with STORM PS4 PKG SENDER",
                 "Cancel", "Close", "Install", "Done",
                 "Stopping running processes...",
-                "Registering STORM SERTIFICATE (SIGNATURE)...",
+                "Registering STORM CERTIFICATE (SIGNATURE)...",
                 $"Extracting {AppDisplayName} files...",
                 "Creating shortcuts and Windows registration...",
                 "Configuring Windows Firewall rules...",
@@ -1460,13 +1661,13 @@ namespace StormPs4PkgSender.Installer
                 $"Crear acceso directo en el Escritorio ({AppDisplayName}.lnk)",
                 "Añadir al menú Inicio de Windows",
                 "Añadir excepciones al Firewall de Windows (TCP/UDP)",
-                "Registrar certificado STORM SERTIFICATE (SIGNATURE)",
+                "Registrar certificado STORM CERTIFICATE (SIGNATURE)",
                 $"Iniciar {AppDisplayName} al finalizar",
                 "Habilitar rutas largas (Windows LongPathsEnabled)",
                 "Asociar archivos .pkg con STORM PS4 PKG SENDER",
                 "Cancelar", "Cerrar", "Instalar", "Listo",
                 "Deteniendo procesos en ejecución...",
-                "Registrando STORM SERTIFICATE (SIGNATURE)...",
+                "Registrando STORM CERTIFICATE (SIGNATURE)...",
                 $"Extrayendo archivos de {AppDisplayName}...",
                 "Creando accesos directos y registro en Windows...",
                 "Configurando reglas del Firewall de Windows...",
@@ -1487,13 +1688,13 @@ namespace StormPs4PkgSender.Installer
                 $"Créer un raccourci sur le Bureau ({AppDisplayName}.lnk)",
                 "Ajouter au menu Démarrer de Windows",
                 "Ajouter les exceptions du Pare-feu Windows (TCP/UDP)",
-                "Enregistrer le certificat STORM SERTIFICATE (SIGNATURE)",
+                "Enregistrer le certificat STORM CERTIFICATE (SIGNATURE)",
                 $"Lancer {AppDisplayName} après l'installation",
                 "Activer les chemins longs (Windows LongPathsEnabled)",
                 "Associer les fichiers .pkg à STORM PS4 PKG SENDER",
                 "Annuler", "Fermer", "Installer", "Terminé",
                 "Arrêt des processus en cours...",
-                "Enregistrement de STORM SERTIFICATE (SIGNATURE)...",
+                "Enregistrement de STORM CERTIFICATE (SIGNATURE)...",
                 $"Extraction des fichiers de {AppDisplayName}...",
                 "Création des raccourcis et inscription Windows...",
                 "Configuration des règles du Pare-feu Windows...",
@@ -1514,13 +1715,13 @@ namespace StormPs4PkgSender.Installer
                 $"Crea collegamento sul Desktop ({AppDisplayName}.lnk)",
                 "Aggiungi al menu Start di Windows",
                 "Aggiungi eccezioni a Windows Firewall (TCP/UDP)",
-                "Registra certificato STORM SERTIFICATE (SIGNATURE)",
+                "Registra certificato STORM CERTIFICATE (SIGNATURE)",
                 $"Avvia {AppDisplayName} dopo l'installazione",
                 "Abilita percorsi lunghi (Windows LongPathsEnabled)",
                 "Associa i file .pkg a STORM PS4 PKG SENDER",
                 "Annulla", "Chiudi", "Installa", "Fatto",
                 "Arresto dei processi in esecuzione...",
-                "Registrazione di STORM SERTIFICATE (SIGNATURE)...",
+                "Registrazione di STORM CERTIFICATE (SIGNATURE)...",
                 $"Estrazione dei file di {AppDisplayName}...",
                 "Creazione dei collegamenti e registrazione in Windows...",
                 "Configurazione delle regole di Windows Firewall...",
@@ -1541,13 +1742,13 @@ namespace StormPs4PkgSender.Installer
                 $"Criar atalho na Área de Trabalho ({AppDisplayName}.lnk)",
                 "Adicionar ao menu Iniciar do Windows",
                 "Adicionar exceções no Firewall do Windows (TCP/UDP)",
-                "Registrar certificado STORM SERTIFICATE (SIGNATURE)",
+                "Registrar certificado STORM CERTIFICATE (SIGNATURE)",
                 $"Iniciar {AppDisplayName} após a instalação",
                 "Ativar caminhos longos (Windows LongPathsEnabled)",
                 "Associar arquivos .pkg ao STORM PS4 PKG SENDER",
                 "Cancelar", "Fechar", "Instalar", "Concluído",
                 "Encerrando processos em execução...",
-                "Registrando STORM SERTIFICATE (SIGNATURE)...",
+                "Registrando STORM CERTIFICATE (SIGNATURE)...",
                 $"Extraindo arquivos de {AppDisplayName}...",
                 "Criando atalhos e registro no Windows...",
                 "Configurando regras do Firewall do Windows...",
@@ -1568,13 +1769,13 @@ namespace StormPs4PkgSender.Installer
                 $"Tạo lối tắt trên Màn hình nền ({AppDisplayName}.lnk)",
                 "Thêm vào menu Start của Windows",
                 "Thêm ngoại lệ Tường lửa Windows (TCP/UDP)",
-                "Đăng ký chứng chỉ STORM SERTIFICATE (SIGNATURE)",
+                "Đăng ký chứng chỉ STORM CERTIFICATE (SIGNATURE)",
                 $"Mở {AppDisplayName} sau khi cài đặt",
                 "Bật đường dẫn dài (Windows LongPathsEnabled)",
                 "Liên kết tệp .pkg với STORM PS4 PKG SENDER",
                 "Hủy", "Đóng", "Cài đặt", "Hoàn tất",
                 "Đang dừng các tiến trình đang chạy...",
-                "Đang đăng ký STORM SERTIFICATE (SIGNATURE)...",
+                "Đang đăng ký STORM CERTIFICATE (SIGNATURE)...",
                 $"Đang giải nén tệp {AppDisplayName}...",
                 "Đang tạo lối tắt và đăng ký Windows...",
                 "Đang cấu hình quy tắc Tường lửa Windows...",
@@ -1595,13 +1796,13 @@ namespace StormPs4PkgSender.Installer
                 $"Стварыць ярлык на Працоўным стале ({AppDisplayName}.lnk)",
                 "Дадаць у меню Пуск Windows",
                 "Дадаць выключэнні Брандмаўэра Windows (TCP/UDP)",
-                "Зарэгістраваць сертыфікат STORM SERTIFICATE (SIGNATURE)",
+                "Зарэгістраваць сертыфікат STORM CERTIFICATE (SIGNATURE)",
                 $"Запусціць {AppDisplayName} пасля ўсталёўкі",
                 "Уключыць доўгія шляхі (Windows LongPathsEnabled)",
                 "Асацыяваць файлы .pkg са STORM PS4 PKG SENDER",
                 "Адмена", "Закрыць", "Усталяваць", "Гатова",
                 "Спыненне запушчаных працэсаў...",
-                "Рэгістрацыя сертыфіката STORM SERTIFICATE (SIGNATURE)...",
+                "Рэгістрацыя сертыфіката STORM CERTIFICATE (SIGNATURE)...",
                 $"Распакоўка файлаў {AppDisplayName}...",
                 "Стварэнне ярлыкоў і рэгістрацыя ў Windows...",
                 "Налада правілаў Брандмаўэра Windows...",
@@ -1622,13 +1823,13 @@ namespace StormPs4PkgSender.Installer
                 $"Создать ярлык на Рабочем столе ({AppDisplayName}.lnk)",
                 "Добавить в меню Пуск и список приложений Windows",
                 "Добавить в исключения Брандмауэра Windows (TCP/UDP)",
-                "Зарегистрировать единый сертификат STORM SERTIFICATE (SIGNATURE)",
+                "Зарегистрировать единый сертификат STORM CERTIFICATE (SIGNATURE)",
                 $"Запустить {AppDisplayName} сразу после завершения установки",
                 "Включить длинные пути (Windows LongPathsEnabled)",
                 "Ассоциировать файлы .pkg со STORM PS4 PKG SENDER",
                 "Отмена", "Закрыть", "Установить", "Готово",
                 "Остановка запущенных процессов...",
-                "Регистрация сертификата STORM SERTIFICATE (SIGNATURE)...",
+                "Регистрация сертификата STORM CERTIFICATE (SIGNATURE)...",
                 $"Распаковка файлов {AppDisplayName}...",
                 "Создание ярлыков и регистрация в Windows...",
                 "Настройка правил Брандмауэра Windows...",
@@ -1649,13 +1850,13 @@ namespace StormPs4PkgSender.Installer
                 $"Створити ярлик на Робочому столі ({AppDisplayName}.lnk)",
                 "Додати в меню Пуск Windows",
                 "Додати виключення Брандмауера Windows (TCP/UDP)",
-                "Зареєструвати сертифікат STORM SERTIFICATE (SIGNATURE)",
+                "Зареєструвати сертифікат STORM CERTIFICATE (SIGNATURE)",
                 $"Запустити {AppDisplayName} після встановлення",
                 "Увімкнути довгі шляхи (Windows LongPathsEnabled)",
                 "Асоціювати файли .pkg зі STORM PS4 PKG SENDER",
                 "Скасувати", "Закрити", "Встановити", "Готово",
                 "Зупинка запущених процесів...",
-                "Реєстрація сертифіката STORM SERTIFICATE (SIGNATURE)...",
+                "Реєстрація сертифіката STORM CERTIFICATE (SIGNATURE)...",
                 $"Розпакування файлів {AppDisplayName}...",
                 "Створення ярликів та реєстрація в Windows...",
                 "Налаштування правил Брандмауера Windows...",
@@ -1676,13 +1877,13 @@ namespace StormPs4PkgSender.Installer
                 $"ڈیسک ٹاپ شارٹ کٹ بنائیں ({AppDisplayName}.lnk)",
                 "ونڈوز اسٹارٹ مینو میں شامل کریں",
                 "ونڈوز فائر وال استثناء شامل کریں (TCP/UDP)",
-                "سرٹیفکیٹ STORM SERTIFICATE (SIGNATURE) رجسٹر کریں",
+                "سرٹیفکیٹ STORM CERTIFICATE (SIGNATURE) رجسٹر کریں",
                 $"تنصیب کے بعد {AppDisplayName} چلائیں",
                 "طویل فائل پاتھ فعال کریں (Windows LongPathsEnabled)",
                 ".pkg فائلوں کو STORM PS4 PKG SENDER سے منسلک کریں",
                 "منسوخ", "بند کریں", "انسٹال کریں", "مکمل",
                 "چلنے والے عمل روکے جا رہے ہیں...",
-                "STORM SERTIFICATE (SIGNATURE) رجسٹر کیا جا رہا ہے...",
+                "STORM CERTIFICATE (SIGNATURE) رجسٹر کیا جا رہا ہے...",
                 $"{AppDisplayName} کی فائلیں نکالی جا رہی ہیں...",
                 "شارٹ کٹس اور ونڈوز اندراج بنایا جا رہا ہے...",
                 "ونڈوز فائر وال اصول ترتیب دیے جا رہے ہیں...",
@@ -1703,13 +1904,13 @@ namespace StormPs4PkgSender.Installer
                 $"إنشاء اختصار على سطح المكتب ({AppDisplayName}.lnk)",
                 "إضافة إلى قائمة ابدأ في Windows",
                 "إضافة استثناءات جدار حماية Windows (TCP/UDP)",
-                "تسجيل شهادة STORM SERTIFICATE (SIGNATURE)",
+                "تسجيل شهادة STORM CERTIFICATE (SIGNATURE)",
                 $"تشغيل {AppDisplayName} بعد التثبيت",
                 "تمكين المسارات الطويلة (Windows LongPathsEnabled)",
                 "ربط ملفات .pkg ببرنامج STORM PS4 PKG SENDER",
                 "إلغاء", "إغلاق", "تثبيت", "تم",
                 "جارٍ إيقاف العمليات قيد التشغيل...",
-                "جارٍ تسجيل STORM SERTIFICATE (SIGNATURE)...",
+                "جارٍ تسجيل STORM CERTIFICATE (SIGNATURE)...",
                 $"جارٍ استخراج ملفات {AppDisplayName}...",
                 "جارٍ إنشاء الاختصارات والتسجيل في Windows...",
                 "جارٍ إعداد قواعد جدار حماية Windows...",
@@ -1730,13 +1931,13 @@ namespace StormPs4PkgSender.Installer
                 $"डेस्कटॉप शॉर्टकट बनाएँ ({AppDisplayName}.lnk)",
                 "Windows स्टार्ट मेनू में जोड़ें",
                 "Windows फ़ायरवॉल अपवाद जोड़ें (TCP/UDP)",
-                "प्रमाणपत्र STORM SERTIFICATE (SIGNATURE) पंजीकृत करें",
+                "प्रमाणपत्र STORM CERTIFICATE (SIGNATURE) पंजीकृत करें",
                 $"इंस्टॉलेशन के बाद {AppDisplayName} चलाएँ",
                 "लंबे फ़ाइल पथ सक्षम करें (Windows LongPathsEnabled)",
                 ".pkg फ़ाइलों को STORM PS4 PKG SENDER से संबद्ध करें",
                 "रद्द करें", "बंद करें", "इंस्टॉल करें", "पूर्ण",
                 "चल रही प्रक्रियाएँ रोकी जा रही हैं...",
-                "STORM SERTIFICATE (SIGNATURE) पंजीकृत हो रहा है...",
+                "STORM CERTIFICATE (SIGNATURE) पंजीकृत हो रहा है...",
                 $"{AppDisplayName} की फ़ाइलें निकाली जा रही हैं...",
                 "शॉर्टकट और Windows पंजीकरण बनाया जा रहा है...",
                 "Windows फ़ायरवॉल नियम सेट हो रहे हैं...",
@@ -1757,13 +1958,13 @@ namespace StormPs4PkgSender.Installer
                 $"ডেস্কটপ শর্টকাট তৈরি করুন ({AppDisplayName}.lnk)",
                 "Windows স্টার্ট মেনুতে যোগ করুন",
                 "Windows ফায়ারওয়াল ব্যতিক্রম যোগ করুন (TCP/UDP)",
-                "STORM SERTIFICATE (SIGNATURE) সার্টিফিকেট নিবন্ধন করুন",
+                "STORM CERTIFICATE (SIGNATURE) সার্টিফিকেট নিবন্ধন করুন",
                 $"ইনস্টল শেষে {AppDisplayName} চালু করুন",
                 "দীর্ঘ ফাইল পাথ সক্রিয় করুন (Windows LongPathsEnabled)",
                 ".pkg ফাইলগুলো STORM PS4 PKG SENDER এর সাথে যুক্ত করুন",
                 "বাতিল", "বন্ধ করুন", "ইনস্টল করুন", "সম্পন্ন",
                 "চলমান প্রসেস বন্ধ করা হচ্ছে...",
-                "STORM SERTIFICATE (SIGNATURE) নিবন্ধন করা হচ্ছে...",
+                "STORM CERTIFICATE (SIGNATURE) নিবন্ধন করা হচ্ছে...",
                 $"{AppDisplayName} ফাইল এক্সট্রাক্ট করা হচ্ছে...",
                 "শর্টকাট ও Windows নিবন্ধন তৈরি করা হচ্ছে...",
                 "Windows ফায়ারওয়াল নিয়ম কনফিগার করা হচ্ছে...",
@@ -1784,13 +1985,13 @@ namespace StormPs4PkgSender.Installer
                 $"デスクトップにショートカットを作成 ({AppDisplayName}.lnk)",
                 "Windows スタートメニューに追加",
                 "Windows ファイアウォール例外を追加 (TCP/UDP)",
-                "証明書 STORM SERTIFICATE (SIGNATURE) を登録",
+                "証明書 STORM CERTIFICATE (SIGNATURE) を登録",
                 $"完了後に {AppDisplayName} を起動",
                 "長いファイルパスを有効にする (Windows LongPathsEnabled)",
                 ".pkg ファイルを STORM PS4 PKG SENDER に関連付ける",
                 "キャンセル", "閉じる", "インストール", "完了",
                 "実行中のプロセスを終了しています...",
-                "STORM SERTIFICATE (SIGNATURE) を登録しています...",
+                "STORM CERTIFICATE (SIGNATURE) を登録しています...",
                 $"{AppDisplayName} のファイルを展開しています...",
                 "ショートカットと Windows 登録を作成しています...",
                 "Windows ファイアウォール規則を設定しています...",
@@ -1811,13 +2012,13 @@ namespace StormPs4PkgSender.Installer
                 $"创建桌面快捷方式 ({AppDisplayName}.lnk)",
                 "添加到 Windows 开始菜单",
                 "添加 Windows 防火墙例外规则 (TCP/UDP)",
-                "注册统一证书 STORM SERTIFICATE (SIGNATURE)",
+                "注册统一证书 STORM CERTIFICATE (SIGNATURE)",
                 $"安装完成后启动 {AppDisplayName}",
                 "启用长文件路径支持 (Windows LongPathsEnabled)",
                 "将 .pkg 文件关联到 STORM PS4 PKG SENDER",
                 "取消", "关闭", "安装", "完成",
                 "正在停止运行中的进程...",
-                "正在注册 STORM SERTIFICATE (SIGNATURE)...",
+                "正在注册 STORM CERTIFICATE (SIGNATURE)...",
                 $"正在解压 {AppDisplayName} 文件...",
                 "正在创建快捷方式与 Windows 注册项...",
                 "正在配置 Windows 防火墙规则...",
@@ -1829,13 +2030,13 @@ namespace StormPs4PkgSender.Installer
 
         public InstallerForm()
         {
-            try { SetCurrentProcessExplicitAppUserModelID("STORM.PS4_PKG_SENDER.INSTALLER"); } catch { }
+            try { SetCurrentProcessExplicitAppUserModelID("STORM.PS4_PKG_SENDER.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:AppUserModelID] {ex.Message}"); }
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
             InitializeComponent();
             DetectAndApplyDefaultLanguage();
             ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("MIDNIGHT", isPreview: false);
+            ApplyTheme("STORM DAY", isPreview: false);
             ApplyAccent(0, isPreview: false);
             ApplyEcosystemProfileDefaults();
         }
@@ -1872,23 +2073,80 @@ namespace StormPs4PkgSender.Installer
             (Color.FromArgb(71, 85, 105), Color.FromArgb(51, 65, 85))     // Platinum
         };
 
+        private static readonly string[] CanonicalThemeNames =
+        {
+            "STORM DAY", "STORM NIGHT", "STORM MIDNIGHT", "STORM DREAM", "STORM ELEMENTS",
+            "STORM GOTHIC", "STORM ENERGY", "STORM BLADE", "STORM ELECTRO", "STORM FANTASY",
+            "STORM CYBERPUNK 2077", "STORM WARHAMMER 40K", "STORM CITY"
+        };
+
         private static readonly Color[] ThemeSwatches =
         {
-            Color.FromArgb(13, 11, 24),   // MIDNIGHT
-            Color.FromArgb(4, 5, 8),      // NIGHT
-            Color.FromArgb(17, 19, 24),   // DARK
-            Color.FromArgb(244, 246, 251),// DAY
-            Color.FromArgb(14, 19, 36),   // FANTASY
-            Color.FromArgb(11, 10, 16),   // CYBERPUNK
-            Color.FromArgb(12, 10, 8),    // WARHAMMER 40K
-            Color.FromArgb(9, 19, 24),    // ELEMENTAL
-            Color.FromArgb(7, 11, 26)     // STORM
+            Color.FromArgb(248, 250, 253), // STORM DAY
+            Color.FromArgb(6, 7, 10),      // STORM NIGHT
+            Color.FromArgb(10, 9, 28),     // STORM MIDNIGHT
+            Color.FromArgb(228, 210, 252), // STORM DREAM
+            Color.FromArgb(239, 237, 228), // STORM ELEMENTS
+            Color.FromArgb(16, 11, 20),    // STORM GOTHIC
+            Color.FromArgb(9, 18, 30),     // STORM ENERGY
+            Color.FromArgb(15, 18, 22),    // STORM BLADE
+            Color.FromArgb(6, 21, 34),     // STORM ELECTRO
+            Color.FromArgb(19, 14, 36),    // STORM FANTASY
+            Color.FromArgb(8, 7, 12),      // STORM CYBERPUNK 2077
+            Color.FromArgb(11, 9, 8),      // STORM WARHAMMER 40K
+            Color.FromArgb(185, 195, 209)  // STORM CITY
         };
 
         private static string GetEcosystemProfilePath()
         {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             return Path.Combine(appData, "STORM", "ecosystem_profile.json");
+        }
+
+        private static string MapThemeToDisplayName(string raw)
+        {
+            string k = raw.Trim().ToLowerInvariant();
+            if (k.StartsWith("storm ")) k = k.Substring(6);
+            else if (k.StartsWith("storm-") || k.StartsWith("storm_")) k = k.Substring(6);
+            k = k.Replace(' ', '_').Replace('-', '_');
+            return k switch
+            {
+                "day" or "t01" => "STORM DAY",
+                "night" or "t02" => "STORM NIGHT",
+                "midnight" or "t03" => "STORM MIDNIGHT",
+                "dream" or "t04" => "STORM DREAM",
+                "elements" or "elemental" or "t05" => "STORM ELEMENTS",
+                "gothic" or "t06" => "STORM GOTHIC",
+                "energy" or "t07" => "STORM ENERGY",
+                "blade" or "dark" or "t08" => "STORM BLADE",
+                "electro" or "storm" or "matrix" or "t09" => "STORM ELECTRO",
+                "fantasy" or "t10" => "STORM FANTASY",
+                "cyberpunk_2077" or "cyberpunk" or "t11" => "STORM CYBERPUNK 2077",
+                "warhammer_40k" or "warhammer" or "warhammer40k" or "t12" => "STORM WARHAMMER 40K",
+                "city" or "t13" => "STORM CITY",
+                _ => "STORM DAY"
+            };
+        }
+
+        private static string MapDisplayNameToThemeId(string displayName)
+        {
+            return displayName.Trim().ToUpperInvariant() switch
+            {
+                "STORM DAY" or "DAY" => "day",
+                "STORM NIGHT" or "NIGHT" => "night",
+                "STORM MIDNIGHT" or "MIDNIGHT" => "midnight",
+                "STORM DREAM" or "DREAM" => "dream",
+                "STORM ELEMENTS" or "ELEMENTS" or "ELEMENTAL" => "elements",
+                "STORM GOTHIC" or "GOTHIC" => "gothic",
+                "STORM ENERGY" or "ENERGY" => "energy",
+                "STORM BLADE" or "BLADE" or "DARK" => "blade",
+                "STORM ELECTRO" or "ELECTRO" or "STORM" => "electro",
+                "STORM FANTASY" or "FANTASY" => "fantasy",
+                "STORM CYBERPUNK 2077" or "CYBERPUNK" => "cyberpunk_2077",
+                "STORM WARHAMMER 40K" or "WARHAMMER 40K" => "warhammer_40k",
+                "STORM CITY" or "CITY" => "city",
+                _ => "day"
+            };
         }
 
         private void ApplyEcosystemProfileDefaults()
@@ -1899,6 +2157,9 @@ namespace StormPs4PkgSender.Installer
                 if (!File.Exists(path)) return;
                 var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
                 if (node == null) return;
+                string? cs = node["change_source"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(cs) && !cs.Equals("user_appearance", StringComparison.OrdinalIgnoreCase))
+                    return;
 
                 string? lang = node["language"]?.GetValue<string>();
                 if (!string.IsNullOrWhiteSpace(lang) && !lang.Equals("auto", StringComparison.OrdinalIgnoreCase))
@@ -1915,19 +2176,7 @@ namespace StormPs4PkgSender.Installer
                 string? themeRaw = node["theme"]?.GetValue<string>();
                 if (!string.IsNullOrWhiteSpace(themeRaw))
                 {
-                    string mapped = themeRaw.Trim().ToLowerInvariant() switch
-                    {
-                        "midnight" => "MIDNIGHT",
-                        "night" => "NIGHT",
-                        "dark" => "DARK",
-                        "day" => "DAY",
-                        "fantasy" => "FANTASY",
-                        "cyberpunk" => "CYBERPUNK",
-                        "warhammer" or "warhammer 40k" => "WARHAMMER 40K",
-                        "elemental" => "ELEMENTAL",
-                        "storm" or "matrix" => "STORM",
-                        _ => "MIDNIGHT"
-                    };
+                    string mapped = MapThemeToDisplayName(themeRaw);
                     int ti = cmbTheme.Items.IndexOf(mapped);
                     if (ti >= 0)
                     {
@@ -1966,11 +2215,12 @@ namespace StormPs4PkgSender.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:ApplyEcosystemProfileDefaults] {ex.Message}"); }
         }
 
         private void SaveEcosystemProfileNonClobbering()
         {
+            if (!_userChangedAppearance) return;
             try
             {
                 string path = GetEcosystemProfilePath();
@@ -1984,24 +2234,29 @@ namespace StormPs4PkgSender.Installer
                         if (JsonNode.Parse(File.ReadAllText(path)) is JsonObject existing)
                             obj = existing;
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:ParseEcosystemProfile] {ex.Message}"); }
                 }
-                string themeId = _committedTheme.Trim().ToUpperInvariant() switch
-                {
-                    "WARHAMMER 40K" => "warhammer",
-                    var t => t.ToLowerInvariant()
-                };
-                obj["theme"] = themeId;
+                long prevRev = obj["appearance_rev"]?.GetValue<long>() ?? 0;
+                string nowIso = DateTime.UtcNow.ToString("O");
+                obj["theme"] = MapDisplayNameToThemeId(_committedTheme);
                 obj["accent"] = CanonicalAccentHex[Math.Clamp(_committedAccentIndex, 0, CanonicalAccentHex.Length - 1)].ToUpperInvariant();
                 obj["font"] = _committedFont;
                 obj["language"] = currentPack.Code;
-                obj["designSystem"] = "STORM HYPER VELVET 2.0.0";
+                obj["design_system"] = "STORM MONOLITH";
+                obj["design_system_version"] = "4.0.0";
+                obj["designSystem"] = "STORM MONOLITH";
+                obj["change_source"] = "user_appearance";
+                obj["appearance_rev"] = prevRev + 1;
+                obj["appearance_changed_at"] = nowIso;
+                obj["source_app"] = "STORM_PS4_PKG_SENDER";
+                obj["updated_by"] = AppDisplayName;
                 obj["updatedBy"] = AppDisplayName;
+                obj["updated_at"] = nowIso;
                 string tmp = path + ".tmp";
                 File.WriteAllText(tmp, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
                 File.Move(tmp, path, overwrite: true);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:SaveEcosystemProfile] {ex.Message}"); }
         }
 
         private Font? GetDropdownItemFont(int index)
@@ -2024,7 +2279,7 @@ namespace StormPs4PkgSender.Installer
                 _dropdownFontCache[index] = f;
                 return f;
             }
-            catch { return null; }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:GetDropdownItemFont] {ex.Message}"); return null; }
         }
 
         private static readonly string[] CanonicalFonts =
@@ -2043,7 +2298,7 @@ namespace StormPs4PkgSender.Installer
                 using var col = new System.Drawing.Text.InstalledFontCollection();
                 foreach (var fam in col.Families) set.Add(fam.Name);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:BuildInstalledFontSet] {ex.Message}"); }
             return set;
         }
 
@@ -2099,8 +2354,9 @@ namespace StormPs4PkgSender.Installer
                     f = new Font(ff, size, actual);
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                System.Diagnostics.Debug.WriteLine($"[StormInstaller:CreateOwnedFont] {ex.Message}");
                 f = new Font("Segoe UI", size, FontStyle.Regular);
             }
             bucket.Add(f);
@@ -2156,15 +2412,18 @@ namespace StormPs4PkgSender.Installer
 
         private static string? DetectExistingInstall()
         {
-            foreach (var sub in new[] { UninstallSubKey, @"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER" })
+            foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
             {
-                try
+                foreach (var sub in new[] { UninstallSubKey, LegacyUninstallSubKey })
                 {
-                    using var k = Registry.CurrentUser.OpenSubKey(sub);
-                    var loc = k?.GetValue("InstallLocation") as string;
-                    if (!string.IsNullOrWhiteSpace(loc)) return loc;
+                    try
+                    {
+                        using var k = root.OpenSubKey(sub);
+                        var loc = k?.GetValue("InstallLocation") as string;
+                        if (!string.IsNullOrWhiteSpace(loc)) return loc;
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DetectExistingInstall] {ex.Message}"); }
                 }
-                catch { }
             }
             return null;
         }
@@ -2205,7 +2464,7 @@ namespace StormPs4PkgSender.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:LoadEmbeddedAssets] {ex.Message}"); }
             _stormBrandBitmap = CreateStormBrandBitmap(54);
         }
 
@@ -2277,6 +2536,7 @@ namespace StormPs4PkgSender.Installer
             {
                 int dark = isDayTheme ? 0 : 1;
                 DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+                try { RevokeDragDrop(this.Handle); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:RevokeDragDrop] {ex.Message}"); }
                 DragAcceptFiles(this.Handle, true);
                 ChangeWindowMessageFilterEx(this.Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
@@ -2285,7 +2545,7 @@ namespace StormPs4PkgSender.Installer
                 ChangeWindowMessageFilter(WM_COPYDATA, MSGFLT_ALLOW);
                 ChangeWindowMessageFilter(WM_COPYGLOBALDATA, MSGFLT_ALLOW);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:OnHandleCreated] {ex.Message}"); }
         }
 
         protected override void WndProc(ref Message m)
@@ -2347,9 +2607,9 @@ namespace StormPs4PkgSender.Installer
             this.StartPosition = FormStartPosition.CenterScreen;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
-            this.AllowDrop = true;
-            this.BackColor = Color.FromArgb(13, 11, 24);
-            this.ForeColor = Color.FromArgb(248, 250, 252);
+            this.AllowDrop = false;
+            this.BackColor = Color.FromArgb(248, 250, 253);
+            this.ForeColor = Color.FromArgb(0, 0, 0);
             this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
 
             headerPanel = new Panel
@@ -2362,6 +2622,17 @@ namespace StormPs4PkgSender.Installer
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                // STORM MONOLITH ambient radial accent tint + top glass rim
+                using (var glowPath = new GraphicsPath())
+                {
+                    glowPath.AddEllipse(-60, -70, 520, 210);
+                    using var pgb = new PathGradientBrush(glowPath)
+                    {
+                        CenterColor = Color.FromArgb(isDayTheme ? 24 : 38, currentAccent),
+                        SurroundColors = new[] { Color.Transparent }
+                    };
+                    e.Graphics.FillPath(pgb, glowPath);
+                }
                 if (_headerLogoBitmap != null)
                 {
                     // App icon strictly in top-right of header, clean without frame/border (Rule 4)
@@ -2384,7 +2655,7 @@ namespace StormPs4PkgSender.Installer
 
             lblSubtitle = new Label
             {
-                Text = $"Setup Wizard - {AppVersion}",
+                Text = $"Setup wizard - {AppVersion}",
                 Font = new Font("Century Gothic", 9.0f, FontStyle.Regular),
                 ForeColor = Color.FromArgb(167, 139, 250),
                 AutoSize = true,
@@ -2405,6 +2676,7 @@ namespace StormPs4PkgSender.Installer
                 ApplyLanguage(Languages[Math.Clamp(idx, 0, Languages.Length - 1)], isPreview: true);
             cmbLang.CommittedIndexChanged += idx =>
             {
+                _userChangedAppearance = true;
                 _committedLangIndex = Math.Clamp(idx, 0, Languages.Length - 1);
                 ApplyLanguage(Languages[_committedLangIndex], isPreview: false);
             };
@@ -2420,13 +2692,14 @@ namespace StormPs4PkgSender.Installer
                 ForeColor = Color.White,
                 SwatchResolver = idx => (idx >= 0 && idx < ThemeSwatches.Length) ? ThemeSwatches[idx] : null
             };
-            cmbTheme.Items.AddRange(new object[] { "MIDNIGHT", "NIGHT", "DARK", "DAY", "FANTASY", "CYBERPUNK", "WARHAMMER 40K", "ELEMENTAL", "STORM" });
+            cmbTheme.Items.AddRange(CanonicalThemeNames);
             cmbTheme.SetCommittedIndex(0);
             cmbTheme.HoverPreviewChanged += idx =>
                 ApplyTheme(cmbTheme.Items[idx]?.ToString() ?? _committedTheme, isPreview: true);
             cmbTheme.CommittedIndexChanged += idx =>
             {
-                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "MIDNIGHT";
+                _userChangedAppearance = true;
+                _committedTheme = cmbTheme.Items[idx]?.ToString() ?? "STORM DAY";
                 ApplyTheme(_committedTheme, isPreview: false);
             };
             cmbTheme.PreviewReverted += _ =>
@@ -2453,6 +2726,7 @@ namespace StormPs4PkgSender.Installer
             cmbAccent.HoverPreviewChanged += idx => ApplyAccent(idx, isPreview: true);
             cmbAccent.CommittedIndexChanged += idx =>
             {
+                _userChangedAppearance = true;
                 _committedAccentIndex = Math.Clamp(idx, 0, AccentPalette.Length - 1);
                 ApplyAccent(_committedAccentIndex, isPreview: false);
             };
@@ -2473,6 +2747,7 @@ namespace StormPs4PkgSender.Installer
                 ApplyFont(cmbFont.Items[idx]?.ToString() ?? _committedFont, isPreview: true);
             cmbFont.CommittedIndexChanged += idx =>
             {
+                _userChangedAppearance = true;
                 _committedFont = cmbFont.Items[idx]?.ToString() ?? "Century Gothic";
                 ApplyFont(_committedFont, isPreview: false);
             };
@@ -2489,6 +2764,18 @@ namespace StormPs4PkgSender.Installer
             };
             bodyPanel.Paint += (s, e) =>
             {
+                // STORM MONOLITH 22x22 px optical dot-field
+                Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(14, 255, 255, 255);
+                using var dotBrush = new SolidBrush(dotCol);
+                int w = bodyPanel.ClientSize.Width;
+                int h = bodyPanel.ClientSize.Height;
+                for (int y = 11; y < h; y += 22)
+                {
+                    for (int x = 11; x < w; x += 22)
+                    {
+                        e.Graphics.FillRectangle(dotBrush, x, y, 2, 2);
+                    }
+                }
                 if (_stormBrandBitmap != null)
                 {
                     e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -2646,6 +2933,10 @@ namespace StormPs4PkgSender.Installer
             {
                 if (c.RightToLeft != rtl) c.RightToLeft = rtl;
             }
+            txtInstallPath.Left = lp.Rtl ? 136 : 4;
+            btnBrowse.Left = lp.Rtl ? 4 : 668;
+            btnInstall.Left = lp.Rtl ? 20 : 658;
+            btnCancel.Left = lp.Rtl ? 192 : 516;
             lblStatus.Left = lp.Rtl ? 84 : 4;
             lblPercent.Left = lp.Rtl ? 4 : 712;
             lblPercent.TextAlign = lp.Rtl ? ContentAlignment.TopLeft : ContentAlignment.TopRight;
@@ -2659,19 +2950,25 @@ namespace StormPs4PkgSender.Installer
 
         private void ApplyTheme(string theme, bool isPreview = false)
         {
-            if (!isPreview) _committedTheme = theme;
-            isDayTheme = string.Equals(theme, "DAY", StringComparison.OrdinalIgnoreCase);
-            (Color bg, Color hdr, Color fg, Color inputBg) = theme switch
+            string norm = MapThemeToDisplayName(theme);
+            if (!isPreview) _committedTheme = norm;
+            isDayTheme = norm is "STORM DAY" or "STORM DREAM" or "STORM ELEMENTS" or "STORM CITY";
+            (Color bg, Color hdr, Color fg, Color inputBg) = norm switch
             {
-                "NIGHT" => (Color.FromArgb(4, 5, 8), Color.FromArgb(10, 13, 20), Color.FromArgb(238, 242, 250), Color.FromArgb(16, 20, 30)),
-                "DARK" => (Color.FromArgb(17, 19, 24), Color.FromArgb(25, 28, 34), Color.FromArgb(244, 244, 246), Color.FromArgb(29, 32, 40)),
-                "DAY" => (Color.FromArgb(244, 246, 251), Color.FromArgb(233, 238, 247), Color.FromArgb(15, 23, 42), Color.White),
-                "FANTASY" => (Color.FromArgb(14, 19, 36), Color.FromArgb(26, 21, 48), Color.FromArgb(254, 249, 195), Color.FromArgb(28, 24, 54)),
-                "CYBERPUNK" => (Color.FromArgb(11, 10, 16), Color.FromArgb(21, 16, 38), Color.FromArgb(248, 250, 252), Color.FromArgb(24, 15, 44)),
-                "WARHAMMER 40K" => (Color.FromArgb(12, 10, 8), Color.FromArgb(25, 20, 16), Color.FromArgb(254, 243, 199), Color.FromArgb(33, 26, 22)),
-                "ELEMENTAL" => (Color.FromArgb(9, 19, 24), Color.FromArgb(16, 32, 40), Color.FromArgb(239, 250, 253), Color.FromArgb(17, 36, 45)),
-                "STORM" => (Color.FromArgb(7, 11, 26), Color.FromArgb(16, 25, 54), Color.FromArgb(241, 245, 255), Color.FromArgb(17, 30, 64)),
-                _ => (Color.FromArgb(13, 11, 24), Color.FromArgb(20, 16, 38), Color.FromArgb(248, 250, 252), Color.FromArgb(25, 19, 48))
+                "STORM DAY" => (Color.FromArgb(248, 250, 253), Color.FromArgb(238, 243, 250), Color.FromArgb(0, 0, 0), Color.White),
+                "STORM NIGHT" => (Color.FromArgb(6, 7, 10), Color.FromArgb(13, 16, 22), Color.FromArgb(255, 255, 255), Color.FromArgb(20, 24, 33)),
+                "STORM MIDNIGHT" => (Color.FromArgb(10, 9, 28), Color.FromArgb(18, 16, 48), Color.FromArgb(255, 255, 255), Color.FromArgb(24, 22, 62)),
+                "STORM DREAM" => (Color.FromArgb(228, 210, 252), Color.FromArgb(215, 191, 248), Color.FromArgb(0, 0, 0), Color.FromArgb(247, 238, 255)),
+                "STORM ELEMENTS" => (Color.FromArgb(239, 237, 228), Color.FromArgb(227, 223, 210), Color.FromArgb(0, 0, 0), Color.FromArgb(252, 251, 247)),
+                "STORM GOTHIC" => (Color.FromArgb(16, 11, 20), Color.FromArgb(26, 18, 33), Color.FromArgb(255, 255, 255), Color.FromArgb(33, 23, 43)),
+                "STORM ENERGY" => (Color.FromArgb(9, 18, 30), Color.FromArgb(16, 30, 48), Color.FromArgb(255, 255, 255), Color.FromArgb(21, 39, 62)),
+                "STORM BLADE" => (Color.FromArgb(15, 18, 22), Color.FromArgb(24, 28, 34), Color.FromArgb(255, 255, 255), Color.FromArgb(31, 37, 45)),
+                "STORM ELECTRO" => (Color.FromArgb(6, 21, 34), Color.FromArgb(11, 34, 54), Color.FromArgb(255, 255, 255), Color.FromArgb(16, 45, 71)),
+                "STORM FANTASY" => (Color.FromArgb(19, 14, 36), Color.FromArgb(29, 22, 54), Color.FromArgb(255, 255, 255), Color.FromArgb(37, 28, 69)),
+                "STORM CYBERPUNK 2077" => (Color.FromArgb(8, 7, 12), Color.FromArgb(20, 8, 14), Color.FromArgb(255, 255, 255), Color.FromArgb(29, 12, 20)),
+                "STORM WARHAMMER 40K" => (Color.FromArgb(11, 9, 8), Color.FromArgb(22, 16, 14), Color.FromArgb(255, 255, 255), Color.FromArgb(31, 22, 19)),
+                "STORM CITY" => (Color.FromArgb(185, 195, 209), Color.FromArgb(168, 180, 197), Color.FromArgb(0, 0, 0), Color.FromArgb(211, 220, 231)),
+                _ => (Color.FromArgb(248, 250, 253), Color.FromArgb(238, 243, 250), Color.FromArgb(0, 0, 0), Color.White)
             };
             this.BackColor = bg;
             headerPanel.BackColor = hdr;
@@ -2747,7 +3044,7 @@ namespace StormPs4PkgSender.Installer
             if (IsHandleCreated)
             {
                 int dark = isDayTheme ? 0 : 1;
-                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch { }
+                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DwmSetWindowAttribute] {ex.Message}"); }
             }
             headerPanel.Invalidate();
             bodyPanel.Invalidate();
@@ -2954,7 +3251,7 @@ namespace StormPs4PkgSender.Installer
                 btnCancel.Invalidate();
                 if (chkRunAfter.Checked && File.Exists(targetExe))
                 {
-                    Process.Start(new ProcessStartInfo { FileName = targetExe, WorkingDirectory = targetDir, UseShellExecute = true });
+                    LaunchAppDeElevated(targetExe, targetDir);
                 }
                 await Task.Delay(350);
                 this.Close();
@@ -2997,7 +3294,7 @@ namespace StormPs4PkgSender.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:KillProcess] {ex.Message}"); }
                 }
             }
 
@@ -3017,7 +3314,7 @@ namespace StormPs4PkgSender.Installer
                         store.Open(OpenFlags.ReadWrite);
                         store.Add(cert);
                     }
-                    catch { }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:InstallCert] Warning: {ex.Message}"); }
                 }
             }
 
@@ -3036,14 +3333,15 @@ namespace StormPs4PkgSender.Installer
                 {
                     ct.ThrowIfCancellationRequested();
                     string outPath = Path.GetFullPath(Path.Combine(opts.TargetDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
-                    if (!outPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!outPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"Blocked unsafe archive entry path: {entry.FullName}");
                     if (string.IsNullOrEmpty(entry.Name)) { Directory.CreateDirectory(outPath); continue; }
                     string? dir = Path.GetDirectoryName(outPath);
                     if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                     try { entry.ExtractToFile(outPath, overwrite: true); }
                     catch (IOException)
                     {
-                        try { File.Move(outPath, outPath + ".old_storm", overwrite: true); entry.ExtractToFile(outPath, overwrite: true); } catch { }
+                        try { File.Move(outPath, outPath + ".old_storm", overwrite: true); entry.ExtractToFile(outPath, overwrite: true); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:ExtractOldStormFallback] {ex.Message}"); }
                     }
                     done++;
                     onProgress?.Invoke(40 + (int)((float)done / total * 45), "extract");
@@ -3058,7 +3356,7 @@ namespace StormPs4PkgSender.Installer
                 File.WriteAllText(Path.Combine(opts.TargetDir, ".portable"), "STORM PS4 PKG SENDER\n");
                 Directory.CreateDirectory(Path.Combine(opts.TargetDir, "data"));
             }
-            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch { }
+            try { DeleteFileW(targetExe + ":Zone.Identifier"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DeleteZoneIdentifier] {ex.Message}"); }
 
             onProgress?.Invoke(90, "integrate");
             if (opts.DesktopShortcut)
@@ -3085,21 +3383,21 @@ namespace StormPs4PkgSender.Installer
                         File.Copy(selfExe, uninstExe, overwrite: true);
                     }
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:CopyUninstallExe] {ex.Message}"); }
 
-                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER", throwOnMissingSubKey: false); } catch { }
+                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER", throwOnMissingSubKey: false); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DeleteLegacyUninstallKey] {ex.Message}"); }
                 try
                 {
                     string legacyExe = Path.Combine(opts.TargetDir, "storm_ps4_pkg_sender.exe");
                     if (File.Exists(legacyExe)) File.Delete(legacyExe);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DeleteLegacyExe] {ex.Message}"); }
                 try
                 {
                     string legacyStartLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppDisplayName}.lnk");
                     if (File.Exists(legacyStartLnk)) File.Delete(legacyStartLnk);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DeleteLegacyStartLnk] {ex.Message}"); }
                 using var key = Registry.CurrentUser.CreateSubKey(UninstallSubKey);
                 key?.SetValue("DisplayName", AppDisplayName);
                 key?.SetValue("DisplayVersion", AppVersion);
@@ -3107,6 +3405,18 @@ namespace StormPs4PkgSender.Installer
                 key?.SetValue("DisplayIcon", File.Exists(targetIco) ? $"{targetIco},0" : $"{targetExe},0");
                 key?.SetValue("InstallLocation", opts.TargetDir);
                 key?.SetValue("UninstallString", $"\"{uninstExe}\" --uninstall");
+
+                try
+                {
+                    using var appKey = Registry.CurrentUser.CreateSubKey(StormAppRegSubKey);
+                    appKey?.SetValue("DisplayName", AppDisplayName);
+                    appKey?.SetValue("Version", AppVersion);
+                    appKey?.SetValue("InstallLocation", opts.TargetDir);
+                    appKey?.SetValue("ExePath", targetExe);
+                    appKey?.SetValue("UriScheme", "storm://ps4-pkg-sender/");
+                    UpdateInstalledAppsRegistry(opts.TargetDir, targetExe, remove: false);
+                }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:StormAppRegSubKey] {ex.Message}"); }
             }
 
             if (opts.EnableLongPaths)
@@ -3116,7 +3426,7 @@ namespace StormPs4PkgSender.Installer
                     using var fsKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\FileSystem", writable: true);
                     fsKey?.SetValue("LongPathsEnabled", 1, RegistryValueKind.DWord);
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:EnableLongPaths] {ex.Message}"); }
             }
 
             if (!opts.Portable && opts.AssocPkg)
@@ -3132,7 +3442,7 @@ namespace StormPs4PkgSender.Installer
                     using var cmdKey = progKey?.CreateSubKey(@"shell\open\command");
                     cmdKey?.SetValue("", $"\"{targetExe}\" \"%1\"");
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:AssocPkg] Warning: {ex.Message}"); }
             }
 
             if (opts.FirewallRules)
@@ -3151,7 +3461,7 @@ namespace StormPs4PkgSender.Installer
             {
                 foreach (var p in Process.GetProcessesByName(pName))
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    try { p.Kill(); p.WaitForExit(1500); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallKillProcess] {ex.Message}"); }
                 }
             }
 
@@ -3161,23 +3471,23 @@ namespace StormPs4PkgSender.Installer
                 string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
                 if (File.Exists(desktopLnk)) File.Delete(desktopLnk);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallDesktopLnk] {ex.Message}"); }
             try
             {
                 string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName);
                 if (Directory.Exists(startDir)) Directory.Delete(startDir, recursive: true);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallStartMenu] {ex.Message}"); }
             try
             {
                 Registry.CurrentUser.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
+                Registry.CurrentUser.DeleteSubKeyTree(LegacyUninstallSubKey, throwOnMissingSubKey: false);
+                Registry.CurrentUser.DeleteSubKeyTree(StormAppRegSubKey, throwOnMissingSubKey: false);
+                Registry.LocalMachine.DeleteSubKeyTree(UninstallSubKey, throwOnMissingSubKey: false);
+                Registry.LocalMachine.DeleteSubKeyTree(LegacyUninstallSubKey, throwOnMissingSubKey: false);
+                UpdateInstalledAppsRegistry(installDir, "", remove: true);
             }
-            catch { }
-            try
-            {
-                Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM_PS4_PKG_SENDER", throwOnMissingSubKey: false);
-            }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallRegistry] {ex.Message}"); }
             try
             {
                 using var extKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes\.pkg", writable: true);
@@ -3187,26 +3497,25 @@ namespace StormPs4PkgSender.Installer
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\STORM.PS4.PKG", throwOnMissingSubKey: false);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallAssocPkg] {ex.Message}"); }
 
+            string? safeCleanupDir = null;
             if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
             {
-                string full = Path.GetFullPath(installDir);
-                // Safe self-cleanup using ArgumentList (zero shell command injection)
-                string psScript = $"Start-Sleep -Milliseconds 900; Remove-Item -LiteralPath '{full.Replace("'", "''")}' -Recurse -Force -ErrorAction SilentlyContinue";
-                var psi = new ProcessStartInfo
+                string full = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                bool hasAppMarker = File.Exists(Path.Combine(full, ExeName)) || File.Exists(Path.Combine(full, UninstallExeName));
+                bool isUnsafeRoot =
+                    string.IsNullOrWhiteSpace(full)
+                    || string.Equals(full, Path.GetPathRoot(full)?.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(full, Environment.GetFolderPath(Environment.SpecialFolder.System).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase)
+                    || full.EndsWith("\\Downloads", StringComparison.OrdinalIgnoreCase);
+                if (hasAppMarker && !isUnsafeRoot)
                 {
-                    FileName = "powershell.exe",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
-                };
-                psi.ArgumentList.Add("-NoProfile");
-                psi.ArgumentList.Add("-WindowStyle");
-                psi.ArgumentList.Add("Hidden");
-                psi.ArgumentList.Add("-Command");
-                psi.ArgumentList.Add(psScript);
-                try { Process.Start(psi); } catch { }
+                    safeCleanupDir = full;
+                }
             }
 
             SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
@@ -3214,18 +3523,83 @@ namespace StormPs4PkgSender.Installer
             {
                 MessageBox.Show(lp.UninstDone, lp.UninstTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+
+            if (safeCleanupDir != null)
+            {
+                string psScript = "for ($i = 0; $i -lt 15; $i++) { Start-Sleep -Milliseconds 250; Remove-Item -LiteralPath $env:STORM_UNINSTALL_DIR -Recurse -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $env:STORM_UNINSTALL_DIR)) { break } }";
+                var psi = new ProcessStartInfo
+                {
+                    FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                };
+                psi.Environment["STORM_UNINSTALL_DIR"] = safeCleanupDir;
+                psi.ArgumentList.Add("-NoProfile");
+                psi.ArgumentList.Add("-WindowStyle");
+                psi.ArgumentList.Add("Hidden");
+                psi.ArgumentList.Add("-Command");
+                psi.ArgumentList.Add(psScript);
+                try { Process.Start(psi); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallCleanupPs] {ex.Message}"); }
+            }
         }
 
-        private static void RunNetshArgs(params string[] args)
+        private static void UpdateInstalledAppsRegistry(string installDir, string exePath, bool remove)
         {
             try
             {
-                var psi = new ProcessStartInfo { FileName = "netsh", UseShellExecute = false, CreateNoWindow = true };
+                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+                string stormDir = Path.Combine(appData, "STORM");
+                Directory.CreateDirectory(stormDir);
+                string regPath = Path.Combine(stormDir, "installed_apps.json");
+                JsonObject root = new();
+                if (File.Exists(regPath))
+                {
+                    try
+                    {
+                        if (JsonNode.Parse(File.ReadAllText(regPath)) is JsonObject existing)
+                            root = existing;
+                    }
+                    catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:ParseInstalledApps] {ex.Message}"); }
+                }
+                if (remove)
+                {
+                    root.Remove("STORM_PS4_PKG_SENDER");
+                }
+                else
+                {
+                    root["STORM_PS4_PKG_SENDER"] = new JsonObject
+                    {
+                        ["displayName"] = AppDisplayName,
+                        ["version"] = AppVersion,
+                        ["installLocation"] = installDir,
+                        ["exePath"] = exePath,
+                        ["uriScheme"] = "storm://ps4-pkg-sender/",
+                        ["updatedAt"] = DateTime.UtcNow.ToString("O")
+                    };
+                }
+                string tmp = regPath + ".tmp";
+                File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(tmp, regPath, overwrite: true);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UpdateInstalledAppsRegistry] {ex.Message}"); }
+        }
+
+        private static void RunNetsh(params string[] args)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = Path.Combine(Environment.SystemDirectory, "netsh.exe"),
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
                 foreach (var a in args) psi.ArgumentList.Add(a);
                 using var p = Process.Start(psi);
                 p?.WaitForExit(4000);
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:RunNetsh] {ex.Message}"); }
         }
 
         private static void AddFirewallRules(string exePath, string name)
@@ -3233,20 +3607,24 @@ namespace StormPs4PkgSender.Installer
             RemoveFirewallRules(name);
             foreach (var dir in new[] { "in", "out" })
             {
-                RunNetshArgs("advfirewall", "firewall", "add", "rule", $"name={name} ({dir})", $"dir={dir}", "action=allow", $"program={exePath}", "enable=yes");
+                RunNetsh("advfirewall", "firewall", "add", "rule", $"name={name} ({dir})", $"dir={dir}", "action=allow", "profile=any", $"program={exePath}", "enable=yes");
             }
-            RunNetshArgs("advfirewall", "firewall", "add", "rule", $"name={name} HTTP", "dir=in", "action=allow", "protocol=TCP", "localport=8899,12800-12820", "enable=yes");
-            RunNetshArgs("advfirewall", "firewall", "add", "rule", $"name={name} UDP Discovery (in)", "dir=in", "action=allow", "protocol=UDP", "localport=12814", "enable=yes");
-            RunNetshArgs("advfirewall", "firewall", "add", "rule", $"name={name} UDP Discovery (out)", "dir=out", "action=allow", "protocol=UDP", "remoteport=12814", "enable=yes");
+            RunNetsh("advfirewall", "firewall", "add", "rule", $"name={name} HTTP", "dir=in", "action=allow", "profile=any", "protocol=TCP", "localport=8899,12800-12820", "enable=yes");
+            RunNetsh("advfirewall", "firewall", "add", "rule", $"name={name} UDP Discovery (in)", "dir=in", "action=allow", "profile=any", "protocol=UDP", "localport=12814", "enable=yes");
+            RunNetsh("advfirewall", "firewall", "add", "rule", $"name={name} UDP Discovery (out)", "dir=out", "action=allow", "profile=any", "protocol=UDP", "remoteport=12814", "enable=yes");
+            RunNetsh("advfirewall", "firewall", "add", "rule", $"name={name} Remote Play (UDP)", "dir=in", "action=allow", "profile=any", "protocol=UDP", "localport=987,9295-9297", "enable=yes");
+            RunNetsh("advfirewall", "firewall", "add", "rule", $"name={name} Remote Play (TCP)", "dir=in", "action=allow", "profile=any", "protocol=TCP", "localport=9295", "enable=yes");
         }
 
         private static void RemoveFirewallRules(string name)
         {
-            RunNetshArgs("advfirewall", "firewall", "delete", "rule", $"name={name} (in)");
-            RunNetshArgs("advfirewall", "firewall", "delete", "rule", $"name={name} (out)");
-            RunNetshArgs("advfirewall", "firewall", "delete", "rule", $"name={name} HTTP");
-            RunNetshArgs("advfirewall", "firewall", "delete", "rule", $"name={name} UDP Discovery (in)");
-            RunNetshArgs("advfirewall", "firewall", "delete", "rule", $"name={name} UDP Discovery (out)");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} (in)");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} (out)");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} HTTP");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} UDP Discovery (in)");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} UDP Discovery (out)");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} Remote Play (UDP)");
+            RunNetsh("advfirewall", "firewall", "delete", "rule", $"name={name} Remote Play (TCP)");
         }
 
         private static void ExtractResource(string resName, string targetPath)
@@ -3268,7 +3646,7 @@ namespace StormPs4PkgSender.Installer
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:ExtractResource] {ex.Message}"); }
         }
 
         private static void CreateShortcut(string lnkPath, string targetExe, string iconPath, string desc)
@@ -3285,7 +3663,7 @@ namespace StormPs4PkgSender.Installer
                 sc.Description = desc;
                 sc.Save();
             }
-            catch { }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:CreateShortcut] {ex.Message}"); }
         }
     }
 
@@ -3318,7 +3696,7 @@ namespace StormPs4PkgSender.Installer
                     using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\STORM PS4 PKG SENDER");
                     dir = k?.GetValue("InstallLocation") as string ?? "";
                 }
-                catch { }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallReadInstallLocation] {ex.Message}"); }
                 if (string.IsNullOrWhiteSpace(dir)) dir = AppDomain.CurrentDomain.BaseDirectory;
                 InstallerForm.PerformUninstall(dir, silent);
                 return;
@@ -3339,7 +3717,7 @@ namespace StormPs4PkgSender.Installer
                     string exePath = Path.Combine(target, "STORM PS4 PKG SENDER.exe");
                     if (File.Exists(exePath))
                     {
-                        try { Process.Start(new ProcessStartInfo { FileName = exePath, WorkingDirectory = target, UseShellExecute = true }); } catch { }
+                        InstallerForm.LaunchAppDeElevated(exePath, target);
                     }
                 }
                 return;

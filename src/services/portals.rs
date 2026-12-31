@@ -484,6 +484,9 @@ pub async fn browse_portal(
 }
 
 pub async fn fetch_portal_detail(site: &str, url: &str, pshome_cookie: &str, dlps_cookie: &str) -> Result<PortalDetail> {
+    if !crate::web::site_matches_host(site, url) || crate::web::is_ssrf_blocked_async(url).await {
+        return Err(anyhow!("Blocked portal detail URL outside expected host"));
+    }
     let dkey = format!("{site}:{url}");
     if let Ok(g) = detail_cache().read() {
         if let Some((ts, cached)) = g.get(&dkey) {
@@ -1684,7 +1687,18 @@ pub async fn download_segmented_http(
     cancel: Arc<AtomicBool>,
     on_progress: impl Fn(u64, u64) + Send + Sync + 'static,
 ) -> Result<PathBuf> {
-    let client = portal_client(cookie)?;
+    if crate::web::is_ssrf_blocked_async(url).await {
+        return Err(anyhow!("Blocked private/loopback download URL"));
+    }
+    let scoped_cookie = if crate::web::site_matches_host("pshome", url)
+        || crate::web::site_matches_host("dlpsgame", url)
+        || crate::web::site_matches_host("rutracker", url)
+    {
+        cookie
+    } else {
+        ""
+    };
+    let client = portal_client(scoped_cookie)?;
     let conns = connections.clamp(1, 16);
     let treat_as_dir = dest_path.is_dir() || dest_path.extension().is_none();
     let parent_dir = if treat_as_dir {
@@ -1708,11 +1722,27 @@ pub async fn download_segmented_http(
         .and_then(|v| v.to_str().ok())
         .and_then(parse_content_disposition_filename);
 
+    let sanitize_fallback = |raw: &str| -> String {
+        let cleaned: String = raw
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("download.bin")
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("download.bin")
+            .chars()
+            .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control())
+            .collect();
+        let trimmed = cleaned.trim().trim_matches('.');
+        if trimmed.is_empty() || trimmed == "." || trimmed == ".." || is_generic_dl_name(trimmed) {
+            "download.bin".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
     let mut actual_dest = if treat_as_dir {
-        let fallback = url.rsplit('/').next().unwrap_or("download.bin").split(['?', '#']).next().unwrap_or("download.bin");
-        parent_dir.join(head_cd_name.clone().unwrap_or_else(|| {
-            if is_generic_dl_name(fallback) { "download.bin".into() } else { fallback.into() }
-        }))
+        let safe_fb = sanitize_fallback(url);
+        parent_dir.join(head_cd_name.clone().unwrap_or(safe_fb))
     } else {
         let cur_name = dest_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if is_generic_dl_name(cur_name) {
@@ -1749,11 +1779,20 @@ pub async fn download_segmented_http(
             .get(reqwest::header::CONTENT_DISPOSITION)
             .and_then(|v| v.to_str().ok())
             .and_then(parse_content_disposition_filename);
+        let safe_dl_name = |raw: &str| -> Option<String> {
+            let base = Path::new(raw.trim()).file_name()?.to_str()?;
+            let clean: String = base
+                .chars()
+                .filter(|c| !matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control())
+                .collect();
+            let t = clean.trim().trim_matches('.');
+            if t.is_empty() || t == "." || t == ".." { None } else { Some(t.to_string()) }
+        };
         if treat_as_dir || is_generic_dl_name(actual_dest.file_name().and_then(|n| n.to_str()).unwrap_or("")) {
-            if let Some(real_n) = get_cd_name {
+            if let Some(real_n) = get_cd_name.as_deref().and_then(safe_dl_name) {
                 actual_dest = parent_dir.join(real_n);
-            } else if let Some(seg) = resp.url().path_segments().and_then(|s| s.last()) {
-                if !is_generic_dl_name(seg) {
+            } else if let Some(seg) = resp.url().path_segments().and_then(|s| s.last()).and_then(safe_dl_name) {
+                if !is_generic_dl_name(&seg) {
                     actual_dest = parent_dir.join(seg);
                 }
             }
@@ -1763,9 +1802,24 @@ pub async fn download_segmented_http(
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
         while let Some(chunk) = stream.next().await {
-            if cancel.load(Ordering::Relaxed) { return Err(anyhow!("Cancelled")); }
-            let b = chunk?;
-            out.write_all(&b)?;
+            if cancel.load(Ordering::Relaxed) {
+                drop(out);
+                let _ = fs::remove_file(&actual_dest);
+                return Err(anyhow!("Cancelled"));
+            }
+            let b = match chunk {
+                Ok(b) => b,
+                Err(e) => {
+                    drop(out);
+                    let _ = fs::remove_file(&actual_dest);
+                    return Err(e.into());
+                }
+            };
+            if let Err(e) = out.write_all(&b) {
+                drop(out);
+                let _ = fs::remove_file(&actual_dest);
+                return Err(e.into());
+            }
             done += b.len() as u64;
             on_progress(done, len);
         }

@@ -103,11 +103,29 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
         if ok != 0 {
             return Ok(());
         }
-        // Fallback if MoveFileExW fails on cross-volume or odd filesystem
+        // Fallback if MoveFileExW fails on cross-volume or odd filesystem:
+        // rename existing target to .bak first so target is never removed irreversibly.
+        let mut bak_opt: Option<PathBuf> = None;
         if path.exists() {
-            let _ = fs::remove_file(path);
+            let mut bak_os = path.as_os_str().to_os_string();
+            bak_os.push(format!(".bak.{}", rand::random::<u32>()));
+            let bak = PathBuf::from(bak_os);
+            if let Err(err) = fs::rename(path, &bak) {
+                let _ = fs::remove_file(&tmp);
+                return Err(err.into());
+            }
+            bak_opt = Some(bak);
         }
-        fs::rename(&tmp, path)?;
+        if let Err(err) = fs::rename(&tmp, path) {
+            if let Some(ref bak) = bak_opt {
+                let _ = fs::rename(bak, path);
+            }
+            let _ = fs::remove_file(&tmp);
+            return Err(err.into());
+        }
+        if let Some(bak) = bak_opt {
+            let _ = fs::remove_file(bak);
+        }
         return Ok(());
     }
     #[cfg(not(target_os = "windows"))]
@@ -195,8 +213,76 @@ pub fn detect_os_language() -> String {
     "en".to_string()
 }
 
+static ANDROID_KEY_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+pub fn init_secret_key_dir(dir: &Path) {
+    let _ = ANDROID_KEY_DIR.set(dir.to_path_buf());
+}
+
+fn load_or_create_local_secret_key() -> [u8; 32] {
+    let key_path = ANDROID_KEY_DIR
+        .get()
+        .cloned()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(".storm_secret.key");
+    if let Ok(bytes) = fs::read(&key_path) {
+        if bytes.len() == 32 {
+            let mut k = [0u8; 32];
+            k.copy_from_slice(&bytes);
+            return k;
+        }
+    }
+    let mut k = [0u8; 32];
+    for chunk in k.chunks_mut(8) {
+        chunk.copy_from_slice(&rand::random::<u64>().to_le_bytes());
+    }
+    if let Some(parent) = key_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&key_path, k);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600));
+    }
+    k
+}
+
+fn sha256_ctr_xor(key: &[u8; 32], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let mut out = Vec::with_capacity(data.len());
+    for (blk_idx, chunk) in data.chunks(32).enumerate() {
+        let mut h = Sha256::new();
+        h.update(key);
+        h.update(nonce);
+        h.update((blk_idx as u32).to_le_bytes());
+        let mask = h.finalize();
+        for (i, b) in chunk.iter().enumerate() {
+            out.push(b ^ mask[i]);
+        }
+    }
+    out
+}
+
+fn secret_mac(key: &[u8; 32], nonce: &[u8; 16], ct: &[u8]) -> [u8; 16] {
+    use sha2::{Digest, Sha256};
+    let mut inner = Sha256::new();
+    inner.update(b"STORM_ENC2_MAC_V1");
+    inner.update(key);
+    inner.update(nonce);
+    inner.update(ct);
+    let d1 = inner.finalize();
+    let mut outer = Sha256::new();
+    outer.update(key);
+    outer.update(d1);
+    let d2 = outer.finalize();
+    let mut tag = [0u8; 16];
+    tag.copy_from_slice(&d2[..16]);
+    tag
+}
+
 pub fn protect_secret(plain: &str) -> String {
-    if plain.is_empty() || plain.starts_with("dpapi:") || plain.starts_with("obf:") {
+    if plain.is_empty() || plain.starts_with("dpapi:") || plain.starts_with("enc2:") || plain.starts_with("obf:") {
         return plain.to_string();
     }
     #[cfg(target_os = "windows")]
@@ -225,9 +311,17 @@ pub fn protect_secret(plain: &str) -> String {
         }
     }
     use base64::Engine;
-    let key = b"STORM_PS4_PKG_SENDER_LOCAL_KEY_V2";
-    let xored: Vec<u8> = plain.bytes().enumerate().map(|(i, b)| b ^ key[i % key.len()]).collect();
-    format!("obf:{}", base64::engine::general_purpose::STANDARD.encode(xored))
+    let key = load_or_create_local_secret_key();
+    let mut nonce = [0u8; 16];
+    nonce[..8].copy_from_slice(&rand::random::<u64>().to_le_bytes());
+    nonce[8..].copy_from_slice(&rand::random::<u64>().to_le_bytes());
+    let ct = sha256_ctr_xor(&key, &nonce, plain.as_bytes());
+    let tag = secret_mac(&key, &nonce, &ct);
+    let mut packed = Vec::with_capacity(16 + 16 + ct.len());
+    packed.extend_from_slice(&nonce);
+    packed.extend_from_slice(&tag);
+    packed.extend_from_slice(&ct);
+    format!("enc2:{}", base64::engine::general_purpose::STANDARD.encode(packed))
 }
 
 pub fn unprotect_secret(stored: &str) -> String {
@@ -260,6 +354,28 @@ pub fn unprotect_secret(stored: &str) -> String {
                         windows_sys::Win32::Foundation::LocalFree(out_blob.pbData as _);
                     }
                     return s;
+                }
+            }
+        }
+        return String::new();
+    }
+    if let Some(b64) = stored.strip_prefix("enc2:") {
+        use base64::Engine;
+        if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) {
+            if raw.len() >= 32 {
+                let mut nonce = [0u8; 16];
+                nonce.copy_from_slice(&raw[..16]);
+                let stored_tag = &raw[16..32];
+                let ct = &raw[32..];
+                let key = load_or_create_local_secret_key();
+                let exp_tag = secret_mac(&key, &nonce, ct);
+                let mut diff = 0u8;
+                for i in 0..16 {
+                    diff |= stored_tag[i] ^ exp_tag[i];
+                }
+                if diff == 0 {
+                    let pt = sha256_ctr_xor(&key, &nonce, ct);
+                    return String::from_utf8_lossy(&pt).into_owned();
                 }
             }
         }
@@ -315,7 +431,37 @@ pub fn normalize_theme_id(raw: &str) -> String {
         "cyberpunk_2077" | "cyberpunk" | "t11" => "cyberpunk_2077".to_string(),
         "warhammer_40k" | "warhammer" | "warhammer40k" | "t12" => "warhammer_40k".to_string(),
         "city" | "t13" => "city".to_string(),
-        _ => "midnight".to_string(),
+        _ => "day".to_string(),
+    }
+}
+
+pub fn is_light_theme(theme: &str) -> bool {
+    matches!(normalize_theme_id(theme).as_str(), "day" | "dream" | "elements" | "city")
+}
+
+pub fn normalize_nav_structure(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "s1" | "s2" | "s3" | "s4" | "s5" => raw.trim().to_ascii_lowercase(),
+        _ => "s1".to_string(),
+    }
+}
+
+pub fn normalize_icon_pack(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "minimal" | "studio_3d" | "neon_prism" | "jewel_craft" | "aurora_glass" => {
+            raw.trim().to_ascii_lowercase()
+        }
+        "neo_enamel" => "jewel_craft".to_string(),
+        "vector_ink" => "neon_prism".to_string(),
+        "duotone_pro" => "aurora_glass".to_string(),
+        _ => "studio_3d".to_string(),
+    }
+}
+
+pub fn normalize_layout_view(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "flagship" | "compact" | "minimal" | "cybergrid" => raw.trim().to_ascii_lowercase(),
+        _ => "flagship".to_string(),
     }
 }
 
@@ -347,6 +493,107 @@ pub fn ecosystem_profile_path(paths: &StoragePaths) -> PathBuf {
         .unwrap_or_else(|| paths.root_dir.join("ecosystem_profile.json"))
 }
 
+fn ecosystem_change_source_is_non_user(obj: &serde_json::Map<String, serde_json::Value>) -> bool {
+    let Some(cs) = obj.get("change_source").and_then(|x| x.as_str()).map(str::trim) else {
+        return false;
+    };
+    !cs.is_empty() && !cs.eq_ignore_ascii_case("user_appearance")
+}
+
+pub fn apply_ecosystem_value(obj: &serde_json::Map<String, serde_json::Value>, s: &mut AppSettings) -> bool {
+    if ecosystem_change_source_is_non_user(obj) {
+        return false;
+    }
+    let mut changed = false;
+    if let Some(th) = obj.get("theme").and_then(|x| x.as_str()) {
+        if !th.trim().is_empty() {
+            let norm = normalize_theme_id(th);
+            if s.theme != norm { s.theme = norm; changed = true; }
+        }
+    }
+    if let Some(acc) = obj.get("accent").and_then(|x| x.as_str()) {
+        if !acc.trim().is_empty() {
+            let norm = normalize_accent_hex(acc);
+            if s.accent != norm { s.accent = norm; changed = true; }
+        }
+    }
+    if let Some(f) = obj.get("font").and_then(|x| x.as_str()) {
+        let trimmed = f.trim();
+        if !trimmed.is_empty() && s.font != trimmed {
+            s.font = trimmed.to_string();
+            changed = true;
+        }
+    }
+    if let Some(lang) = obj.get("language").and_then(|x| x.as_str()) {
+        if !lang.trim().is_empty() {
+            let norm = normalize_setting_lang(lang);
+            if s.language != norm { s.language = norm; changed = true; }
+        }
+    }
+    if let Some(sc) = obj
+        .get("uiScale")
+        .or_else(|| obj.get("ui_scale"))
+        .or_else(|| obj.get("scale"))
+        .and_then(|x| {
+            x.as_u64().or_else(|| {
+                x.as_f64().map(|f| if f <= 3.0 { (f * 100.0).round() as u64 } else { f.round() as u64 })
+            })
+        })
+    {
+        let clamped = (sc as u32).clamp(75, 200);
+        if s.ui_scale != clamped { s.ui_scale = clamped; changed = true; }
+    }
+    if let Some(sm) = obj.get("uiScaleMode").and_then(|x| x.as_str()) {
+        let mode = if sm == "manual" { "manual".to_string() } else { "auto".to_string() };
+        if s.ui_scale_mode != mode { s.ui_scale_mode = mode; changed = true; }
+    }
+    if let Some(ns) = obj.get("nav_structure").and_then(|x| x.as_str()) {
+        let norm = normalize_nav_structure(ns);
+        if s.nav_structure != norm { s.nav_structure = norm; changed = true; }
+    }
+    if let Some(ip) = obj.get("icon_pack").and_then(|x| x.as_str()) {
+        let norm = normalize_icon_pack(ip);
+        if s.icon_pack != norm { s.icon_pack = norm; changed = true; }
+    }
+    if let Some(lv) = obj.get("layout_view").and_then(|x| x.as_str()) {
+        let norm = normalize_layout_view(lv);
+        if s.layout_view != norm { s.layout_view = norm; changed = true; }
+    }
+    if let Some(ion) = obj.get("icon_only_nav").and_then(|x| x.as_bool()) {
+        if s.icon_only_nav != ion { s.icon_only_nav = ion; changed = true; }
+    }
+    if let Some(rm) = obj.get("reduced_motion").and_then(|x| x.as_bool()) {
+        if s.reduced_motion != rm { s.reduced_motion = rm; changed = true; }
+    }
+    if let Some(gb) = obj
+        .get("glass_blur")
+        .or_else(|| obj.get("glassBlur"))
+        .and_then(|x| {
+            x.as_u64()
+                .or_else(|| x.as_i64().map(|n| n.max(0) as u64))
+                .or_else(|| x.as_f64().map(|f| f.round().max(0.0) as u64))
+        })
+    {
+        let clamped = gb.min(28) as u8;
+        if s.glass_blur != clamped { s.glass_blur = clamped; changed = true; }
+    }
+    if let Some(ge) = obj
+        .get("glass_enabled")
+        .or_else(|| obj.get("glassEnabled"))
+        .and_then(|x| x.as_bool())
+    {
+        if s.glass_enabled != ge { s.glass_enabled = ge; changed = true; }
+    }
+    if let Some(dg) = obj
+        .get("dot_grid_enabled")
+        .or_else(|| obj.get("dotGridEnabled"))
+        .and_then(|x| x.as_bool())
+    {
+        if s.dot_grid_enabled != dg { s.dot_grid_enabled = dg; changed = true; }
+    }
+    changed
+}
+
 pub fn apply_ecosystem_profile(paths: &StoragePaths, s: &mut AppSettings) {
     if !s.ecosystem_sync {
         return;
@@ -355,35 +602,12 @@ pub fn apply_ecosystem_profile(paths: &StoragePaths, s: &mut AppSettings) {
     let Ok(txt) = fs::read_to_string(&p) else { return; };
     let Ok(val) = serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')) else { return; };
     let Some(obj) = val.as_object() else { return; };
-    if let Some(th) = obj.get("theme").and_then(|x| x.as_str()) {
-        if !th.trim().is_empty() {
-            s.theme = normalize_theme_id(th);
-        }
-    }
-    if let Some(acc) = obj.get("accent").and_then(|x| x.as_str()) {
-        if !acc.trim().is_empty() {
-            s.accent = normalize_accent_hex(acc);
-        }
-    }
-    if let Some(f) = obj.get("font").and_then(|x| x.as_str()) {
-        if !f.trim().is_empty() {
-            s.font = f.trim().to_string();
-        }
-    }
-    if let Some(lang) = obj.get("language").and_then(|x| x.as_str()) {
-        if !lang.trim().is_empty() {
-            s.language = normalize_setting_lang(lang);
-        }
-    }
-    if let Some(sc) = obj.get("uiScale").and_then(|x| x.as_u64()) {
-        s.ui_scale = (sc as u32).clamp(75, 200);
-    }
-    if let Some(sm) = obj.get("uiScaleMode").and_then(|x| x.as_str()) {
-        s.ui_scale_mode = if sm == "manual" { "manual".to_string() } else { "auto".to_string() };
-    }
+    let _ = apply_ecosystem_value(obj, s);
 }
 
-pub fn sync_ecosystem_profile(paths: &StoragePaths, s: &AppSettings) {
+/// DEF-013: Write `%AppData%\STORM\ecosystem_profile.json` ONLY on explicit user appearance changes,
+/// stamped with `change_source = "user_appearance"` and monotonic `appearance_rev`.
+pub fn sync_ecosystem_profile_user_appearance(paths: &StoragePaths, s: &AppSettings) {
     if !s.ecosystem_sync {
         return;
     }
@@ -393,17 +617,199 @@ pub fn sync_ecosystem_profile(paths: &StoragePaths, s: &AppSettings) {
         .and_then(|txt| serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')).ok())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
+    let prev_rev = map.get("appearance_rev").and_then(|v| v.as_u64()).unwrap_or(0);
+    let now_iso = chrono::Utc::now().to_rfc3339();
+    let scale_f = (s.ui_scale.clamp(75, 200) as f64) / 100.0;
+    let glass_blur = s.glass_blur.min(28);
     map.insert("schema".into(), serde_json::Value::String("storm.ecosystem.profile/1".into()));
-    map.insert("designSystem".into(), serde_json::Value::String("STORM HYPERION 2026".into()));
+    map.insert("design_system".into(), serde_json::Value::String("STORM MONOLITH".into()));
+    map.insert("design_system_version".into(), serde_json::Value::String("4.0.0".into()));
+    map.insert("designSystem".into(), serde_json::Value::String("STORM MONOLITH".into()));
     map.insert("theme".into(), serde_json::Value::String(normalize_theme_id(&s.theme)));
     map.insert("accent".into(), serde_json::Value::String(normalize_accent_hex(&s.accent)));
     map.insert("font".into(), serde_json::Value::String(s.font.clone()));
     map.insert("language".into(), serde_json::Value::String(normalize_setting_lang(&s.language)));
     map.insert("uiScale".into(), serde_json::Value::from(s.ui_scale.clamp(75, 200)));
+    map.insert("ui_scale".into(), serde_json::Value::from(scale_f));
+    map.insert("scale".into(), serde_json::Value::from(scale_f));
     map.insert("uiScaleMode".into(), serde_json::Value::String(s.ui_scale_mode.clone()));
+    map.insert("reduced_motion".into(), serde_json::Value::from(s.reduced_motion));
+    map.insert("glass_blur".into(), serde_json::Value::from(glass_blur));
+    map.insert("glassBlur".into(), serde_json::Value::from(glass_blur));
+    map.insert("glass_enabled".into(), serde_json::Value::from(s.glass_enabled));
+    map.insert("glassEnabled".into(), serde_json::Value::from(s.glass_enabled));
+    map.insert("dot_grid_enabled".into(), serde_json::Value::from(s.dot_grid_enabled));
+    map.insert("dotGridEnabled".into(), serde_json::Value::from(s.dot_grid_enabled));
+    map.insert("nav_structure".into(), serde_json::Value::String(normalize_nav_structure(&s.nav_structure)));
+    map.insert("icon_pack".into(), serde_json::Value::String(normalize_icon_pack(&s.icon_pack)));
+    map.insert("layout_view".into(), serde_json::Value::String(normalize_layout_view(&s.layout_view)));
+    map.insert("icon_only_nav".into(), serde_json::Value::from(s.icon_only_nav));
+    map.insert("change_source".into(), serde_json::Value::String("user_appearance".into()));
+    map.insert("appearance_rev".into(), serde_json::Value::from(prev_rev.saturating_add(1)));
+    map.insert("appearance_changed_at".into(), serde_json::Value::String(now_iso.clone()));
+    map.insert("source_app".into(), serde_json::Value::String("STORM_PS4_PKG_SENDER".into()));
+    map.insert("updated_by".into(), serde_json::Value::String(crate::models::APP_NAME.into()));
     map.insert("updatedBy".into(), serde_json::Value::String(crate::models::APP_NAME.into()));
+    map.insert("updated_at".into(), serde_json::Value::String(now_iso));
     if let Ok(bytes) = serde_json::to_vec_pretty(&serde_json::Value::Object(map)) {
         let _ = atomic_write(&p, &bytes);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn is_other_storm_app_foreground() -> bool {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> *mut std::ffi::c_void;
+        fn GetWindowThreadProcessId(hwnd: *mut std::ffi::c_void, lpdw_process_id: *mut u32) -> u32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(dw_desired_access: u32, b_inherit_handle: i32, dw_process_id: u32) -> *mut std::ffi::c_void;
+        fn QueryFullProcessImageNameW(
+            h_process: *mut std::ffi::c_void,
+            dw_flags: u32,
+            lp_exe_name: *mut u16,
+            lpdw_size: *mut u32,
+        ) -> i32;
+        fn CloseHandle(h_object: *mut std::ffi::c_void) -> i32;
+    }
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 || pid == std::process::id() {
+            return false;
+        }
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 || len == 0 {
+            return false;
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        let fname = Path::new(&full)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_uppercase();
+        fname.starts_with("STORM")
+            && !fname.contains("PS4 PKG SENDER")
+            && !fname.contains("PS4_PKG_SENDER")
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_other_storm_app_foreground() -> bool {
+    false
+}
+
+/// DEF-013 live watcher for `%AppData%\STORM\ecosystem_profile.json`.
+#[derive(Default)]
+pub struct ProfileWatcherState {
+    initialized: bool,
+    last_mtime: Option<std::time::SystemTime>,
+    last_len: u64,
+    last_hash: [u8; 32],
+    last_appearance_rev: u64,
+}
+
+impl ProfileWatcherState {
+    pub fn seed(&mut self, path: &Path) {
+        use sha2::{Digest, Sha256};
+        self.initialized = true;
+        if let Ok(meta) = fs::metadata(path) {
+            self.last_mtime = meta.modified().ok();
+            self.last_len = meta.len();
+            if let Ok(bytes) = fs::read(path) {
+                self.last_hash = Sha256::digest(&bytes).into();
+                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                    if let Some(rev) = val.get("appearance_rev").and_then(|v| v.as_u64()) {
+                        self.last_appearance_rev = rev;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn check_external_change(&mut self, path: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
+        self.check_external_change_with_fg(path, is_other_storm_app_foreground)
+    }
+
+    pub fn check_external_change_with_fg<F>(
+        &mut self,
+        path: &Path,
+        other_storm_fg: F,
+    ) -> Option<serde_json::Map<String, serde_json::Value>>
+    where
+        F: FnOnce() -> bool,
+    {
+        use sha2::{Digest, Sha256};
+        if !self.initialized {
+            self.seed(path);
+            return None;
+        }
+        let meta = fs::metadata(path).ok()?;
+        let mtime = meta.modified().ok();
+        let len = meta.len();
+        if mtime == self.last_mtime && len == self.last_len && self.last_hash != [0u8; 32] {
+            return None;
+        }
+        let bytes = fs::read(path).ok()?;
+        let hash: [u8; 32] = Sha256::digest(&bytes).into();
+        self.last_mtime = mtime;
+        self.last_len = len;
+        if hash == self.last_hash {
+            return None;
+        }
+        self.last_hash = hash;
+
+        let txt = std::str::from_utf8(&bytes).ok()?.trim_start_matches('\u{feff}');
+        let obj = serde_json::from_str::<serde_json::Value>(txt).ok()?.as_object()?.clone();
+        let updater = obj
+            .get("updated_by")
+            .or_else(|| obj.get("updatedBy"))
+            .or_else(|| obj.get("source_app"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if updater.eq_ignore_ascii_case(crate::models::APP_NAME)
+            || updater.eq_ignore_ascii_case("STORM_PS4_PKG_SENDER")
+        {
+            if let Some(rev) = obj.get("appearance_rev").and_then(|v| v.as_u64()) {
+                self.last_appearance_rev = self.last_appearance_rev.max(rev);
+            }
+            return None;
+        }
+        if ecosystem_change_source_is_non_user(&obj) {
+            return None;
+        }
+        let is_explicit_user = obj
+            .get("change_source")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().eq_ignore_ascii_case("user_appearance"))
+            .unwrap_or(false);
+        if is_explicit_user {
+            if let Some(rev) = obj.get("appearance_rev").and_then(|v| v.as_u64()) {
+                if rev <= self.last_appearance_rev && self.last_appearance_rev > 0 {
+                    return None;
+                }
+                self.last_appearance_rev = rev;
+            }
+            return Some(obj);
+        }
+        if other_storm_fg() {
+            return Some(obj);
+        }
+        None
     }
 }
 
@@ -417,6 +823,7 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
                 s.language = normalize_setting_lang(&s.language);
                 s.theme = normalize_theme_id(&s.theme);
                 s.accent = normalize_accent_hex(&s.accent);
+                s.glass_blur = s.glass_blur.min(28);
                 let is_legacy_ver = prev_ver.is_empty()
                     || prev_ver.starts_with("1.")
                     || prev_ver.starts_with("2.0")
@@ -458,13 +865,20 @@ pub fn save_settings(paths: &StoragePaths, settings: &AppSettings) -> Result<()>
     let data = serde_json::to_vec_pretty(settings)?;
     atomic_write(&paths.settings_file, &data)?;
     let _ = atomic_write(&paths.settings_bak, &data);
-    sync_ecosystem_profile(paths, settings);
     Ok(())
 }
 
 pub fn append_log(paths: &StoragePaths, level: &str, msg: &str) {
     use std::io::Write;
+    const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
     let file = paths.logs_dir.join("storm_ps4_sender.log");
+    if let Ok(meta) = fs::metadata(&file) {
+        if meta.len() > MAX_LOG_BYTES {
+            let rotated = paths.logs_dir.join("storm_ps4_sender.log.1");
+            let _ = fs::remove_file(&rotated);
+            let _ = fs::rename(&file, &rotated);
+        }
+    }
     let ts = chrono::Local::now().format("%d.%m.%Y %H:%M:%S");
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(file) {
         let _ = writeln!(f, "[{ts}] [{level}] {msg}");
@@ -498,4 +912,94 @@ pub fn find_tool_exe(name: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "storm_storage_test_{tag}_{}_{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn storm_monolith_appearance_sync_and_apply() {
+        let root = temp_test_dir("monolith");
+        let app_root = root.join("STORM PS4 PKG SENDER");
+        let paths = StoragePaths::resolve(Some(&app_root));
+
+        let mut s = AppSettings::default();
+        assert_eq!(s.glass_blur, 18);
+        assert!(s.glass_enabled);
+        assert!(s.dot_grid_enabled);
+
+        s.glass_blur = 24;
+        s.glass_enabled = false;
+        s.dot_grid_enabled = false;
+        sync_ecosystem_profile_user_appearance(&paths, &s);
+
+        let prof_path = ecosystem_profile_path(&paths);
+        let raw = fs::read_to_string(&prof_path).expect("read synced profile");
+        let val: serde_json::Value = serde_json::from_str(&raw).expect("parse profile json");
+        let obj = val.as_object().expect("profile object");
+
+        assert_eq!(obj.get("design_system").and_then(|v| v.as_str()), Some("STORM MONOLITH"));
+        assert_eq!(obj.get("design_system_version").and_then(|v| v.as_str()), Some("4.0.0"));
+        assert_eq!(obj.get("designSystem").and_then(|v| v.as_str()), Some("STORM MONOLITH"));
+        assert_eq!(obj.get("glass_blur").and_then(|v| v.as_u64()), Some(24));
+        assert_eq!(obj.get("glassBlur").and_then(|v| v.as_u64()), Some(24));
+        assert_eq!(obj.get("glass_enabled").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(obj.get("glassEnabled").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(obj.get("dot_grid_enabled").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(obj.get("dotGridEnabled").and_then(|v| v.as_bool()), Some(false));
+
+        let mut target = AppSettings::default();
+        assert!(apply_ecosystem_value(obj, &mut target));
+        assert_eq!(target.glass_blur, 24);
+        assert!(!target.glass_enabled);
+        assert!(!target.dot_grid_enabled);
+
+        // Verify clamping 0..=28 in apply_ecosystem_value
+        let mut clamp_map = serde_json::Map::new();
+        clamp_map.insert("glassBlur".into(), serde_json::Value::from(99));
+        assert!(apply_ecosystem_value(&clamp_map, &mut target));
+        assert_eq!(target.glass_blur, 28);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn atomic_write_overwrites_safely() {
+        let root = temp_test_dir("atomic");
+        let target = root.join("sample.json");
+        atomic_write(&target, b"first").expect("initial write");
+        atomic_write(&target, b"second").expect("overwrite");
+        assert_eq!(fs::read(&target).expect("read target"), b"second");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn append_log_rotates_over_5mb() {
+        let root = temp_test_dir("logrot");
+        let paths = StoragePaths::resolve(Some(&root));
+        let log_file = paths.logs_dir.join("storm_ps4_sender.log");
+        let rotated = paths.logs_dir.join("storm_ps4_sender.log.1");
+
+        let big = vec![b'x'; 5 * 1024 * 1024 + 128];
+        fs::write(&log_file, &big).expect("seed >5MB log");
+
+        append_log(&paths, "INFO", "rotated entry");
+        assert!(rotated.is_file(), "expected rotated .log.1 file");
+        let cur = fs::read_to_string(&log_file).expect("read new log");
+        assert!(cur.contains("rotated entry"));
+        assert!(cur.len() < 1024);
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

@@ -47,9 +47,18 @@ pub fn decode_ps4_error(text_or_code: &str) -> Option<Ps4ErrorInfo> {
         ("CE-37700-7", "FW", "System software too old", "Package requires a higher PS4 firmware version than currently running.", "Run the Backport tool targeting your current PS4 firmware (5.05-14.05)."),
         ("NW-31201-7", "NET", "Cannot connect to server", "PS4 cannot reach PC HTTP server IP/port (firewall or wrong subnet).", "Verify Windows Firewall allows ports 12800-12820 TCP and 12814 UDP and PC/PS4 share one LAN."),
         ("NP-34957-8", "NET", "PSN / server communication failure", "Sony servers unavailable or blocked by DNS.", "Use local GoldHEN/FPKG workflows; update checks use cached metadata."),
-        ("0X80990001", "BGFT", "BGFT insufficient space", "Not enough free disk space on PS4 for BGFT registration.", "Free space (minimum 2x PKG size) before queuing again."),
+        ("0X80990001", "BGFT", "BGFT insufficient space", "Not enough free disk space on PS4 for BGFT registration (or outdated INSTALLER with unreadable statvfs).", "Free space (minimum 2x PKG size) on PS4 or update STORM PS4 PKG INSTALLER to 2.1.4+ with FW 12.52 GoldHEN sandbox escape."),
         ("0X80990004", "BGFT", "BGFT invalid package type or parameter", "Receiver rejected packageType header or malformed URL.", "Retry with STORM transport (12813) and verify filename has no broken URL characters."),
-        ("0X80990015", "BGFT", "BGFT unreachable URL", "PS4 could not download metadata from PC HTTP server URL.", "Check firewall rules, confirm PC LAN IP, and disable VPN while sending."),
+        ("0X80990015", "BGFT", "BGFT unreachable URL", "PS4 could not download metadata from PC HTTP server URL (Windows Firewall or wrong NIC).", "Click Fix Firewall (Public + Private profile=any), verify PC LAN IP matches PS4 subnet (169.254.x.x or 192.168.x.x), and pause VPN."),
+        ("0X8041", "NET", "PS4 libSceHttp / network error", "PS4 failed to connect to PC HTTP server or connection timed out.", "Allow STORM PS4 PKG SENDER in Windows Defender Firewall for Public and Private profiles (ports 8899, 12800-12820)."),
+        ("FIREWALL", "NET", "Windows Firewall blocked PS4 -> PC HTTP", "PS4 accepted /api/install but could not reach PC HTTP server port (common on Direct Ethernet 169.254.x.x Public profile or Portable ZIP).", "Click Fix Windows Firewall in Console Diagnostics to open TCP 8899 / 12800-12820 and UDP 12814 on all profiles (profile=any)."),
+        ("NOT LISTENING", "NET", "PS4 receiver port offline", "No active PKG receiver was reachable on ports 12813, 12801, 12800, or 9090.", "Launch STORM PS4 PKG INSTALLER on PS4 (or enable GoldHEN BinLoader 9090 on FW <= 11.00) and verify IP address."),
+        ("CONNECTION REFUSED", "NET", "Connection refused by PS4", "Target port on PS4 actively refused the TCP connection.", "Verify STORM PS4 PKG INSTALLER is running on PS4 and switch transport to Auto or STORM (12813)."),
+        ("TIMED OUT", "NET", "PS4 connection timed out", "PS4 did not respond within the timeout window.", "Check LAN cable / Wi-Fi link, verify PS4 IP, and make sure console is not in Rest Mode."),
+        ("FW <= 11.00", "FW", "Direct Payload 9090 unsupported on FW >= 11.50", "Binary DirectPackageInstaller payload only works on PS4 FW 5.05-11.00.", "Open STORM PS4 PKG INSTALLER on PS4 and send via STORM (12813) transport."),
+        ("ALREADY INSTALLED", "PKG", "Package already installed on PS4", "Target Title ID is already installed on the console and Overwrite is disabled.", "Enable 'Overwrite installed' in Settings if you want to reinstall this package."),
+        ("0XFFFFFFFF", "BGFT", "PS4 task slot closed or unavailable", "Receiver returned -1 (task already installed, rejected, or installer not initialized).", "Update STORM PS4 PKG INSTALLER to 2.1.4+ and check Console Diagnostics for sandbox / BGFT status."),
+        ("NOT ENOUGH FREE DISK SPACE", "BGFT", "PS4 reported insufficient free space", "Receiver pre-flight storage check reported insufficient free space (or older INSTALLER could not read /user statvfs).", "Free space on PS4 or update STORM PS4 PKG INSTALLER to 2.1.4+."),
     ];
     for (code, cat, title, cause, fix) in table {
         if up.contains(code) {
@@ -158,6 +167,12 @@ pub fn backup_ps4_databases(ip: &str, ftp_port: u16, dest_root: &Path) -> Result
     // Also grab active user's savedata.db if available
     if let Ok(users) = ftp.list_dir("/system_data/priv/home") {
         for u in users.into_iter().filter(|e| e.is_dir) {
+            if u.name.is_empty()
+                || u.name.len() > 32
+                || !u.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                continue;
+            }
             let r = format!("/system_data/priv/home/{}/savedata/savedata.db", u.name);
             let local = out_dir.join(format!("savedata_{}.db", u.name));
             if ftp.download_file(&r, &local).is_ok() {
@@ -317,6 +332,9 @@ pub async fn load_fpkgi_feed(source: &str) -> Result<Vec<FpkgiEntry>> {
         return Err(anyhow!("Enter a FPKGi JSON URL or select a local .json file"));
     }
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        if crate::web::is_ssrf_blocked_async(trimmed).await {
+            return Err(anyhow!("Blocked private/loopback FPKGi URL"));
+        }
         let (st, txt) = crate::services::cf_bypass::smart_fetch_text(trimmed, &[], "", true, 12).await?;
         if st >= 400 {
             return Err(anyhow!("FPKGi HTTP {st} while loading feed"));
@@ -341,8 +359,11 @@ pub fn dump_app_via_ftp(
     include_dlc: bool,
 ) -> Result<(PathBuf, usize, u64)> {
     let tid = title_id.trim().to_ascii_uppercase();
-    if tid.is_empty() {
-        return Err(anyhow!("Title ID is required"));
+    if tid.is_empty()
+        || tid.len() > 32
+        || !tid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(anyhow!("Invalid Title ID"));
     }
     let out = dest_dir.join(format!("DUMP_{tid}"));
     fs::create_dir_all(&out)?;
@@ -612,10 +633,200 @@ pub fn prepare_usb_drive(
     Ok(copied)
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsFirewallStatus {
+    pub supported: bool,
+    pub rules_present: bool,
+    pub exe_allowed: bool,
+    pub http_port_allowed: bool,
+    pub public_profile_covered: bool,
+    pub active_http_port: u16,
+    pub summary: String,
+}
+
+/// Resolve a Windows system binary strictly under `%SystemRoot%\System32` (prevents relative search-order hijacking).
+#[cfg(target_os = "windows")]
+pub fn system32_exe(rel: &str) -> PathBuf {
+    let sys_root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    sys_root.join("System32").join(rel)
+}
+
+/// Decode Windows console tool output (UTF-8 or Russian OEM CP866 fallback).
+pub fn decode_windows_console_output(raw: &[u8]) -> String {
+    if let Ok(s) = std::str::from_utf8(raw) {
+        return s.to_string();
+    }
+    let (decoded, _, _) = encoding_rs::IBM866.decode(raw);
+    decoded.into_owned()
+}
+
+/// Parse `netsh advfirewall firewall show rule name=all dir=in` output (English UTF-8 & Russian OEM CP866).
+pub fn parse_netsh_firewall_output(raw: &[u8], http_port: u16) -> WindowsFirewallStatus {
+    let txt = decode_windows_console_output(raw).to_lowercase();
+    let normalized = txt.replace("\r\n", "\n");
+    let mut exe_allowed = false;
+    let mut http_port_allowed = false;
+    let mut public_ok = false;
+    let port_s = http_port.to_string();
+    for block in normalized.split("\n\n") {
+        let is_storm = block.contains("storm ps4 pkg sender") || block.contains("storm_ps4_pkg_sender");
+        if !is_storm { continue; }
+        let enabled = block.contains("yes") || block.contains("да");
+        let allowed = block.contains("allow") || block.contains("разреш");
+        if !(enabled && allowed) { continue; }
+        let has_pub = block.contains("any") || block.contains("public") || block.contains("общ") || block.contains("любой");
+        if block.contains("storm_ps4_pkg_sender.exe") || block.contains("(in)") {
+            exe_allowed = true;
+            if has_pub { public_ok = true; }
+        }
+        if (!port_s.is_empty() && block.contains(&port_s)) || block.contains("8899") || block.contains("12800-12820") {
+            http_port_allowed = true;
+            if has_pub { public_ok = true; }
+        }
+    }
+    let rules_present = exe_allowed || http_port_allowed;
+    let summary = if rules_present && public_ok {
+        format!("OK (Public + Private, port {http_port})")
+    } else if rules_present {
+        format!("Partial rule found (verify Public profile for Direct Ethernet, port {http_port})")
+    } else {
+        format!("Missing inbound rule for port {http_port} (Portable ZIP / Direct Ethernet Public profile may be blocked)")
+    };
+    WindowsFirewallStatus {
+        supported: true,
+        rules_present,
+        exe_allowed,
+        http_port_allowed,
+        public_profile_covered: public_ok,
+        active_http_port: http_port,
+        summary,
+    }
+}
+
+/// Read-only Windows Defender Firewall check for STORM PS4 PKG SENDER inbound rules (Public + Private).
+pub fn check_windows_firewall_status(http_port: u16) -> WindowsFirewallStatus {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let out = std::process::Command::new(system32_exe("netsh.exe"))
+            .args(["advfirewall", "firewall", "show", "rule", "name=all", "dir=in"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let Ok(o) = out else {
+            return WindowsFirewallStatus {
+                supported: true,
+                rules_present: false,
+                exe_allowed: false,
+                http_port_allowed: false,
+                public_profile_covered: false,
+                active_http_port: http_port,
+                summary: "Unable to query netsh advfirewall".into(),
+            };
+        };
+        return parse_netsh_firewall_output(&o.stdout, http_port);
+    }
+    #[cfg(not(target_os = "windows"))]
+    WindowsFirewallStatus {
+        supported: false,
+        rules_present: true,
+        exe_allowed: true,
+        http_port_allowed: true,
+        public_profile_covered: true,
+        active_http_port: http_port,
+        summary: "N/A".into(),
+    }
+}
+
+/// Build injection-proof elevated PowerShell scripts (`inner_script`, `launcher_script`) for Windows Firewall repair.
+/// The executable path is strictly UTF-8 Base64-encoded (zero quote interpolation, immune to ASCII/Unicode smart quotes)
+/// and all system binaries are pinned to `%SystemRoot%\System32`.
+pub fn build_firewall_repair_scripts(exe: &str, http_port: u16) -> Result<(String, String)> {
+    let trimmed = exe.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c == '\0' || c == '\r' || c == '\n') {
+        return Err(anyhow!("Invalid executable path for firewall rule"));
+    }
+    let port = if http_port > 0 { http_port } else { 8899 };
+    let ports_spec = if port == 8899 || (12800..=12820).contains(&port) {
+        "8899,12800-12820".to_string()
+    } else {
+        format!("{port},8899,12800-12820")
+    };
+    use base64::Engine;
+    let exe_b64 = base64::engine::general_purpose::STANDARD.encode(trimmed.as_bytes());
+    let inner_script = format!(
+        "$ErrorActionPreference = 'Continue'; \
+         $exe = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{exe_b64}')); \
+         $netsh = Join-Path $env:SystemRoot 'System32\\netsh.exe'; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER (in)' | Out-Null; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER (out)' | Out-Null; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER HTTP' | Out-Null; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER UDP Discovery (in)' | Out-Null; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER UDP Discovery (out)' | Out-Null; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER Remote Play (UDP)' | Out-Null; \
+         & $netsh advfirewall firewall delete rule name='STORM PS4 PKG SENDER Remote Play (TCP)' | Out-Null; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER (in)' dir=in action=allow profile=any program=\"$exe\" enable=yes; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER (out)' dir=out action=allow profile=any program=\"$exe\" enable=yes; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER HTTP' dir=in action=allow profile=any protocol=TCP localport={ports_spec} enable=yes; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER UDP Discovery (in)' dir=in action=allow profile=any protocol=UDP localport=12814 enable=yes; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER UDP Discovery (out)' dir=out action=allow profile=any protocol=UDP remoteport=12814 enable=yes; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER Remote Play (UDP)' dir=in action=allow profile=any protocol=UDP localport=987,9295-9297 enable=yes; \
+         & $netsh advfirewall firewall add rule name='STORM PS4 PKG SENDER Remote Play (TCP)' dir=in action=allow profile=any protocol=TCP localport=9295 enable=yes"
+    );
+    let inner_utf16: Vec<u8> = inner_script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let inner_b64 = base64::engine::general_purpose::STANDARD.encode(inner_utf16);
+    let launcher_script = format!(
+        "$ErrorActionPreference = 'Stop'; \
+         $ps = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'; \
+         $p = Start-Process -FilePath $ps -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','{inner_b64}'); \
+         if ($null -eq $p -or $p.ExitCode -ne 0) {{ exit 1 }}"
+    );
+    Ok((inner_script, launcher_script))
+}
+
+/// Trigger one-click elevated UAC `netsh advfirewall` repair (covers Portable ZIP & Direct Ethernet Public profile).
+pub fn repair_windows_firewall_rules(http_port: u16) -> Result<String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let port = if http_port > 0 { http_port } else { 8899 };
+        let ports_spec = if port == 8899 || (12800..=12820).contains(&port) {
+            "8899,12800-12820".to_string()
+        } else {
+            format!("{port},8899,12800-12820")
+        };
+        let (_inner, launcher_script) = build_firewall_repair_scripts(&exe, port)?;
+        use base64::Engine;
+        let launcher_utf16: Vec<u8> = launcher_script.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let launcher_b64 = base64::engine::general_purpose::STANDARD.encode(launcher_utf16);
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let status = std::process::Command::new(system32_exe(r"WindowsPowerShell\v1.0\powershell.exe"))
+            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", &launcher_b64])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()?;
+        if !status.success() {
+            return Err(anyhow!("Firewall repair cancelled or UAC declined"));
+        }
+        return Ok(format!("Windows Firewall rules updated (profile=any, TCP {ports_spec}, UDP 12814, Remote Play)"));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = http_port;
+        Err(anyhow!("Windows Firewall repair is supported on Windows desktop only"))
+    }
+}
+
 pub fn sleep_host_pc() -> Result<()> {
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = std::process::Command::new("rundll32.exe");
+        let mut cmd = std::process::Command::new(system32_exe("rundll32.exe"));
         cmd.args(["powrprof.dll,SetSuspendState", "0,1,0"]);
         let _ = cmd.spawn()?;
         return Ok(());

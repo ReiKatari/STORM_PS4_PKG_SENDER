@@ -31,14 +31,24 @@ class StormBackgroundService : Service() {
     private val poller = object : Runnable {
         override fun run() {
             val count = runCatching { RustCore.getActiveTaskCount() }.getOrDefault(0)
+            if (count <= 0) {
+                // Release dataSync FGS quota cleanly when idle (Android 15/16 6h limit)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return
+            }
             val label = runCatching { RustCore.getActiveTaskLabel() }.getOrDefault("")
-            val text = if (count > 0) "Active ($count): $label" else "Ready in background"
+            val text = if (label.isNotBlank()) label else "STORM PS4 PKG SENDER ($count)"
             if (text != lastNotifText) {
                 lastNotifText = text
-                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.notify(NOTIF_ID, buildNotification(text))
+                val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (canNotify) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.notify(NOTIF_ID, buildNotification(text))
+                }
             }
-            handler.postDelayed(this, if (count > 0) 1500 else 4000)
+            handler.postDelayed(this, 1500)
         }
     }
 
@@ -48,7 +58,7 @@ class StormBackgroundService : Service() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "STORM:Ps4SenderBg").apply {
             setReferenceCounted(false)
-            acquire(6 * 60 * 60 * 1000L)
+            acquire(2 * 60 * 60 * 1000L)
         }
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val wifiMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -61,22 +71,19 @@ class StormBackgroundService : Service() {
             setReferenceCounted(false)
             acquire()
         }
-        multicastLock = wm.createMulticastLock("STORM:Ps4Discovery").apply {
-            setReferenceCounted(false)
-            acquire()
-        }
-        lastNotifText = "Running in background"
+        lastNotifText = "STORM PS4 PKG SENDER"
         startForeground(NOTIF_ID, buildNotification(lastNotifText))
-        handler.post(poller)
+        handler.postDelayed(poller, 1500)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACT_STOP) {
+            runCatching { RustCore.cancelAllTasks() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     // Android 15/16 (targetSdk 36) dataSync FGS timeout compliance: stop cleanly instead of crashing

@@ -25,15 +25,6 @@ pub const GOLDHEN_API_URL: &str = "https://api.github.com/repos/GoldHEN/GoldHEN/
 pub const GOLDHEN_REPO_URL: &str = "https://github.com/GoldHEN/GoldHEN/releases";
 pub const SISTRO_OFFICIAL_KOFI_URL: &str = "https://ko-fi.com/sistro/shop";
 
-const ALLOWED_DOWNLOAD_PREFIXES: &[&str] = &[
-    "https://ko-fi.com/",
-    "https://storage.ko-fi.com/",
-    "https://cdn.ko-fi.com/",
-    "https://github.com/GoldHEN/GoldHEN/releases/download/",
-    "https://objects.githubusercontent.com/",
-    "https://release-assets.githubusercontent.com/",
-];
-
 const CACHE_TTL_SEC: u64 = 1800;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,8 +67,41 @@ pub struct GoldHenDownloadResult {
 }
 
 pub fn is_official_goldhen_url(url: &str) -> bool {
-    let trimmed = url.trim();
-    ALLOWED_DOWNLOAD_PREFIXES.iter().any(|p| trimmed.starts_with(p))
+    let raw = url.trim();
+    if raw.contains("..") || raw.contains('\\') || raw.contains('@') || raw.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(raw) else { return false; };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    let Some(host) = u.host_str() else { return false; };
+    let h = host.to_ascii_lowercase();
+    let path = u.path();
+    match h.as_str() {
+        "ko-fi.com" | "storage.ko-fi.com" | "cdn.ko-fi.com" => path.starts_with('/'),
+        "github.com" => path.starts_with("/GoldHEN/GoldHEN/releases/download/"),
+        _ => false,
+    }
+}
+
+pub fn is_official_goldhen_redirect_url(url: &str) -> bool {
+    if is_official_goldhen_url(url) {
+        return true;
+    }
+    let raw = url.trim();
+    if raw.contains("..") || raw.contains('\\') || raw.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(raw) else { return false; };
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    let Some(host) = u.host_str() else { return false; };
+    matches!(
+        host.to_ascii_lowercase().as_str(),
+        "objects.githubusercontent.com" | "release-assets.githubusercontent.com"
+    )
 }
 
 fn clean_ver(s: &str) -> String {
@@ -86,7 +110,15 @@ fn clean_ver(s: &str) -> String {
 
 fn format_iso_to_ddmmyyyy(iso: &str) -> String {
     let s = iso.trim();
-    if s.len() >= 10 && s.as_bytes()[4] == b'-' && s.as_bytes()[7] == b'-' {
+    if s.len() >= 10
+        && s.is_char_boundary(4)
+        && s.is_char_boundary(5)
+        && s.is_char_boundary(7)
+        && s.is_char_boundary(8)
+        && s.is_char_boundary(10)
+        && s.as_bytes()[4] == b'-'
+        && s.as_bytes()[7] == b'-'
+    {
         return format!("{}.{}.{}", &s[8..10], &s[5..7], &s[0..4]);
     }
     s.to_string()
@@ -480,7 +512,7 @@ pub async fn download_and_extract_goldhen(
             let u = attempt.url().as_str();
             if attempt.previous().len() > 5 {
                 attempt.error("Too many redirects")
-            } else if is_official_goldhen_url(u) {
+            } else if is_official_goldhen_redirect_url(u) {
                 attempt.follow()
             } else {
                 attempt.error("Redirect outside official GoldHEN hosts blocked")

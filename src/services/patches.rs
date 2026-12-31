@@ -200,9 +200,27 @@ pub async fn fetch_official_patch(
         }
     }
 
-    // Strictly scoped TLS bypass ONLY for Sony's self-signed Orbis update CDN
+    // Strictly scoped TLS bypass + redirect pin ONLY for Sony's self-signed Orbis update CDN
+    let sony_redirect = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("Too many redirects");
+        }
+        let u = attempt.url();
+        let ok = matches!(u.scheme(), "https" | "http")
+            && u.host_str()
+                .map(|h| {
+                    let low = h.to_ascii_lowercase();
+                    low == "playstation.net" || low.ends_with(".playstation.net")
+                })
+                .unwrap_or(false);
+        if !ok {
+            return attempt.error("Blocked off-domain redirect from Sony Orbis CDN");
+        }
+        attempt.follow()
+    });
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(6))
+        .redirect(sony_redirect)
         .danger_accept_invalid_certs(true)
         .user_agent("Mozilla/5.0 (PlayStation 4)")
         .build()?;
@@ -219,10 +237,22 @@ pub async fn fetch_official_patch(
     let mut parsed = parse_sony_ver_xml(&tid, &body);
     if let Some(ref mut info) = parsed {
         if !info.changeinfo_url.is_empty() {
-            if let Ok(cr) = client.get(&info.changeinfo_url).send().await {
-                if cr.status().is_success() {
-                    if let Ok(cxml) = cr.text().await {
-                        info.changelog = parse_changeinfo_xml(&cxml);
+            let is_sony_cdn = url::Url::parse(&info.changeinfo_url)
+                .ok()
+                .and_then(|u| {
+                    if u.scheme() != "https" && u.scheme() != "http" {
+                        return None;
+                    }
+                    let h = u.host_str()?.to_ascii_lowercase();
+                    Some(h == "playstation.net" || h.ends_with(".playstation.net"))
+                })
+                .unwrap_or(false);
+            if is_sony_cdn {
+                if let Ok(cr) = client.get(&info.changeinfo_url).send().await {
+                    if cr.status().is_success() {
+                        if let Ok(cxml) = cr.text().await {
+                            info.changelog = parse_changeinfo_xml(&cxml);
+                        }
                     }
                 }
             }

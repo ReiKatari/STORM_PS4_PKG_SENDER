@@ -90,6 +90,9 @@ impl HostBridge for AndroidHostBridge {
     fn show_in_folder(&self, path: String) {
         self.emit("action", json!({ "action": "sharePath", "path": path }));
     }
+    fn open_path(&self, path: String) {
+        self.emit("action", json!({ "action": "openPath", "path": path }));
+    }
 }
 
 fn jstr(env: &mut JNIEnv, s: JString) -> String {
@@ -107,17 +110,33 @@ pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_startServer(
     let lang = jstr(&mut env, os_lang);
 
     let handle = SERVER.get_or_init(|| {
-        let rt = Arc::new(tokio::runtime::Runtime::new().expect("tokio runtime"));
+        let rt = Arc::new(tokio::runtime::Runtime::new().unwrap_or_else(|_| {
+            tokio::runtime::Builder::new_current_thread().enable_all().build().expect("fallback rt")
+        }));
         let (events_tx, _) = broadcast::channel::<String>(256);
         let (port, token, web_state) = web::start_server(rt.clone(), events_tx.clone());
-        let paths = StoragePaths::resolve(Some(&PathBuf::from(&ddir)));
+        let data_root = PathBuf::from(&ddir);
+        crate::storage::init_secret_key_dir(&data_root);
+        let paths = StoragePaths::resolve(Some(&data_root));
         let host: Arc<dyn HostBridge> = Arc::new(AndroidHostBridge { events_tx });
         let ctrl = AppController::new(paths, Some(&lang), host, rt);
         *web_state.ctrl.lock().unwrap_or_else(|e| e.into_inner()) = Some(ctrl.clone());
         AndroidHandle { endpoint: format!("{port}:{token}"), ctrl }
     });
 
-    env.new_string(&handle.endpoint).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    env.new_string(&handle.endpoint)
+        .or_else(|_| env.new_string(""))
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_cancelAllTasks(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    let Some(h) = SERVER.get() else { return; };
+    let _ = h.ctrl.cancel_all_tasks();
 }
 
 #[no_mangle]
@@ -229,5 +248,8 @@ pub extern "system" fn Java_com_storm_ps4pkgsender_RustCore_getActiveTaskLabel(
     _class: JClass,
 ) -> jstring {
     let label = SERVER.get().map(|h| h.ctrl.active_summary().1).unwrap_or_default();
-    env.new_string(&label).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+    env.new_string(&label)
+        .or_else(|_| env.new_string(""))
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }

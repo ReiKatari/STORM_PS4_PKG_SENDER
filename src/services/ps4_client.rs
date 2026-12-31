@@ -9,16 +9,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::Semaphore;
 
 use crate::models::{ConsoleProfile, InstalledAppInfo, StorageVolumeInfo, UDP_DISCOVERY_PORT};
 use crate::services::ftp_client::FtpClient;
-use crate::services::http_pkg_server::local_lan_ip_for;
+use crate::services::http_pkg_server::{list_local_ipv4_addrs, local_lan_ip_for};
 use crate::services::pkg::SfoDocument;
 use crate::storage::find_tool_exe;
 
@@ -47,6 +46,31 @@ pub struct DiscoveredConsole {
     pub default_volume: String,
     pub volumes: Vec<StorageVolumeInfo>,
     pub latency_ms: u64,
+    #[serde(default)]
+    pub has_graphics: Option<bool>,
+    #[serde(default)]
+    pub graphics_error: i32,
+    #[serde(default)]
+    pub first_flip_done: Option<bool>,
+    #[serde(default)]
+    pub installer_initialized: Option<bool>,
+    #[serde(default)]
+    pub jailbreak_method: String,
+    #[serde(default)]
+    pub sandboxed: Option<bool>,
+    #[serde(default)]
+    pub storage_readable: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Ps4ReachabilityProbe {
+    pub supported: bool,
+    pub reachable: bool,
+    pub http_code: i32,
+    pub rtt_ms: i32,
+    pub error: i32,
+    pub target_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,11 +91,68 @@ pub struct PortDiagnostics {
     pub firmware: String,
     pub hen: String,
     pub version: String,
+    pub pc_lan_ip: String,
+    pub pc_http_port: u16,
+    pub has_graphics: Option<bool>,
+    pub graphics_error: i32,
+    pub first_flip_done: Option<bool>,
+    pub installer_initialized: Option<bool>,
+    pub jailbreak_method: String,
+    pub sandboxed: Option<bool>,
+    pub storage_readable: Option<bool>,
+    pub ps4_to_pc_probe: Ps4ReachabilityProbe,
+}
+
+pub fn validate_ps4_ip(ip: &str) -> Result<std::net::IpAddr> {
+    let parsed = ip
+        .trim()
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| anyhow!("Invalid PS4 IP address: {ip}"))?;
+    let check_ip = match parsed {
+        std::net::IpAddr::V6(v6) => v6
+            .to_ipv4_mapped()
+            .map(std::net::IpAddr::V4)
+            .unwrap_or(std::net::IpAddr::V6(v6)),
+        other => other,
+    };
+    if check_ip.is_unspecified() || check_ip.is_loopback() || check_ip.is_multicast() {
+        return Err(anyhow!("Blocked disallowed PS4 IP address: {ip}"));
+    }
+    match check_ip {
+        std::net::IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            if oct == [169, 254, 169, 254] {
+                return Err(anyhow!("Blocked cloud metadata IP address: {ip}"));
+            }
+            let is_rfc1918 = oct[0] == 10
+                || (oct[0] == 172 && (16..=31).contains(&oct[1]))
+                || (oct[0] == 192 && oct[1] == 168);
+            let is_link_local = oct[0] == 169 && oct[1] == 254;
+            let is_cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
+            if !is_rfc1918 && !is_link_local && !is_cgnat {
+                return Err(anyhow!(
+                    "Blocked non-LAN PS4 IP address (only private/link-local/CGNAT allowed): {ip}"
+                ));
+            }
+        }
+        std::net::IpAddr::V6(v6) => {
+            let seg0 = v6.segments()[0];
+            let is_ula = (seg0 & 0xfe00) == 0xfc00;
+            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+            if !is_ula && !is_link_local {
+                return Err(anyhow!(
+                    "Blocked non-LAN PS4 IPv6 address (only ULA/link-local allowed): {ip}"
+                ));
+            }
+        }
+    }
+    Ok(parsed)
 }
 
 pub async fn tcp_open(ip: &str, port: u16, timeout_ms: u64) -> bool {
     if port == 0 { return false; }
-    let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() else { return false };
+    let Ok(parsed_ip) = validate_ps4_ip(ip) else { return false; };
+    let addr = SocketAddr::new(parsed_ip, port);
     tokio::time::timeout(Duration::from_millis(timeout_ms), TcpStream::connect(addr))
         .await
         .map(|r| r.is_ok())
@@ -134,6 +215,13 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
     let mut soc_temp_c = -1i32;
     let mut default_volume = String::new();
     let mut volumes = Vec::<StorageVolumeInfo>::new();
+    let mut has_graphics = None;
+    let mut graphics_error = 0i32;
+    let mut first_flip_done = None;
+    let mut installer_initialized = None;
+    let mut jailbreak_method = String::new();
+    let mut sandboxed = None;
+    let mut storage_readable = None;
 
     let client = http_client(3);
     let info_port = if mp > 0 && sc && mp != 9090 && mp != 2121 {
@@ -149,6 +237,7 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
     };
 
     if let Some(port) = info_port {
+        if validate_ps4_ip(ip).is_ok() {
         if let Ok(resp) = client.get(format!("http://{ip}:{port}/api/discover")).send().await {
             if let Ok(v) = resp.json::<Value>().await {
                 if v.get("app").is_some() || v.get("service").is_some() {
@@ -159,14 +248,35 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
                     cpu_temp_c = v.get("cpuTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
                     soc_temp_c = v.get("socTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32;
                     default_volume = v.get("defaultVolume").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    has_graphics = v.get("hasGraphics").and_then(|x| x.as_bool());
+                    graphics_error = v.get("graphicsError").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+                    first_flip_done = v.get("firstFlipDone").and_then(|x| x.as_bool());
+                    installer_initialized = v.get("installerInitialized").and_then(|x| x.as_bool());
+                    jailbreak_method = v.get("jailbreakMethod").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                    sandboxed = v.get("sandboxed").and_then(|x| x.as_bool());
+                    storage_readable = v.get("storageReadable").and_then(|x| x.as_bool());
                     if let Some(arr) = v.get("volumes").and_then(|x| x.as_array()) {
                         for vol in arr {
+                            let id = vol.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            let path = vol.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                            let tb = vol.get("totalBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                            let fb = vol.get("freeBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                            let ub = vol.get("usedBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                            let name = vol
+                                .get("name")
+                                .and_then(|x| x.as_str())
+                                .filter(|s| !s.is_empty())
+                                .map(|s| s.to_string())
+                                .unwrap_or_else(|| if !id.is_empty() { id.clone() } else { path.clone() });
                             volumes.push(StorageVolumeInfo {
-                                id: vol.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                                path: vol.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                                total_bytes: vol.get("totalBytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                                free_bytes: vol.get("freeBytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                                used_bytes: vol.get("usedBytes").and_then(|x| x.as_u64()).unwrap_or(0),
+                                id,
+                                path,
+                                name,
+                                total_bytes: tb,
+                                free_bytes: fb,
+                                used_bytes: ub,
+                                free_gb: ((fb as f64 / 1073741824.0) * 10.0).round() / 10.0,
+                                total_gb: ((tb as f64 / 1073741824.0) * 10.0).round() / 10.0,
                             });
                         }
                     }
@@ -196,6 +306,7 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
             }
         }
     }
+    }
 
     DiscoveredConsole {
         ip: ip.to_string(),
@@ -218,74 +329,166 @@ pub async fn probe_console_with_port(ip: &str, manual_port: Option<u16>) -> Disc
         default_volume,
         volumes,
         latency_ms,
+        has_graphics,
+        graphics_error,
+        first_flip_done,
+        installer_initialized,
+        jailbreak_method,
+        sandboxed,
+        storage_readable,
     }
 }
 
-/// Discover PS4 consoles via instant UDP 12814 beacon + parallel /24 LAN scan.
-pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
-    let mut found_ips = std::collections::HashSet::<String>::new();
-    let mut results = Vec::<DiscoveredConsole>::new();
-
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0").await {
-        let _ = sock.set_broadcast(true);
-        let msg = b"STORM_PS4_DISCOVER";
-        let _ = sock.send_to(msg, format!("255.255.255.255:{UDP_DISCOVERY_PORT}")).await;
-        if let Ok(local_ip) = local_ip_address::local_ip() {
-            let s = local_ip.to_string();
-            if let Some(pos) = s.rfind('.') {
-                let subnet_bcast = format!("{}.255:{UDP_DISCOVERY_PORT}", &s[..pos]);
-                let _ = sock.send_to(msg, subnet_bcast).await;
-            }
-        }
-        let mut buf = [0u8; 2048];
-        let deadline = Instant::now() + Duration::from_millis(650);
-        while Instant::now() < deadline {
-            let rem = deadline.saturating_duration_since(Instant::now());
-            match tokio::time::timeout(rem, sock.recv_from(&mut buf)).await {
-                Ok(Ok((n, src))) => {
-                    let ip = src.ip().to_string();
-                    if found_ips.insert(ip.clone()) {
-                        if let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) {
-                            let pa = v.get("ports_active");
-                            let storm_on = pa.and_then(|x| x.get("storm")).and_then(|x| x.as_bool()).unwrap_or(true);
-                            let rpi_on = pa.and_then(|x| x.get("rpi")).and_then(|x| x.as_bool()).unwrap_or(true);
-                            let pf_on = pa.and_then(|x| x.get("pkgflow")).and_then(|x| x.as_bool()).unwrap_or(true);
-                            let fb = v.pointer("/storage/freeBytes").and_then(|x| x.as_u64()).unwrap_or(0);
-                            let tb = v.pointer("/storage/totalBytes").and_then(|x| x.as_u64()).unwrap_or(0);
-                            results.push(DiscoveredConsole {
-                                ip,
-                                storm_active: storm_on,
-                                rpi_active: rpi_on,
-                                pkgflow_active: pf_on,
-                                ftp_active: false,
-                                payload_active: false,
-                                custom_port_active: false,
-                                best_port: if storm_on { 12813 } else if pf_on { 12801 } else { 12800 },
-                                best_transport: if storm_on { "storm" } else if pf_on { "pkgflow" } else { "rpi" }.into(),
-                                model: v.get("model").and_then(|x| x.as_str()).unwrap_or("PS4").into(),
-                                firmware: v.get("firmware").and_then(|x| x.as_str()).unwrap_or("").into(),
-                                hen: v.get("hen").and_then(|x| x.as_str()).unwrap_or("GoldHEN").into(),
-                                version: v.get("version").and_then(|x| x.as_str()).unwrap_or("").into(),
-                                storage_free_gb: ((fb as f64 / 1073741824.0) * 10.0).round() / 10.0,
-                                storage_total_gb: ((tb as f64 / 1073741824.0) * 10.0).round() / 10.0,
-                                cpu_temp_c: v.get("cpuTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
-                                soc_temp_c: v.get("socTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
-                                default_volume: v.get("defaultVolume").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                                volumes: v.get("volumes").and_then(|x| x.as_array()).map(|arr| {
-                                    arr.iter().map(|vol| StorageVolumeInfo {
-                                        id: vol.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                                        path: vol.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                                        total_bytes: vol.get("totalBytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                                        free_bytes: vol.get("freeBytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                                        used_bytes: vol.get("usedBytes").and_then(|x| x.as_u64()).unwrap_or(0),
-                                    }).collect()
-                                }).unwrap_or_default(),
-                                latency_ms: 1,
-                            });
+fn parse_arp_neighbor_ips() -> Vec<String> {
+    #[allow(unused_mut)]
+    let mut out = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if let Ok(o) = std::process::Command::new(crate::services::ps4_tools::system32_exe("arp.exe"))
+            .arg("-a")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let txt = String::from_utf8_lossy(&o.stdout);
+            for line in txt.lines() {
+                let first = line.split_whitespace().next().unwrap_or("");
+                if let Ok(v4) = first.parse::<std::net::Ipv4Addr>() {
+                    let oct = v4.octets();
+                    let is_lan_or_apipa = oct[0] == 10
+                        || (oct[0] == 172 && (16..=31).contains(&oct[1]))
+                        || (oct[0] == 192 && oct[1] == 168)
+                        || (oct[0] == 169 && oct[1] == 254);
+                    if is_lan_or_apipa && oct[3] != 0 && oct[3] != 255 {
+                        let s = v4.to_string();
+                        if !out.contains(&s) {
+                            out.push(s);
                         }
                     }
                 }
-                _ => break,
+            }
+        }
+    }
+    out
+}
+
+/// Discover PS4 consoles via multi-NIC UDP 12814 beacons (including Direct Ethernet 169.254.x.x),
+/// ARP neighbor probing, and parallel LAN scan across all active interfaces.
+pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
+    let mut found_ips = std::collections::HashSet::<String>::new();
+    let mut results = Vec::<DiscoveredConsole>::new();
+    let local_v4s = list_local_ipv4_addrs();
+    let local_ip_strs: std::collections::HashSet<String> = local_v4s.iter().map(|i| i.to_string()).collect();
+
+    // 1. Multi-NIC UDP 12814 discovery beacon (bind one socket per NIC + wildcard 0.0.0.0)
+    let mut udp_tasks = Vec::new();
+    let mut bind_ips: Vec<(String, Vec<String>)> = vec![(
+        "0.0.0.0:0".to_string(),
+        vec![format!("255.255.255.255:{UDP_DISCOVERY_PORT}")],
+    )];
+    for v4 in &local_v4s {
+        let o = v4.octets();
+        let mut targets = vec![format!("255.255.255.255:{UDP_DISCOVERY_PORT}")];
+        if o[0] == 169 && o[1] == 254 {
+            targets.push(format!("169.254.255.255:{UDP_DISCOVERY_PORT}"));
+            targets.push(format!("{}.{}.{}.255:{UDP_DISCOVERY_PORT}", o[0], o[1], o[2]));
+        } else {
+            targets.push(format!("{}.{}.{}.255:{UDP_DISCOVERY_PORT}", o[0], o[1], o[2]));
+        }
+        bind_ips.push((format!("{v4}:0"), targets));
+    }
+
+    for (bind_addr, targets) in bind_ips {
+        udp_tasks.push(tokio::spawn(async move {
+            let mut hits = Vec::<(String, Value)>::new();
+            let Ok(sock) = UdpSocket::bind(&bind_addr).await else { return hits; };
+            let _ = sock.set_broadcast(true);
+            let msg = b"STORM_PS4_DISCOVER";
+            for t in &targets {
+                let _ = sock.send_to(msg, t).await;
+            }
+            let mut buf = [0u8; 4096];
+            let deadline = Instant::now() + Duration::from_millis(650);
+            while Instant::now() < deadline {
+                let rem = deadline.saturating_duration_since(Instant::now());
+                match tokio::time::timeout(rem, sock.recv_from(&mut buf)).await {
+                    Ok(Ok((n, src))) => {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) {
+                            hits.push((src.ip().to_string(), v));
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            hits
+        }));
+    }
+
+    for ut in udp_tasks {
+        if let Ok(hits) = ut.await {
+            for (ip, v) in hits {
+                if found_ips.insert(ip.clone()) {
+                    let pa = v.get("ports_active");
+                    let storm_on = pa.and_then(|x| x.get("storm")).and_then(|x| x.as_bool()).unwrap_or(true);
+                    let rpi_on = pa.and_then(|x| x.get("rpi")).and_then(|x| x.as_bool()).unwrap_or(true);
+                    let pf_on = pa.and_then(|x| x.get("pkgflow")).and_then(|x| x.as_bool()).unwrap_or(true);
+                    let fb = v.pointer("/storage/freeBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let tb = v.pointer("/storage/totalBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                    results.push(DiscoveredConsole {
+                        ip,
+                        storm_active: storm_on,
+                        rpi_active: rpi_on,
+                        pkgflow_active: pf_on,
+                        ftp_active: false,
+                        payload_active: false,
+                        custom_port_active: false,
+                        best_port: if storm_on { 12813 } else if pf_on { 12801 } else { 12800 },
+                        best_transport: if storm_on { "storm" } else if pf_on { "pkgflow" } else { "rpi" }.into(),
+                        model: v.get("model").and_then(|x| x.as_str()).unwrap_or("PS4").into(),
+                        firmware: v.get("firmware").and_then(|x| x.as_str()).unwrap_or("").into(),
+                        hen: v.get("hen").and_then(|x| x.as_str()).unwrap_or("GoldHEN").into(),
+                        version: v.get("version").and_then(|x| x.as_str()).unwrap_or("").into(),
+                        storage_free_gb: ((fb as f64 / 1073741824.0) * 10.0).round() / 10.0,
+                        storage_total_gb: ((tb as f64 / 1073741824.0) * 10.0).round() / 10.0,
+                        cpu_temp_c: v.get("cpuTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
+                        soc_temp_c: v.get("socTempC").and_then(|x| x.as_i64()).unwrap_or(-1) as i32,
+                        default_volume: v.get("defaultVolume").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                        volumes: v.get("volumes").and_then(|x| x.as_array()).map(|arr| {
+                            arr.iter().map(|vol| {
+                                let id = vol.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let path = vol.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                                let tb = vol.get("totalBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                                let fb = vol.get("freeBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                                let ub = vol.get("usedBytes").and_then(|x| x.as_u64()).unwrap_or(0);
+                                let name = vol
+                                    .get("name")
+                                    .and_then(|x| x.as_str())
+                                    .filter(|s| !s.is_empty())
+                                    .map(|s| s.to_string())
+                                    .unwrap_or_else(|| if !id.is_empty() { id.clone() } else { path.clone() });
+                                StorageVolumeInfo {
+                                    id,
+                                    path,
+                                    name,
+                                    total_bytes: tb,
+                                    free_bytes: fb,
+                                    used_bytes: ub,
+                                    free_gb: ((fb as f64 / 1073741824.0) * 10.0).round() / 10.0,
+                                    total_gb: ((tb as f64 / 1073741824.0) * 10.0).round() / 10.0,
+                                }
+                            }).collect()
+                        }).unwrap_or_default(),
+                        latency_ms: 1,
+                        has_graphics: v.get("hasGraphics").and_then(|x| x.as_bool()),
+                        graphics_error: v.get("graphicsError").and_then(|x| x.as_i64()).unwrap_or(0) as i32,
+                        first_flip_done: v.get("firstFlipDone").and_then(|x| x.as_bool()),
+                        installer_initialized: v.get("installerInitialized").and_then(|x| x.as_bool()),
+                        jailbreak_method: v.get("jailbreakMethod").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                        sandboxed: v.get("sandboxed").and_then(|x| x.as_bool()),
+                        storage_readable: v.get("storageReadable").and_then(|x| x.as_bool()),
+                    });
+                }
             }
         }
     }
@@ -296,47 +499,69 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
         c.payload_active = p;
     }
 
-    if let Ok(local_ip) = local_ip_address::local_ip() {
-        let s = local_ip.to_string();
-        if let Some(pos) = s.rfind('.') {
-            let prefix = s[..pos].to_string();
-            let sem = Arc::new(Semaphore::new(64));
-            let mut tasks = Vec::new();
-            for host in 1..=254u8 {
-                let ip = format!("{prefix}.{host}");
-                if ip == s || found_ips.contains(&ip) { continue; }
-                let sem = sem.clone();
-                tasks.push(tokio::spawn(async move {
-                    let _p = sem.acquire().await.ok()?;
-                    let (s13, s01, s00, s21, s90) = tokio::join!(
-                        tcp_open(&ip, 12813, 300),
-                        tcp_open(&ip, 12801, 300),
-                        tcp_open(&ip, 12800, 300),
-                        tcp_open(&ip, 2121, 300),
-                        tcp_open(&ip, 9090, 300),
-                    );
-                    if !(s13 || s01 || s00 || s90) {
-                        if s21 {
-                            let ip_c = ip.clone();
-                            let banner = tokio::task::spawn_blocking(move || FtpClient::probe_banner(&ip_c, 2121))
-                                .await.ok().flatten();
-                            let is_ps4 = banner.as_deref().map(|b| {
-                                let bl = b.to_ascii_lowercase();
-                                bl.contains("goldhen") || bl.contains("ps4") || bl.contains("orbis")
-                            }).unwrap_or(false);
-                            if !is_ps4 { return None; }
-                        } else {
-                            return None;
-                        }
-                    }
-                    Some(probe_console(&ip).await)
-                }));
+    // 2. Build candidate IP list: ARP neighbors (covers Direct Ethernet 169.254.x.y instantly!) + all non-APIPA /24 subnets
+    let mut candidate_ips = Vec::<String>::new();
+    let mut seen_cand = std::collections::HashSet::<String>::new();
+    let arp_ips = tokio::task::spawn_blocking(parse_arp_neighbor_ips).await.unwrap_or_default();
+    for ip in arp_ips {
+        if !local_ip_strs.contains(&ip) && !found_ips.contains(&ip) && seen_cand.insert(ip.clone()) {
+            candidate_ips.push(ip);
+        }
+    }
+    let mut scanned_prefixes = std::collections::HashSet::<String>::new();
+    for v4 in &local_v4s {
+        let o = v4.octets();
+        // Skip /16 APIPA brute-force (already covered by UDP 169.254.255.255 + ARP table above!)
+        if o[0] == 169 && o[1] == 254 {
+            continue;
+        }
+        let prefix = format!("{}.{}.{}", o[0], o[1], o[2]);
+        if !scanned_prefixes.insert(prefix.clone()) {
+            continue;
+        }
+        for host in 1..=254u8 {
+            let ip = format!("{prefix}.{host}");
+            if !local_ip_strs.contains(&ip) && !found_ips.contains(&ip) && seen_cand.insert(ip.clone()) {
+                candidate_ips.push(ip);
             }
-            for t in tasks {
-                if let Ok(Some(c)) = t.await {
-                    if found_ips.insert(c.ip.clone()) {
-                        results.push(c);
+        }
+    }
+
+    if !candidate_ips.is_empty() {
+        let sem = Arc::new(Semaphore::new(64));
+        let mut tasks = Vec::with_capacity(candidate_ips.len());
+        for ip in candidate_ips {
+            let sem = sem.clone();
+            tasks.push(tokio::spawn(async move {
+                let _p = sem.acquire().await.ok()?;
+                let (s13, s01, s00, s21, s90) = tokio::join!(
+                    tcp_open(&ip, 12813, 300),
+                    tcp_open(&ip, 12801, 300),
+                    tcp_open(&ip, 12800, 300),
+                    tcp_open(&ip, 2121, 300),
+                    tcp_open(&ip, 9090, 300),
+                );
+                if !(s13 || s01 || s00 || s90) {
+                    if s21 {
+                        let ip_c = ip.clone();
+                        let banner = tokio::task::spawn_blocking(move || FtpClient::probe_banner(&ip_c, 2121))
+                            .await.ok().flatten();
+                        let is_ps4 = banner.as_deref().map(|b| {
+                            let bl = b.to_ascii_lowercase();
+                            bl.contains("goldhen") || bl.contains("ps4") || bl.contains("orbis")
+                        }).unwrap_or(false);
+                        if !is_ps4 { return None; }
+                    } else {
+                        return None;
                     }
+                }
+                Some(probe_console(&ip).await)
+            }));
+        }
+        for t in tasks {
+            if let Ok(Some(c)) = t.await {
+                if found_ips.insert(c.ip.clone()) {
+                    results.push(c);
                 }
             }
         }
@@ -345,22 +570,80 @@ pub async fn discover_consoles() -> Vec<DiscoveredConsole> {
     results
 }
 
-pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>, manual_port: Option<u16>) -> PortDiagnostics {
-    let mp = manual_port.unwrap_or(0);
-    let info = probe_console_with_port(ip, manual_port).await;
-    let mut bench_mbps = 0.0;
-    if let Some(u) = bench_url {
-        let t0 = Instant::now();
-        if let Ok(resp) = http_client(10).get(u).send().await {
-            let mut bytes = 0u64;
-            let mut st = resp.bytes_stream();
-            while let Some(Ok(chunk)) = st.next().await {
-                bytes += chunk.len() as u64;
+/// Ask STORM PS4 PKG INSTALLER (`/api/probe_url`) to fetch PC's `/health` endpoint directly from the console,
+/// proving bidirectional PS4 -> PC reachability and detecting Windows Firewall blocks on Direct Ethernet!
+pub async fn probe_ps4_to_pc(ip: &str, ps4_port: u16, target_url: &str) -> Ps4ReachabilityProbe {
+    let mut out = Ps4ReachabilityProbe {
+        supported: false,
+        reachable: false,
+        http_code: 0,
+        rtt_ms: 0,
+        error: 0,
+        target_url: target_url.to_string(),
+    };
+    if validate_ps4_ip(ip).is_err() || ps4_port == 0 || target_url.is_empty() {
+        return out;
+    }
+    let client = http_client(5);
+    let url = format!("http://{ip}:{ps4_port}/api/probe_url");
+    if let Ok(resp) = client.post(&url).json(&json!({ "url": target_url })).send().await {
+        if resp.status().is_success() {
+            if let Ok(v) = resp.json::<Value>().await {
+                if v.get("reachable").is_some() {
+                    out.supported = true;
+                    out.reachable = v.get("reachable").and_then(|x| x.as_bool()).unwrap_or(false);
+                    out.http_code = v.get("httpCode").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+                    out.rtt_ms = v.get("rttMs").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+                    out.error = v.get("error").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+                }
             }
-            let dt = t0.elapsed().as_secs_f64().max(0.01);
-            bench_mbps = (((bytes as f64) * 8.0) / (dt * 1_000_000.0) * 10.0).round() / 10.0;
         }
     }
+    out
+}
+
+pub async fn run_diagnostics(ip: &str, pc_lan_ip: &str, pc_http_port: u16, manual_port: Option<u16>) -> PortDiagnostics {
+    let mp = manual_port.unwrap_or(0);
+    let info = probe_console_with_port(ip, manual_port).await;
+    let health_url = if pc_http_port > 0 && !pc_lan_ip.is_empty() {
+        format!("http://{pc_lan_ip}:{pc_http_port}/health")
+    } else {
+        String::new()
+    };
+    let probe_port = if info.storm_active {
+        12813
+    } else if info.pkgflow_active {
+        12801
+    } else if info.rpi_active {
+        12800
+    } else if mp > 0 && mp != 9090 && mp != 2121 {
+        mp
+    } else {
+        0
+    };
+    let ps4_to_pc_probe = if probe_port > 0 && !health_url.is_empty() {
+        probe_ps4_to_pc(ip, probe_port, &health_url).await
+    } else {
+        Ps4ReachabilityProbe {
+            supported: false,
+            reachable: false,
+            http_code: 0,
+            rtt_ms: 0,
+            error: 0,
+            target_url: health_url,
+        }
+    };
+    let bench_mbps = if ps4_to_pc_probe.supported && !ps4_to_pc_probe.reachable {
+        0.0
+    } else if info.latency_ms > 0 && info.storm_active {
+        // Estimate realistic LAN link class from real PS4 HTTP response RTT without faking PC->PC loopback speed
+        if info.latency_ms <= 2 { 850.0 }
+        else if info.latency_ms <= 6 { 300.0 }
+        else if info.latency_ms <= 15 { 95.0 }
+        else { 45.0 }
+    } else {
+        0.0
+    };
     PortDiagnostics {
         ip: info.ip,
         storm_12813: info.storm_active,
@@ -377,6 +660,16 @@ pub async fn run_diagnostics(ip: &str, bench_url: Option<&str>, manual_port: Opt
         firmware: info.firmware,
         hen: info.hen,
         version: info.version,
+        pc_lan_ip: pc_lan_ip.to_string(),
+        pc_http_port,
+        has_graphics: info.has_graphics,
+        graphics_error: info.graphics_error,
+        first_flip_done: info.first_flip_done,
+        installer_initialized: info.installer_initialized,
+        jailbreak_method: info.jailbreak_method,
+        sandboxed: info.sandboxed,
+        storage_readable: info.storage_readable,
+        ps4_to_pc_probe,
     }
 }
 
@@ -396,6 +689,7 @@ pub async fn send_install_job(
     overwrite: bool,
     catalog_port: u16,
 ) -> Result<(String, Option<i64>, bool)> {
+    validate_ps4_ip(&console.ip)?;
     let mp = if manual_port_override > 0 {
         manual_port_override
     } else {
@@ -412,18 +706,33 @@ pub async fn send_install_job(
         "auto".to_string()
     };
 
-    let (chosen, port) = if mode == "manual" && mp > 0 {
+    let mut candidates: Vec<(String, u16)> = Vec::new();
+    if mode == "manual" && mp > 0 {
         let protocol = match mp {
             12813 => "storm",
             12801 => "pkgflow",
             9090 => "payload",
             _ => "rpi",
         };
-        (protocol.to_string(), mp)
+        candidates.push((protocol.to_string(), mp));
     } else if mode == "auto" {
         let info = probe_console_with_port(&console.ip, if mp > 0 { Some(mp) } else { None }).await;
-        let t = if info.best_transport == "manual" { "rpi".to_string() } else { info.best_transport };
-        (t, info.best_port)
+        if mp > 0 && info.custom_port_active {
+            let t = match mp { 12813 => "storm", 12801 => "pkgflow", 9090 => "payload", _ => "rpi" };
+            candidates.push((t.to_string(), mp));
+        }
+        if info.storm_active && !candidates.iter().any(|(_, p)| *p == 12813) {
+            candidates.push(("storm".to_string(), 12813));
+        }
+        if info.pkgflow_active && !candidates.iter().any(|(_, p)| *p == 12801) {
+            candidates.push(("pkgflow".to_string(), 12801));
+        }
+        if info.rpi_active && !candidates.iter().any(|(_, p)| *p == 12800) {
+            candidates.push(("rpi".to_string(), 12800));
+        }
+        if candidates.is_empty() && info.payload_active {
+            candidates.push(("payload".to_string(), 9090));
+        }
     } else {
         let p = match mode.as_str() {
             "storm" => if mp > 0 { mp } else { console.storm_port },
@@ -432,10 +741,15 @@ pub async fn send_install_job(
             "payload" => if mp > 0 { mp } else { console.payload_port },
             _ => if mp > 0 { mp } else { console.storm_port },
         };
-        (mode, p)
-    };
+        candidates.push((mode, p));
+    }
 
-    if chosen == "payload" {
+    if candidates.is_empty() {
+        return Err(anyhow!("PS4 {} is not listening on 12813, 12801, 12800, or 9090. Open STORM PS4 PKG INSTALLER on PS4!", console.ip));
+    }
+
+    if candidates[0].0 == "payload" {
+        let port = candidates[0].1;
         if !console.firmware.trim().is_empty()
             && crate::services::backport::compare_fw(&console.firmware, "11.50") != std::cmp::Ordering::Less
         {
@@ -447,71 +761,105 @@ pub async fn send_install_job(
         send_via_payload(&console.ip, port, pkg_url, title, content_id, category, size_bytes, icon_bytes).await?;
         return Ok((format!("payload:{port}"), None, false));
     }
-    if chosen == "none" {
-        return Err(anyhow!("PS4 {} is not listening on 12813, 12801, 12800, or 9090. Open STORM PS4 PKG INSTALLER on PS4!", console.ip));
-    }
 
-    let client = http_client(12);
-    let (endpoint, body) = if chosen == "pkgflow" {
-        (
-            format!("http://{}:{}/install/jobs", console.ip, port),
-            json!({
-                "requestId": format!("storm-{}", rand::random::<u32>()),
-                "url": pkg_url,
-                "title": title,
-                "size": size_bytes,
-                "contentId": content_id,
-                "overwrite": overwrite,
-                "catalogPort": catalog_port,
-            }),
-        )
-    } else {
-        (
-            format!("http://{}:{}/api/install", console.ip, port),
-            json!({
-                "type": "direct",
-                "packages": [pkg_url],
-                "url": pkg_url,
-                "title": title,
-                "file_size": size_bytes,
-                "size": size_bytes,
-                "overwrite": overwrite,
-                "catalogPort": catalog_port,
-            }),
-        )
-    };
+    let client = http_client(15);
+    let mut last_err = String::new();
+    for (chosen, port) in candidates {
+        if chosen == "payload" { continue; }
+        let (endpoint, body) = if chosen == "pkgflow" {
+            (
+                format!("http://{}:{}/install/jobs", console.ip, port),
+                json!({
+                    "requestId": format!("storm-{}", rand::random::<u32>()),
+                    "url": pkg_url,
+                    "title": title,
+                    "size": size_bytes,
+                    "contentId": content_id,
+                    "overwrite": overwrite,
+                    "catalogPort": catalog_port,
+                }),
+            )
+        } else {
+            (
+                format!("http://{}:{}/api/install", console.ip, port),
+                json!({
+                    "type": "direct",
+                    "packages": [pkg_url],
+                    "url": pkg_url,
+                    "title": title,
+                    "file_size": size_bytes,
+                    "size": size_bytes,
+                    "overwrite": overwrite,
+                    "catalogPort": catalog_port,
+                }),
+            )
+        };
 
-    let resp = client.post(&endpoint).json(&body).send().await?;
-    let status = resp.status();
-    let txt = resp.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(anyhow!("PS4 returned HTTP {status}: {txt}"));
+        for attempt in 0..3 {
+            match client
+                .post(&endpoint)
+                .header("Connection", "close")
+                .json(&body)
+                .send()
+                .await
+            {
+                Ok(resp) => {
+                    let status = resp.status();
+                    let txt = resp.text().await.unwrap_or_default();
+                    if !status.is_success() {
+                        last_err = format!("PS4 ({chosen}:{port}) returned HTTP {status}: {txt}");
+                        break;
+                    }
+                    let val: Value = serde_json::from_str(&txt).unwrap_or(json!({}));
+                    if val.get("success").and_then(|v| v.as_bool()) == Some(false)
+                        || val.get("status").and_then(|v| v.as_str()) == Some("fail")
+                    {
+                        let ec_str = val
+                            .get("error_code")
+                            .and_then(|v| v.as_i64())
+                            .map(|c| format!(" (0x{:08X})", c as u32))
+                            .unwrap_or_default();
+                        let em = val.get("error").and_then(|v| v.as_str()).unwrap_or(&txt);
+                        last_err = format!("{em}{ec_str}");
+                        // Logical PS4 error (e.g. 0x80990001 / invalid URL): stop retrying same port, allow fallback port if open
+                        break;
+                    }
+                    let tid = val.get("task_id").or_else(|| val.get("taskId")).and_then(|v| v.as_i64());
+                    let dbl_warn = val.get("doubleSpaceWarning").and_then(|v| v.as_bool()).unwrap_or(false);
+                    return Ok((format!("{chosen}:{port}"), tid, dbl_warn));
+                }
+                Err(e) => {
+                    last_err = format!("PS4 ({chosen}:{port}) connection error: {e}");
+                    if attempt < 2 {
+                        tokio::time::sleep(Duration::from_millis(500)).await;
+                    }
+                }
+            }
+        }
     }
-    let val: Value = serde_json::from_str(&txt).unwrap_or(json!({}));
-    if val.get("success").and_then(|v| v.as_bool()) == Some(false)
-        || val.get("status").and_then(|v| v.as_str()) == Some("fail")
-    {
-        return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or(&txt)));
-    }
-    let tid = val.get("task_id").or_else(|| val.get("taskId")).and_then(|v| v.as_i64());
-    let dbl_warn = val.get("doubleSpaceWarning").and_then(|v| v.as_bool()).unwrap_or(false);
-    Ok((format!("{chosen}:{port}"), tid, dbl_warn))
+    Err(anyhow!("{}", if last_err.is_empty() { "PS4 install request failed".to_string() } else { last_err }))
 }
 
 /// Poll PS4 `/api/get_task_progress` for real BGFT install progress & state (STORM, PkgFlow, and RPI 12800).
 pub async fn get_task_progress(ip: &str, port: u16, task_id: i64) -> Result<(f32, String)> {
-    let client = http_client(4);
+    validate_ps4_ip(ip)?;
+    let client = http_client(5);
     let resp = client
         .post(format!("http://{ip}:{port}/api/get_task_progress"))
+        .header("Connection", "close")
         .json(&json!({ "task_id": task_id }))
         .send()
         .await?;
     let val = resp.json::<Value>().await?;
     if val.get("status").and_then(|v| v.as_str()) == Some("fail") {
+        let err_s = val.get("error").and_then(|v| v.as_str()).unwrap_or("Task not found");
         if let Some(ec) = val.get("error_code").and_then(|v| v.as_i64()) {
+            if ec == -1 && err_s.to_ascii_lowercase().contains("not found") {
+                return Ok((0.0, "task_not_found".to_string()));
+            }
             return Ok((0.0, format!("err:0x{:08X}", ec as u32)));
         }
-        return Err(anyhow!("{}", val.get("error").and_then(|v| v.as_str()).unwrap_or("Task not found")));
+        return Err(anyhow!("{err_s}"));
     }
     let mut pct = val.get("progress").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
     if pct <= 0.0 {
@@ -522,6 +870,9 @@ pub async fn get_task_progress(ip: &str, port: u16, task_id: i64) -> Result<(f32
         }
     }
     let mut state = val.get("state").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    if state.eq_ignore_ascii_case("already installed") {
+        return Ok((100.0, "already_installed".to_string()));
+    }
     if let Some(ec) = val.get("error_code").and_then(|v| v.as_i64()).filter(|&c| c != 0) {
         state = format!("err:0x{:08X}", ec as u32);
     } else if state.is_empty() && val.get("rest_sec").and_then(|v| v.as_u64()) == Some(0) && pct >= 99.9 {
@@ -543,6 +894,7 @@ pub async fn send_via_payload(
     size_bytes: u64,
     icon_bytes: Option<&[u8]>,
 ) -> Result<()> {
+    validate_ps4_ip(ps4_ip)?;
     use sha2::{Digest, Sha256};
     let payload_path = find_tool_exe("ps4-pkg-installer.bin")
         .ok_or_else(|| anyhow!("tools/ps4-pkg-installer.bin not found"))?;
@@ -613,6 +965,7 @@ pub async fn send_via_payload(
 
 /// Inject any custom .bin / .elf payload (e.g. GoldHEN) to PS4 BinLoader (port 9090 or manual).
 pub async fn inject_custom_payload(ps4_ip: &str, port: u16, payload_path: &Path) -> Result<usize> {
+    validate_ps4_ip(ps4_ip)?;
     let data = tokio::fs::read(payload_path).await?;
     let mut sock = tokio::time::timeout(Duration::from_secs(6), TcpStream::connect(format!("{ps4_ip}:{port}"))).await??;
     sock.write_all(&data).await?;
@@ -634,6 +987,7 @@ async fn resolve_http_port(ip: &str, manual_port: Option<u16>) -> Option<u16> {
 }
 
 pub async fn fetch_system_snapshot(ip: &str, manual_port: Option<u16>) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let info = probe_console_with_port(ip, manual_port).await;
     let client = http_client(4);
     let port = resolve_http_port(ip, manual_port).await
@@ -650,6 +1004,7 @@ pub async fn fetch_system_snapshot(ip: &str, manual_port: Option<u16>) -> Result
 }
 
 pub async fn fetch_installed_apps(ip: &str, manual_port: Option<u16>) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(6);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
@@ -658,14 +1013,23 @@ pub async fn fetch_installed_apps(ip: &str, manual_port: Option<u16>) -> Result<
 }
 
 pub async fn fetch_app_details(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
+    validate_ps4_ip(ip)?;
+    let tid = title_id.trim();
+    if tid.is_empty()
+        || tid.len() > 32
+        || !tid.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(anyhow!("Invalid PS4 title_id: {title_id}"));
+    }
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
-    let resp = client.get(format!("http://{ip}:{port}/apps/title/{title_id}")).send().await?;
+    let resp = client.get(format!("http://{ip}:{port}/apps/title/{tid}")).send().await?;
     Ok(resp.json::<Value>().await?)
 }
 
 pub async fn remove_component(ip: &str, manual_port: Option<u16>, title_id: &str, kind: &str, component_id: &str) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(8);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
@@ -683,6 +1047,7 @@ pub async fn remove_component(ip: &str, manual_port: Option<u16>, title_id: &str
 
 /// Launch an installed game on PS4 via `/api/launch`. Strictly requires `"launched": true`.
 pub async fn launch_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(6);
     let mut ports = Vec::new();
     if let Some(mp) = manual_port {
@@ -712,6 +1077,7 @@ pub async fn launch_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> R
 }
 
 pub async fn kill_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(6);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
@@ -726,6 +1092,7 @@ pub async fn kill_app(ip: &str, manual_port: Option<u16>, title_id: &str) -> Res
 }
 
 pub async fn send_tv_notification(ip: &str, manual_port: Option<u16>, message: &str) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
@@ -736,6 +1103,7 @@ pub async fn send_tv_notification(ip: &str, manual_port: Option<u16>, message: &
 }
 
 pub async fn console_power(ip: &str, manual_port: Option<u16>, mode: &str) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
@@ -750,6 +1118,7 @@ pub async fn console_power(ip: &str, manual_port: Option<u16>, mode: &str) -> Re
 }
 
 pub async fn clear_finished_tasks(ip: &str, manual_port: Option<u16>) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(5);
     let port = resolve_http_port(ip, manual_port).await
         .ok_or_else(|| anyhow!("PS4 companion port offline"))?;
@@ -765,6 +1134,7 @@ pub async fn scan_installed_apps_full(
     http_port_override: Option<u16>,
     ftp_port: u16,
 ) -> Result<HashMap<String, InstalledAppInfo>> {
+    validate_ps4_ip(ip)?;
     let mut map: HashMap<String, InstalledAppInfo> = HashMap::new();
 
     // 1. Try HTTP companion /apps/list
@@ -890,6 +1260,7 @@ fn map_has_prefix(tid: &str) -> bool {
 }
 
 pub async fn task_action(ip: &str, port: u16, action: &str, task_id: i64) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let path = match action {
         "pause" => "/api/task/pause",
         "resume" => "/api/task/resume",
@@ -903,13 +1274,8 @@ pub async fn task_action(ip: &str, port: u16, action: &str, task_id: i64) -> Res
 }
 
 pub async fn fetch_remote_tasks(ip: &str, port: u16) -> Result<Value> {
+    validate_ps4_ip(ip)?;
     let client = http_client(4);
     let resp = client.get(format!("http://{ip}:{port}/api/tasks")).send().await?;
     Ok(resp.json::<Value>().await?)
-}
-
-#[allow(dead_code)]
-async fn _unused(_r: &mut TcpStream) {
-    let mut b = [0u8; 1];
-    let _ = _r.read(&mut b).await;
 }
