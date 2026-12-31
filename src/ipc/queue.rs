@@ -318,8 +318,10 @@ impl AppController {
                 pause_flag.store(false, Ordering::SeqCst);
                 cancel_flag.store(true, Ordering::SeqCst);
             }
-            for (_, cancel_flag) in g.job_cancels.iter() {
-                cancel_flag.store(true, Ordering::SeqCst);
+            for (_, jc) in g.job_controls.drain() {
+                jc.pause.store(false, Ordering::SeqCst);
+                jc.cancel.store(true, Ordering::SeqCst);
+                jc.abort.abort();
             }
             let mut tids = Vec::new();
             for it in g.queue.iter_mut() {

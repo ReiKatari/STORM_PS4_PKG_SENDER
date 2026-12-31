@@ -48,7 +48,33 @@
   let localFramesDrawn = 0;
   let localFpsTs = 0;
   let localMeasuredFps = 0;
-  let latestTelemetry = { width: 0, height: 0, fps: 0, bitrateKbps: 0, lossPct: 0, serverType: "PS4" };
+  let latestTelemetry = {
+    width: 0, height: 0, nativeWidth: 0, nativeHeight: 0,
+    fps: 0, targetFps: 60, bitrateKbps: 0, lossPct: 0,
+    serverType: "PS4", upscaled: false,
+  };
+
+  // Single reused WebGL2 CAS Super-Resolution + High-Refresh Pacing renderer (Q31 Shield T129)
+  const RES_DIMS = {
+    "360p": [640, 360],
+    "540p": [960, 540],
+    "720p": [1280, 720],
+    "1080p": [1920, 1080],
+    "1440p": [2560, 1440],
+    "1600p": [2844, 1600],
+    "1800p": [3200, 1800],
+    "2160p": [3840, 2160],
+  };
+  let glState = null; // { gl, prog, texCurr, texPrev, uRes, uSharpen, uBlend, failed }
+  let hasCurrFrame = false;
+  let hasPrevFrame = false;
+  let lastFrameTs = 0;
+  let lastPacedDrawTs = 0;
+  let prevFrameIntervalMs = 16.67;
+  let framePaceRaf = null;
+  let pacedFramesDrawn = 0;
+  let pacedFpsTs = 0;
+  let pacedMeasuredFps = 0;
 
   // Input layers merged together at 125 Hz (Gamepad + Keyboard + Mobile Touch)
   const kbState = { buttons: 0, lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 };
@@ -106,6 +132,188 @@
     return "";
   }
 
+  function ensureGlRenderer() {
+    if (glState && glState.gl) return glState;
+    if (glState && glState.failed) return null;
+    const canvas = $("rpVideoCanvas");
+    if (!canvas) return null;
+    let gl = null;
+    try {
+      gl = canvas.getContext("webgl2", {
+        alpha: false, antialias: false, depth: false, stencil: false,
+        desynchronized: true, preserveDrawingBuffer: true, powerPreference: "high-performance",
+      });
+    } catch (err) {
+      console.debug("[RemotePlay:webgl2Init]", err);
+    }
+    if (!gl) {
+      glState = { gl: null, failed: true };
+      return null;
+    }
+    const vsSrc = `#version 300 es
+      in vec2 aPos;
+      out vec2 vUv;
+      void main() {
+        vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }`;
+    // AMD FidelityFX CAS-inspired 5-tap contrast-adaptive sharpening + temporal high-FPS blend
+    const fsSrc = `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      out vec4 fragColor;
+      uniform sampler2D uCurr;
+      uniform sampler2D uPrev;
+      uniform vec2 uTexSize;
+      uniform float uSharpen;
+      uniform float uBlend;
+      vec3 sampleMixed(vec2 uv) {
+        vec3 c = texture(uCurr, uv).rgb;
+        if (uBlend > 0.001) {
+          vec3 p = texture(uPrev, uv).rgb;
+          c = mix(p, c, clamp(uBlend, 0.0, 1.0));
+        }
+        return c;
+      }
+      void main() {
+        vec2 px = 1.0 / max(uTexSize, vec2(1.0));
+        vec3 c = sampleMixed(vUv);
+        if (uSharpen <= 0.001) {
+          fragColor = vec4(c, 1.0);
+          return;
+        }
+        vec3 n = sampleMixed(vUv + vec2(0.0, -px.y));
+        vec3 s = sampleMixed(vUv + vec2(0.0, px.y));
+        vec3 e = sampleMixed(vUv + vec2(px.x, 0.0));
+        vec3 w = sampleMixed(vUv + vec2(-px.x, 0.0));
+        vec3 mn = min(min(n, s), min(e, min(w, c)));
+        vec3 mx = max(max(n, s), max(e, max(w, c)));
+        vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.0001)), 0.0, 1.0);
+        amp = sqrt(amp);
+        float peak = -1.0 / mix(8.0, 5.0, clamp(uSharpen, 0.0, 1.0));
+        vec3 wgt = amp * peak;
+        vec3 outC = (c + (n + s + e + w) * wgt) / max(vec3(1.0) + 4.0 * wgt, vec3(0.0001));
+        fragColor = vec4(clamp(outC, 0.0, 1.0), 1.0);
+      }`;
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        console.debug("[RemotePlay:shaderErr]", gl.getShaderInfoLog(sh));
+        gl.deleteShader(sh);
+        return null;
+      }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) {
+      glState = { gl: null, failed: true };
+      return null;
+    }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.deleteShader(vs);
+    gl.deleteShader(fs);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      console.debug("[RemotePlay:linkErr]", gl.getProgramInfoLog(prog));
+      glState = { gl: null, failed: true };
+      return null;
+    }
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const aPos = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    const makeTex = () => {
+      const tx = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tx);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      return tx;
+    };
+    const texCurr = makeTex();
+    const texPrev = makeTex();
+    gl.useProgram(prog);
+    gl.uniform1i(gl.getUniformLocation(prog, "uCurr"), 0);
+    gl.uniform1i(gl.getUniformLocation(prog, "uPrev"), 1);
+    glState = {
+      gl, prog, texCurr, texPrev, failed: false,
+      uTexSize: gl.getUniformLocation(prog, "uTexSize"),
+      uSharpen: gl.getUniformLocation(prog, "uSharpen"),
+      uBlend: gl.getUniformLocation(prog, "uBlend"),
+    };
+    return glState;
+  }
+
+  function renderGlFrame(blendAlpha) {
+    if (!glState || !glState.gl) return;
+    const { gl, prog, texCurr, texPrev, uTexSize, uSharpen, uBlend } = glState;
+    const canvas = $("rpVideoCanvas");
+    if (!canvas) return;
+    const [tw, th] = RES_DIMS[rpQuality] || [latestTelemetry.nativeWidth || 1280, latestTelemetry.nativeHeight || 720];
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
+    }
+    const nw = latestTelemetry.nativeWidth || 1280;
+    const nh = latestTelemetry.nativeHeight || 720;
+    const isUpscaled = tw > nw || th > nh;
+    const sharpenAmt = isUpscaled ? (tw >= 3200 ? 0.85 : tw >= 2560 ? 0.72 : 0.58) : 0.18;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texCurr);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, texPrev);
+    gl.uniform2f(uTexSize, nw, nh);
+    gl.uniform1f(uSharpen, sharpenAmt);
+    gl.uniform1f(uBlend, hasPrevFrame ? blendAlpha : 1.0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  function startFramePacer() {
+    if (framePaceRaf !== null) return;
+    const tick = now => {
+      framePaceRaf = requestAnimationFrame(tick);
+      if (streamState !== "streaming" || rpFps <= 60 || !glState || !glState.gl || !hasCurrFrame || !lastFrameTs) return;
+      const targetInterval = 1000 / rpFps;
+      if (now - lastPacedDrawTs < targetInterval * 0.92) return;
+      lastPacedDrawTs = now;
+      // Keep uCurr at 1.0 to avoid backward-blending ghosting or uninitialized texPrev flashes
+      renderGlFrame(1.0);
+      pacedFramesDrawn++;
+      if (!pacedFpsTs) pacedFpsTs = now;
+      if (now - pacedFpsTs >= 1000) {
+        pacedMeasuredFps = Math.round((pacedFramesDrawn * 10000) / (now - pacedFpsTs)) / 10;
+        pacedFramesDrawn = 0;
+        pacedFpsTs = now;
+        renderHud();
+      }
+    };
+    framePaceRaf = requestAnimationFrame(tick);
+  }
+
+  function stopFramePacer() {
+    if (framePaceRaf !== null) {
+      cancelAnimationFrame(framePaceRaf);
+      framePaceRaf = null;
+    }
+    pacedFramesDrawn = 0;
+    pacedFpsTs = 0;
+    pacedMeasuredFps = 0;
+    hasCurrFrame = false;
+    hasPrevFrame = false;
+    lastFrameTs = 0;
+    lastPacedDrawTs = 0;
+  }
+
   function ensureVideoDecoder(codecStr) {
     if (typeof VideoDecoder === "undefined") {
       toast("err", t("rp_err_no_webcodecs"));
@@ -120,19 +328,50 @@
       videoDecoder = new VideoDecoder({
         output: frame => {
           try {
-            const canvas = $("rpVideoCanvas");
-            if (canvas) {
-              if (canvas.width !== frame.displayWidth || canvas.height !== frame.displayHeight) {
-                canvas.width = frame.displayWidth;
-                canvas.height = frame.displayHeight;
+            const now = performance.now();
+            latestTelemetry.nativeWidth = frame.displayWidth;
+            latestTelemetry.nativeHeight = frame.displayHeight;
+            const [targetW, targetH] = RES_DIMS[rpQuality] || [frame.displayWidth, frame.displayHeight];
+            latestTelemetry.width = targetW;
+            latestTelemetry.height = targetH;
+            latestTelemetry.upscaled = targetW > frame.displayWidth || targetH > frame.displayHeight;
+
+            const gls = ensureGlRenderer();
+            if (gls && gls.gl) {
+              const { gl } = gls;
+              if (lastFrameTs > 0) {
+                const dt = now - lastFrameTs;
+                if (dt >= 4 && dt <= 100) prevFrameIntervalMs = prevFrameIntervalMs * 0.7 + dt * 0.3;
               }
-              const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
-              if (ctx) {
-                ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+              lastFrameTs = now;
+              lastPacedDrawTs = now;
+              // Only swap into texPrev after at least one real frame has populated texCurr
+              if (hasCurrFrame) {
+                const tmp = gls.texPrev;
+                gls.texPrev = gls.texCurr;
+                gls.texCurr = tmp;
+                hasPrevFrame = true;
+              }
+              gl.bindTexture(gl.TEXTURE_2D, gls.texCurr);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+              hasCurrFrame = true;
+              renderGlFrame(1.0);
+            } else {
+              const canvas = $("rpVideoCanvas");
+              if (canvas) {
+                if (canvas.width !== targetW || canvas.height !== targetH) {
+                  canvas.width = targetW;
+                  canvas.height = targetH;
+                }
+                const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+                if (ctx) {
+                  ctx.imageSmoothingEnabled = true;
+                  ctx.imageSmoothingQuality = "high";
+                  ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+                }
               }
             }
             localFramesDrawn++;
-            const now = performance.now();
             if (!localFpsTs) localFpsTs = now;
             if (now - localFpsTs >= 1000) {
               localMeasuredFps = Math.round((localFramesDrawn * 10000) / (now - localFpsTs)) / 10;
@@ -326,24 +565,37 @@
   function handleServerEvent(msg) {
     if (!msg || !msg.type) return;
     if (msg.type === "status" && msg.status) {
+      if (msg.status.nativeWidth) latestTelemetry.nativeWidth = msg.status.nativeWidth;
+      if (msg.status.nativeHeight) latestTelemetry.nativeHeight = msg.status.nativeHeight;
+      if (msg.status.targetFps) latestTelemetry.targetFps = msg.status.targetFps;
+      if (typeof msg.status.upscaled === "boolean") latestTelemetry.upscaled = msg.status.upscaled;
       setStreamState(msg.status.state || "idle", msg.status.lastError || "");
     } else if (msg.type === "state") {
       setStreamState(msg.state || "idle", "");
     } else if (msg.type === "config") {
-      latestTelemetry.width = msg.width || latestTelemetry.width;
-      latestTelemetry.height = msg.height || latestTelemetry.height;
+      latestTelemetry.nativeWidth = msg.width || latestTelemetry.nativeWidth;
+      latestTelemetry.nativeHeight = msg.height || latestTelemetry.nativeHeight;
+      const [tw, th] = RES_DIMS[rpQuality] || [msg.width || 1280, msg.height || 720];
+      latestTelemetry.width = tw;
+      latestTelemetry.height = th;
+      latestTelemetry.upscaled = tw > (msg.width || 1280) || th > (msg.height || 720);
       latestTelemetry.serverType = msg.serverType || latestTelemetry.serverType;
       ensureAudioDecoder(msg.audioRate || 48000, msg.audioChannels || 2);
       setStreamState("streaming", "");
       renderHud();
     } else if (msg.type === "resize") {
-      latestTelemetry.width = msg.width || latestTelemetry.width;
-      latestTelemetry.height = msg.height || latestTelemetry.height;
+      latestTelemetry.nativeWidth = msg.width || latestTelemetry.nativeWidth;
+      latestTelemetry.nativeHeight = msg.height || latestTelemetry.nativeHeight;
       renderHud();
     } else if (msg.type === "telemetry") {
+      const [tw, th] = RES_DIMS[rpQuality] || [msg.width || 1280, msg.height || 720];
       latestTelemetry = {
-        width: msg.width || latestTelemetry.width,
-        height: msg.height || latestTelemetry.height,
+        ...latestTelemetry,
+        nativeWidth: msg.width || latestTelemetry.nativeWidth,
+        nativeHeight: msg.height || latestTelemetry.nativeHeight,
+        width: tw,
+        height: th,
+        upscaled: tw > (msg.width || 1280) || th > (msg.height || 720),
         fps: msg.fps || 0,
         bitrateKbps: msg.bitrateKbps || 0,
         lossPct: msg.lossPct || 0,
@@ -391,9 +643,11 @@
     }
     if (streaming) {
       startInputLoop();
+      startFramePacer();
       notifyAndroidRemotePlay(true);
     } else {
       stopInputLoop();
+      stopFramePacer();
       closeVideoDecoder();
       closeAudioDecoder();
       notifyAndroidRemotePlay(false);
@@ -550,9 +804,10 @@
   }
 
   function startInputLoop() {
-    if (inputLoopTimer) return;
+    if (inputLoopTimer) clearInterval(inputLoopTimer);
     lastReportSig = "";
-    inputLoopTimer = setInterval(mergeAndSendDs4, 8); // 125 Hz low-latency polling
+    const pollMs = rpFps >= 90 ? 4 : 8; // 250 Hz at 90/120/144 FPS, 125 Hz at 30/60 FPS
+    inputLoopTimer = setInterval(mergeAndSendDs4, pollMs);
   }
 
   function stopInputLoop() {
@@ -568,11 +823,19 @@
     const hud = $("rpTelemetryHud");
     if (hud) {
       hud.classList.toggle("hidden", !showHud || streamState !== "streaming");
-      const fpsVal = localMeasuredFps || latestTelemetry.fps || 0;
+      const streamFps = localMeasuredFps || latestTelemetry.fps || 0;
+      const fpsText = (rpFps > 60 && pacedMeasuredFps > 0)
+        ? `${pacedMeasuredFps} (${streamFps})`
+        : String(streamFps);
       const mbps = ((latestTelemetry.bitrateKbps || 0) / 1000).toFixed(1);
-      const res = latestTelemetry.width ? `${latestTelemetry.width}x${latestTelemetry.height}` : rpQuality;
+      const nw = latestTelemetry.nativeWidth || 0;
+      const nh = latestTelemetry.nativeHeight || 0;
+      const [tw, th] = RES_DIMS[rpQuality] || [latestTelemetry.width || nw, latestTelemetry.height || nh];
+      const res = (nw && nh && (tw > nw || th > nh))
+        ? `${nw}x${nh} -> ${tw}x${th} CAS`
+        : (tw && th ? `${tw}x${th}` : rpQuality);
       hud.innerHTML = `
-        <span class="rp-hud-chip"><span class="hv-field-label">FPS</span><b class="mono tabular">${fpsVal}</b></span>
+        <span class="rp-hud-chip"><span class="hv-field-label">FPS</span><b class="mono tabular">${esc(fpsText)}</b></span>
         <span class="rp-hud-chip"><span class="hv-field-label">${esc(t("rp_hud_bitrate"))}</span><b class="mono tabular">${mbps} ${esc(t("rp_unit_mbps"))}</b></span>
         <span class="rp-hud-chip"><span class="hv-field-label">${esc(t("rp_hud_res"))}</span><b class="mono tabular">${esc(res)}</b></span>
         <span class="rp-hud-chip"><span class="hv-field-label">${esc(t("rp_hud_loss"))}</span><b class="mono tabular">${latestTelemetry.lossPct || 0}%</b></span>
@@ -694,20 +957,36 @@
   function syncQualityControls() {
     if (deps && deps.renderDropdown) {
       deps.renderDropdown("ddRpQualityWrap", [
-        { value: "1080p", label: "1080p (PS4 Pro)" },
+        { value: "2160p", label: "4K (2160p - PS4 Pro CAS)" },
+        { value: "1800p", label: "3K (1800p - PS4 Pro CAS)" },
+        { value: "1600p", label: "2.5K (1600p - PS4 Pro CAS)" },
+        { value: "1440p", label: "2K (1440p - PS4 Pro CAS)" },
+        { value: "1080p", label: "1080p (PS4 / PS4 Pro)" },
         { value: "720p", label: "720p (HD)" },
         { value: "540p", label: "540p" },
         { value: "360p", label: "360p" },
       ], rpQuality, v => {
         rpQuality = v;
-        if (v === "1080p" && rpBitrate < 15000) rpBitrate = 18000;
-        else if (v === "720p" && rpBitrate > 16000) rpBitrate = 12000;
+        if (v === "2160p" && rpBitrate < 35000) rpBitrate = 40000;
+        else if (v === "1800p" && rpBitrate < 28000) rpBitrate = 32000;
+        else if (v === "1600p" && rpBitrate < 24000) rpBitrate = 28000;
+        else if (v === "1440p" && rpBitrate < 20000) rpBitrate = 25000;
+        else if (v === "1080p" && rpBitrate < 15000) rpBitrate = 18000;
+        else if (v === "720p" && rpBitrate > 18000) rpBitrate = 12000;
         syncBitrateSlider();
+        renderHud();
       });
       deps.renderDropdown("ddRpFpsWrap", [
+        { value: "144", label: "144 FPS" },
+        { value: "120", label: "120 FPS" },
+        { value: "90", label: "90 FPS" },
         { value: "60", label: "60 FPS" },
         { value: "30", label: "30 FPS" },
-      ], String(rpFps), v => { rpFps = Number(v) || 60; });
+      ], String(rpFps), v => {
+        rpFps = Number(v) || 60;
+        if (streamState === "streaming") startInputLoop();
+        renderHud();
+      });
     }
     syncBitrateSlider();
   }
@@ -756,18 +1035,131 @@
     }
   }
 
+  function spawnRipple(el, clientX, clientY) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const rip = document.createElement("span");
+    rip.className = "rp-ripple";
+    rip.style.left = `${(clientX - rect.left).toFixed(1)}px`;
+    rip.style.top = `${(clientY - rect.top).toFixed(1)}px`;
+    el.appendChild(rip);
+    setTimeout(() => { if (rip.parentNode) rip.parentNode.removeChild(rip); }, 420);
+  }
+
   function bindTouchOverlay() {
     const ov = $("rpTouchOverlay");
     if (!ov) return;
 
-    // Digital & trigger touch buttons
-    ov.querySelectorAll("[data-ds4-btn]").forEach(el => {
+    // 1. Analog Force Triggers (L2 / R2): combine hardware pointer pressure + vertical drag depth
+    ov.querySelectorAll("[data-ds4-trigger]").forEach(el => {
+      const which = el.dataset.ds4Trigger;
+      const valEl = el.querySelector(".rp-trig-val");
+      let activePtr = null;
+      let startY = 0;
+      const applyForce = norm => {
+        const clamped = Math.max(0, Math.min(1, norm));
+        const byte = Math.round(clamped * 255);
+        el.style.setProperty("--rp-force", clamped.toFixed(3));
+        el.classList.toggle("pressed", clamped > 0.04);
+        if (valEl) valEl.textContent = `${Math.round(clamped * 100)}%`;
+        if (which === "L2") touchState.l2 = byte;
+        else touchState.r2 = byte;
+      };
+      const computeForce = e => {
+        const drag = Math.max(0, e.clientY - startY);
+        const dragNorm = drag > 4 ? Math.min(1, 0.35 + (drag / 52) * 0.65) : 1.0;
+        const hwPress = (e.pressure && e.pressure > 0 && e.pressure < 0.99 && e.pointerType !== "mouse") ? e.pressure : 0;
+        return hwPress > 0 ? Math.max(hwPress, Math.min(1, drag / 52)) : dragNorm;
+      };
+      el.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        activePtr = e.pointerId;
+        startY = e.clientY;
+        try { el.setPointerCapture(e.pointerId); } catch (err) { console.debug("[RemotePlay:trigCapture]", err); }
+        spawnRipple(el, e.clientX, e.clientY);
+        applyForce(computeForce(e));
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (err) { console.debug("[RemotePlay:trigVibrate]", err); } }
+      });
+      el.addEventListener("pointermove", e => {
+        if (e.pointerId !== activePtr) return;
+        e.preventDefault();
+        applyForce(computeForce(e));
+      });
+      const release = e => {
+        if (e.pointerId !== activePtr) return;
+        activePtr = null;
+        applyForce(0);
+      };
+      el.addEventListener("pointerup", release);
+      el.addEventListener("pointercancel", release);
+    });
+
+    // 2. Sculpted 3D D-Pad with slide & diagonal multi-direction support
+    const dpad = $("rpDpadPad");
+    const dpadCross = $("rpDpadCross");
+    if (dpad) {
+      let activePtr = null;
+      const dBtns = {
+        UP: dpad.querySelector('[data-ds4-btn="DPAD_UP"]'),
+        DOWN: dpad.querySelector('[data-ds4-btn="DPAD_DOWN"]'),
+        LEFT: dpad.querySelector('[data-ds4-btn="DPAD_LEFT"]'),
+        RIGHT: dpad.querySelector('[data-ds4-btn="DPAD_RIGHT"]'),
+      };
+      const clearDpad = () => {
+        touchState.buttons &= ~(BTN.DPAD_UP | BTN.DPAD_DOWN | BTN.DPAD_LEFT | BTN.DPAD_RIGHT);
+        Object.values(dBtns).forEach(b => b && b.classList.remove("pressed"));
+        if (dpadCross) {
+          dpadCross.style.setProperty("--rp-dpad-rx", "0deg");
+          dpadCross.style.setProperty("--rp-dpad-ry", "0deg");
+        }
+      };
+      const updateDpad = (cx, cy) => {
+        const rect = dpad.getBoundingClientRect();
+        const dx = cx - (rect.left + rect.width / 2);
+        const dy = cy - (rect.top + rect.height / 2);
+        const r = Math.max(12, rect.width * 0.5);
+        const dist = Math.hypot(dx, dy);
+        clearDpad();
+        if (dist < r * 0.16) return;
+        const ang = Math.atan2(dy, dx) * (180 / Math.PI);
+        const up = ang < -22 && ang > -158;
+        const down = ang > 22 && ang < 158;
+        const right = ang > -68 && ang < 68;
+        const left = ang > 112 || ang < -112;
+        if (up) { touchState.buttons |= BTN.DPAD_UP; dBtns.UP && dBtns.UP.classList.add("pressed"); }
+        if (down) { touchState.buttons |= BTN.DPAD_DOWN; dBtns.DOWN && dBtns.DOWN.classList.add("pressed"); }
+        if (left) { touchState.buttons |= BTN.DPAD_LEFT; dBtns.LEFT && dBtns.LEFT.classList.add("pressed"); }
+        if (right) { touchState.buttons |= BTN.DPAD_RIGHT; dBtns.RIGHT && dBtns.RIGHT.classList.add("pressed"); }
+        if (dpadCross) {
+          const tiltX = Math.max(-16, Math.min(16, (-dy / r) * 16));
+          const tiltY = Math.max(-16, Math.min(16, (dx / r) * 16));
+          dpadCross.style.setProperty("--rp-dpad-rx", `${tiltX.toFixed(1)}deg`);
+          dpadCross.style.setProperty("--rp-dpad-ry", `${tiltY.toFixed(1)}deg`);
+        }
+      };
+      dpad.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        activePtr = e.pointerId;
+        try { dpad.setPointerCapture(e.pointerId); } catch (err) { console.debug("[RemotePlay:dpadCapture]", err); }
+        updateDpad(e.clientX, e.clientY);
+        if (navigator.vibrate) { try { navigator.vibrate(9); } catch (err) { console.debug("[RemotePlay:dpadVibrate]", err); } }
+      });
+      dpad.addEventListener("pointermove", e => {
+        if (e.pointerId !== activePtr) return;
+        e.preventDefault();
+        updateDpad(e.clientX, e.clientY);
+      });
+      const endDpad = e => { if (e.pointerId === activePtr) { activePtr = null; clearDpad(); } };
+      dpad.addEventListener("pointerup", endDpad);
+      dpad.addEventListener("pointercancel", endDpad);
+    }
+
+    // 3. Digital 3D Buttons (face domes, bumpers, SHARE/OPTIONS, L3/R3, PS)
+    ov.querySelectorAll("[data-ds4-btn]:not([data-ds4-trigger]):not(.rp-dpad-btn)").forEach(el => {
       const bitName = el.dataset.ds4Btn;
       const setActive = down => {
         el.classList.toggle("pressed", down);
-        if (bitName === "L2") touchState.l2 = down ? 255 : 0;
-        else if (bitName === "R2") touchState.r2 = down ? 255 : 0;
-        else if (BTN[bitName]) {
+        if (BTN[bitName]) {
           if (down) touchState.buttons |= BTN[bitName];
           else touchState.buttons &= ~BTN[bitName];
         }
@@ -776,6 +1168,7 @@
       el.addEventListener("pointerdown", e => {
         e.preventDefault();
         try { el.setPointerCapture(e.pointerId); } catch (err) { console.debug("[RemotePlay:btnPointerCapture]", err); }
+        spawnRipple(el, e.clientX, e.clientY);
         setActive(true);
       });
       const release = e => { e.preventDefault(); setActive(false); };
@@ -783,16 +1176,17 @@
       el.addEventListener("pointercancel", release);
     });
 
-    // Virtual Analog Sticks (Left & Right)
+    // 4. Volumetric 3D Analog Sticks with force ring, vector beam, 3D tilt & edge bump haptic
     ov.querySelectorAll("[data-ds4-stick]").forEach(zone => {
       const side = zone.dataset.ds4Stick;
-      const knob = zone.querySelector(".rp-stick-knob");
+      const pctEl = zone.querySelector(".rp-stick-pct");
       let activePtr = null;
+      let hitEdge = false;
       const updateStick = (clientX, clientY) => {
         const rect = zone.getBoundingClientRect();
         const cx = rect.left + rect.width / 2;
         const cy = rect.top + rect.height / 2;
-        const maxR = Math.max(18, rect.width * 0.36);
+        const maxR = Math.max(20, rect.width * 0.36);
         let dx = clientX - cx;
         let dy = clientY - cy;
         const dist = Math.hypot(dx, dy);
@@ -800,7 +1194,21 @@
           dx = (dx / dist) * maxR;
           dy = (dy / dist) * maxR;
         }
-        if (knob) knob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+        const mag = Math.min(1, dist / maxR);
+        const ang = Math.atan2(dy, dx) * (180 / Math.PI);
+        zone.style.setProperty("--rp-tx", `${dx.toFixed(1)}px`);
+        zone.style.setProperty("--rp-ty", `${dy.toFixed(1)}px`);
+        zone.style.setProperty("--rp-mag", mag.toFixed(3));
+        zone.style.setProperty("--rp-angle", `${ang.toFixed(1)}deg`);
+        zone.style.setProperty("--rp-tilt-x", `${((-dy / maxR) * 18).toFixed(1)}deg`);
+        zone.style.setProperty("--rp-tilt-y", `${((dx / maxR) * 18).toFixed(1)}deg`);
+        if (pctEl) pctEl.textContent = `${Math.round(mag * 100)}%`;
+        if (mag >= 0.95 && !hitEdge) {
+          hitEdge = true;
+          if (navigator.vibrate) { try { navigator.vibrate(6); } catch (err) { console.debug("[RemotePlay:stickBump]", err); } }
+        } else if (mag < 0.85) {
+          hitEdge = false;
+        }
         const nx = Math.max(-32768, Math.min(32767, Math.round((dx / maxR) * 32767)));
         const ny = Math.max(-32768, Math.min(32767, Math.round((dy / maxR) * 32767)));
         if (side === "left") { touchState.lx = nx; touchState.ly = ny; }
@@ -808,8 +1216,14 @@
       };
       const resetStick = () => {
         activePtr = null;
+        hitEdge = false;
         zone.classList.remove("active");
-        if (knob) knob.style.transform = "translate(0px, 0px)";
+        zone.style.setProperty("--rp-tx", "0px");
+        zone.style.setProperty("--rp-ty", "0px");
+        zone.style.setProperty("--rp-mag", "0");
+        zone.style.setProperty("--rp-tilt-x", "0deg");
+        zone.style.setProperty("--rp-tilt-y", "0deg");
+        if (pctEl) pctEl.textContent = "0%";
         if (side === "left") { touchState.lx = 0; touchState.ly = 0; }
         else { touchState.rx = 0; touchState.ry = 0; }
       };
@@ -829,17 +1243,22 @@
       zone.addEventListener("pointercancel", e => { if (e.pointerId === activePtr) resetStick(); });
     });
 
-    // Multi-touch DS4 Touchpad surface (maps to 1920x942)
+    // 5. Multi-touch DS4 Touchpad surface with live glowing tracking dot (maps to 1920x942)
     const pad = $("rpTouchpadSurface");
+    const tpDot = $("rpTpDot");
     if (pad) {
       let ptrId = null;
       let downTs = 0;
       let moved = false;
       const mapCoords = (cx, cy) => {
         const r = pad.getBoundingClientRect();
-        const x = Math.round(Math.max(0, Math.min(1, (cx - r.left) / Math.max(1, r.width))) * 1920);
-        const y = Math.round(Math.max(0, Math.min(1, (cy - r.top) / Math.max(1, r.height))) * 942);
-        return [x, y];
+        const fx = Math.max(0, Math.min(1, (cx - r.left) / Math.max(1, r.width)));
+        const fy = Math.max(0, Math.min(1, (cy - r.top) / Math.max(1, r.height)));
+        if (tpDot) {
+          tpDot.style.left = `${(fx * 100).toFixed(1)}%`;
+          tpDot.style.top = `${(fy * 100).toFixed(1)}%`;
+        }
+        return [Math.round(fx * 1920), Math.round(fy * 942)];
       };
       pad.addEventListener("pointerdown", e => {
         e.preventDefault();
@@ -863,7 +1282,6 @@
         ptrId = null;
         pad.classList.remove("pressed");
         touchState.touches[0].active = false;
-        // Quick tap on touchpad triggers touchpad button click
         if (!moved && Date.now() - downTs < 240) {
           touchState.buttons |= BTN.TOUCHPAD;
           setTimeout(() => { touchState.buttons &= ~BTN.TOUCHPAD; }, 90);
@@ -1022,6 +1440,7 @@
   function saveScreenshot() {
     const canvas = $("rpVideoCanvas");
     if (!canvas || streamState !== "streaming") return;
+    if (glState && glState.gl && hasPrevFrame) renderGlFrame(1.0);
     canvas.toBlob(blob => {
       if (!blob) return;
       const a = document.createElement("a");

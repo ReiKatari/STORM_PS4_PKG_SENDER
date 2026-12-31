@@ -1685,6 +1685,7 @@ pub async fn download_segmented_http(
     connections: usize,
     cookie: &str,
     cancel: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
     on_progress: impl Fn(u64, u64) + Send + Sync + 'static,
 ) -> Result<PathBuf> {
     if crate::web::is_ssrf_blocked_async(url).await {
@@ -1802,6 +1803,9 @@ pub async fn download_segmented_http(
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
         while let Some(chunk) = stream.next().await {
+            while pause.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
             if cancel.load(Ordering::Relaxed) {
                 drop(out);
                 let _ = fs::remove_file(&actual_dest);
@@ -1852,6 +1856,7 @@ pub async fn download_segmented_http(
         let done_c = done_counter.clone();
         let prog_c = on_prog.clone();
         let cancel_c = cancel.clone();
+        let pause_c = pause.clone();
         let seg_cancel_c = seg_cancel.clone();
         let range_unsup_c = range_unsupported.clone();
         let sem_c = sem.clone();
@@ -1881,6 +1886,9 @@ pub async fn download_segmented_http(
             let mut stream = resp.bytes_stream();
             let mut seg_written = 0u64;
             while let Some(chunk) = stream.next().await {
+                while pause_c.load(Ordering::Relaxed) && !cancel_c.load(Ordering::Relaxed) && !seg_cancel_c.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                }
                 if cancel_c.load(Ordering::Relaxed) || seg_cancel_c.load(Ordering::Relaxed) {
                     return Err(anyhow!("Cancelled"));
                 }
@@ -1933,6 +1941,9 @@ pub async fn download_segmented_http(
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
         while let Some(chunk) = stream.next().await {
+            while pause.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
             if cancel.load(Ordering::Relaxed) {
                 drop(out);
                 let _ = fs::remove_file(&actual_dest);

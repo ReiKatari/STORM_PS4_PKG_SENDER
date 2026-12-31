@@ -506,12 +506,12 @@
         <div class="toolbar-card rp-toolbar">
           <div class="tb-group">
             <button class="btn sm" id="btnRpDiscover" data-i18n="rp_btn_discover"></button>
-            <input class="input mono" id="rpHostInput" data-i18n-ph="ip_ph" style="width:142px;max-width:100%"/>
+            <input class="input mono" id="rpHostInput" data-i18n-ph="ip_ph" style="width:200px;max-width:100%"/>
             <div id="ddRpQualityWrap"></div>
             <div id="ddRpFpsWrap"></div>
             <div class="rp-bitrate-wrap">
               <span class="hv-field-label" style="font-size:10.8px" data-i18n="rp_bitrate_lbl"></span>
-              <input type="range" id="rngRpBitrate" min="2000" max="30000" step="1000" value="12000" style="width:82px"/>
+              <input type="range" id="rngRpBitrate" min="2000" max="50000" step="1000" value="12000" style="width:82px"/>
               <b class="mono" id="lblRpBitrateVal" style="font-size:11px">12</b>
             </div>
           </div>
@@ -575,52 +575,103 @@
             </div>
           </div>
 
-          <!-- DualShock 4 Multi-Touch Overlay (strictly LTR physical pad layout) -->
+          <!-- Volumetric 3D DualShock 4 Multi-Touch Overlay (strictly LTR physical pad layout) -->
           <div class="rp-touch-overlay hidden" id="rpTouchOverlay" dir="ltr">
             <div class="rp-touch-top">
               <div class="rp-shoulder-group">
-                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="L2">L2</button>
-                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="L1">L1</button>
+                <button type="button" class="rp-tbtn rp-trigger" data-ds4-btn="L2" data-ds4-trigger="L2" style="--rp-force:0">
+                  <span class="rp-trig-fill"></span>
+                  <span class="rp-trig-label">L2</span>
+                  <span class="rp-trig-val mono">0%</span>
+                </button>
+                <button type="button" class="rp-tbtn rp-shoulder rp-bumper" data-ds4-btn="L1"><span>L1</span></button>
               </div>
               <div class="rp-center-group">
-                <button type="button" class="rp-tbtn rp-pill-btn" data-ds4-btn="SHARE">SHARE</button>
-                <div class="rp-touchpad-box" id="rpTouchpadSurface">TOUCHPAD</div>
-                <button type="button" class="rp-tbtn rp-pill-btn" data-ds4-btn="OPTIONS">OPTIONS</button>
+                <button type="button" class="rp-tbtn rp-pill-btn rp-sys-pill" data-ds4-btn="SHARE"><span>SHARE</span></button>
+                <div class="rp-touchpad-box" id="rpTouchpadSurface">
+                  <span class="rp-tp-lightbar"></span>
+                  <span class="rp-tp-grid"></span>
+                  <span class="rp-tp-dot" id="rpTpDot"></span>
+                  <span class="rp-tp-label">TOUCHPAD</span>
+                </div>
+                <button type="button" class="rp-tbtn rp-pill-btn rp-sys-pill" data-ds4-btn="OPTIONS"><span>OPTIONS</span></button>
               </div>
               <div class="rp-shoulder-group">
-                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="R1">R1</button>
-                <button type="button" class="rp-tbtn rp-shoulder" data-ds4-btn="R2">R2</button>
+                <button type="button" class="rp-tbtn rp-shoulder rp-bumper" data-ds4-btn="R1"><span>R1</span></button>
+                <button type="button" class="rp-tbtn rp-trigger" data-ds4-btn="R2" data-ds4-trigger="R2" style="--rp-force:0">
+                  <span class="rp-trig-fill"></span>
+                  <span class="rp-trig-label">R2</span>
+                  <span class="rp-trig-val mono">0%</span>
+                </button>
               </div>
             </div>
 
             <div class="rp-touch-bottom">
               <div class="rp-left-cluster">
-                <div class="rp-dpad">
-                  <button type="button" class="rp-tbtn rp-dpad-btn up" data-ds4-btn="DPAD_UP">&#9650;</button>
-                  <button type="button" class="rp-tbtn rp-dpad-btn left" data-ds4-btn="DPAD_LEFT">&#9664;</button>
-                  <button type="button" class="rp-tbtn rp-dpad-btn right" data-ds4-btn="DPAD_RIGHT">&#9654;</button>
-                  <button type="button" class="rp-tbtn rp-dpad-btn down" data-ds4-btn="DPAD_DOWN">&#9660;</button>
+                <div class="rp-dpad-deck">
+                  <div class="rp-dpad" id="rpDpadPad">
+                    <div class="rp-dpad-ring"></div>
+                    <div class="rp-dpad-cross" id="rpDpadCross">
+                      <button type="button" class="rp-tbtn rp-dpad-btn up" data-ds4-btn="DPAD_UP" aria-label="Up">
+                        <svg viewBox="0 0 24 24" class="rp-pad-svg"><polygon points="12 5 20 17 4 17" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-cyan)" stroke-width="2" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button type="button" class="rp-tbtn rp-dpad-btn left" data-ds4-btn="DPAD_LEFT" aria-label="Left">
+                        <svg viewBox="0 0 24 24" class="rp-pad-svg"><polygon points="5 12 17 4 17 20" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-cyan)" stroke-width="2" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button type="button" class="rp-tbtn rp-dpad-btn right" data-ds4-btn="DPAD_RIGHT" aria-label="Right">
+                        <svg viewBox="0 0 24 24" class="rp-pad-svg"><polygon points="19 12 7 4 7 20" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-cyan)" stroke-width="2" stroke-linejoin="round"/></svg>
+                      </button>
+                      <button type="button" class="rp-tbtn rp-dpad-btn down" data-ds4-btn="DPAD_DOWN" aria-label="Down">
+                        <svg viewBox="0 0 24 24" class="rp-pad-svg"><polygon points="12 19 20 7 4 7" fill="var(--ico-sky)" fill-opacity="0.34" stroke="var(--ico-cyan)" stroke-width="2" stroke-linejoin="round"/></svg>
+                      </button>
+                      <span class="rp-dpad-center"></span>
+                    </div>
+                  </div>
                 </div>
                 <div class="rp-stick-row">
-                  <div class="rp-stick-zone" data-ds4-stick="left"><div class="rp-stick-knob">L</div></div>
-                  <button type="button" class="rp-tbtn rp-mini-btn" data-ds4-btn="L3">L3</button>
+                  <div class="rp-stick-zone" data-ds4-stick="left" style="--rp-mag:0;--rp-angle:0deg;--rp-tx:0px;--rp-ty:0px">
+                    <div class="rp-stick-ring"></div>
+                    <div class="rp-stick-ticks"></div>
+                    <div class="rp-stick-vec"></div>
+                    <div class="rp-stick-knob"><span class="rp-stick-cap">L</span></div>
+                    <span class="rp-stick-pct mono">0%</span>
+                  </div>
+                  <button type="button" class="rp-tbtn rp-mini-btn rp-aux-dome" data-ds4-btn="L3">L3</button>
                 </div>
               </div>
 
               <div class="rp-ps-center">
-                <button type="button" class="rp-tbtn rp-ps-btn" data-ds4-btn="PS">PS</button>
+                <button type="button" class="rp-tbtn rp-ps-btn rp-ps-dome" data-ds4-btn="PS" aria-label="PS">
+                  <svg viewBox="0 0 24 24" class="rp-ps-svg"><path d="M9.5 18.5v-13l5.5 2.1c1.8.7 2.8 1.9 2.8 3.6 0 1.8-1 3.1-3 3.7l-2.3.7v2.9" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 16.4c1.6-.9 3.6-1.2 5-.9m4.5-.1c2-.3 4.2.1 5.5 1.1" fill="none" stroke="var(--ico-cyan)" stroke-width="1.9" stroke-linecap="round"/></svg>
+                </button>
               </div>
 
               <div class="rp-right-cluster">
-                <div class="rp-face-diamond">
-                  <button type="button" class="rp-tbtn rp-face tri" data-ds4-btn="TRIANGLE">&#9651;</button>
-                  <button type="button" class="rp-tbtn rp-face sq" data-ds4-btn="SQUARE">&#9633;</button>
-                  <button type="button" class="rp-tbtn rp-face cir" data-ds4-btn="CIRCLE">&#9711;</button>
-                  <button type="button" class="rp-tbtn rp-face crs" data-ds4-btn="CROSS">&times;</button>
+                <div class="rp-face-deck">
+                  <div class="rp-face-diamond">
+                    <button type="button" class="rp-tbtn rp-face rp-face-dome tri" data-ds4-btn="TRIANGLE" aria-label="Triangle">
+                      <svg viewBox="0 0 24 24" class="rp-face-svg"><polygon points="12 5 20 19 4 19" fill="none" stroke="var(--ico-emerald)" stroke-width="2.4" stroke-linejoin="round"/></svg>
+                    </button>
+                    <button type="button" class="rp-tbtn rp-face rp-face-dome sq" data-ds4-btn="SQUARE" aria-label="Square">
+                      <svg viewBox="0 0 24 24" class="rp-face-svg"><rect x="5" y="5" width="14" height="14" rx="1.6" fill="none" stroke="var(--ico-pink)" stroke-width="2.4"/></svg>
+                    </button>
+                    <button type="button" class="rp-tbtn rp-face rp-face-dome cir" data-ds4-btn="CIRCLE" aria-label="Circle">
+                      <svg viewBox="0 0 24 24" class="rp-face-svg"><circle cx="12" cy="12" r="7.2" fill="none" stroke="var(--ico-rose)" stroke-width="2.4"/></svg>
+                    </button>
+                    <button type="button" class="rp-tbtn rp-face rp-face-dome crs" data-ds4-btn="CROSS" aria-label="Cross">
+                      <svg viewBox="0 0 24 24" class="rp-face-svg"><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-sky)" stroke-width="2.6" stroke-linecap="round"/><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-cyan)" stroke-width="2.6" stroke-linecap="round"/></svg>
+                    </button>
+                  </div>
                 </div>
                 <div class="rp-stick-row">
-                  <button type="button" class="rp-tbtn rp-mini-btn" data-ds4-btn="R3">R3</button>
-                  <div class="rp-stick-zone" data-ds4-stick="right"><div class="rp-stick-knob">R</div></div>
+                  <button type="button" class="rp-tbtn rp-mini-btn rp-aux-dome" data-ds4-btn="R3">R3</button>
+                  <div class="rp-stick-zone" data-ds4-stick="right" style="--rp-mag:0;--rp-angle:0deg;--rp-tx:0px;--rp-ty:0px">
+                    <div class="rp-stick-ring"></div>
+                    <div class="rp-stick-ticks"></div>
+                    <div class="rp-stick-vec"></div>
+                    <div class="rp-stick-knob"><span class="rp-stick-cap">R</span></div>
+                    <span class="rp-stick-pct mono">0%</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1107,7 +1158,7 @@
               <img class="about-icon" src="/assets/icon_128.png" alt="STORM PS4 PKG SENDER" width="64" height="64"/>
               <div class="about-header-copy">
                 <div class="about-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</div>
-                <div class="about-version-line" id="aboutVer">2.6.0</div>
+                <div class="about-version-line" id="aboutVer">2.7.0</div>
                 <p class="about-desc" id="aboutDesc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
                   <button class="btn hv-btn-primary primary sm" id="btnCheckUpdates">

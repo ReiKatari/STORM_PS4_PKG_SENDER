@@ -146,8 +146,16 @@ impl AppController {
                         let p = &mut g.settings.remote_play_profiles[i];
                         if !ip_arg.trim().is_empty() { p.ip = ip_arg.trim().to_string(); }
                         if !res_arg.trim().is_empty() { p.resolution = res_arg.trim().to_string(); }
-                        if let Some(f) = fps_arg { p.fps = if f <= 30 { 30 } else { 60 }; }
-                        if let Some(b) = br_arg { p.bitrate_kbps = b.clamp(1500, 35000); }
+                        if let Some(f) = fps_arg {
+                            p.fps = match f {
+                                0..=44 => 30,
+                                45..=74 => 60,
+                                75..=104 => 90,
+                                105..=131 => 120,
+                                _ => 144,
+                            };
+                        }
+                        if let Some(b) = br_arg { p.bitrate_kbps = b.clamp(1500, 50000); }
                         p.last_connected = chrono::Local::now().format("%d.%m.%Y %H:%M").to_string();
                         let snap = (
                             p.ip.clone(),

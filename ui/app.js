@@ -1,9 +1,9 @@
-// STORM PS4 PKG SENDER 2.6.0 - Unified Frontend Controller (STORM MONOLITH 4.0.0, ASCII '-' only)
+// STORM PS4 PKG SENDER 2.7.0 - Unified Frontend Controller (STORM MONOLITH 4.0.0, ASCII '-' only)
 (function () {
   const qs = new URLSearchParams(location.search);
   const TOKEN = qs.get("token") || "";
   let state = {
-    version: "2.6.0",
+    version: "2.7.0",
     platform: "windows",
     httpServerPort: 8899,
     isPortable: false,
@@ -238,7 +238,8 @@
     chevUp: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>',
     chevDown: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" stroke="var(--ico-amber)"/></svg>',
     dl: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-emerald)"/><path d="M7 10l5 5 5-5" stroke="var(--ico-emerald)"/><path d="M5 21h14" stroke="var(--ico-cyan)"/></svg>',
-    folder: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>',
+    folder: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>',
+    trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>',
     file: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-cyan)"/></svg>',
     pkg: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><path d="M2 12l10 5 10-5" stroke="var(--ico-cyan)"/><path d="M2 17l10 5 10-5" stroke="var(--ico-emerald)"/></svg>',
     arrowRight: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" stroke="var(--ico-cyan)"/><polyline points="12 5 19 12 12 19" stroke="var(--ico-emerald)"/></svg>',
@@ -2263,16 +2264,48 @@
     const tb = $("pipelineTbody");
     const list = state.pipelineJobs || [];
     if (!list.length) { tb.innerHTML = `<tr><td colspan="6" class="empty-state">${esc(t("empty_pipeline"))}</td></tr>`; return; }
-    tb.innerHTML = list.map((j, idx) => `
+    tb.innerHTML = list.map((j, idx) => {
+      const stage = String(j.stage || "queued");
+      const isPaused = stage === "paused";
+      const isTerminal = ["done", "cancelled", "error", "storm_torrent"].includes(stage);
+      const badgeCls = stage === "done" ? "ok" : stage === "error" ? "err" : isPaused ? "amber" : stage === "cancelled" ? "muted" : "cyan";
+      const dirPath = (j.outputFiles && j.outputFiles[0]) || j.outputPath || j.saveDir || state.settings.downloadDir || "";
+      let acts = "";
+      if (isTerminal) {
+        acts = `<div class="act-row">
+          ${dirPath ? `<button class="icon-btn xs" data-oj="${esc(dirPath)}" title="${esc(t("tip_open_folder"))}">${SVG.folder}</button>` : ""}
+          <button class="icon-btn xs del" data-dj="${esc(j.id)}" title="${esc(t("tip_remove"))}">${SVG.trash}</button>
+        </div>`;
+      } else if (isPaused) {
+        acts = `<div class="act-row">
+          <button class="icon-btn xs play" data-rj="${esc(j.id)}" title="${esc(t("tip_resume"))}">${SVG.play}</button>
+          <button class="icon-btn xs del" data-cj="${esc(j.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+        </div>`;
+      } else if (["queued", "downloading"].includes(stage)) {
+        acts = `<div class="act-row">
+          <button class="icon-btn xs pause" data-pj="${esc(j.id)}" title="${esc(t("tip_pause"))}">${SVG.pause}</button>
+          <button class="icon-btn xs del" data-cj="${esc(j.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+        </div>`;
+      } else {
+        acts = `<div class="act-row">
+          <button class="icon-btn xs del" data-cj="${esc(j.id)}" title="${esc(t("tip_cancel"))}">${SVG.stop}</button>
+        </div>`;
+      }
+      return `
       <tr data-pidx="${idx}" title="${esc(t("dblclick_open_hint"))}">
         <td class="col-title" data-label="${esc(t("col_task"))}"><b>${esc(j.title)}</b>${j.error ? `<div style="color:var(--err);font-size:10.5px">${esc(j.error)}</div>` : ""}</td>
         <td class="c-center" data-label="${esc(t("col_source"))}"><span class="badge">${esc(j.source)}</span></td>
-        <td class="c-center" data-label="${esc(t("col_stage"))}"><span class="badge ${j.stage === "done" ? "ok" : j.stage === "error" ? "err" : "cyan"}">${esc(stageLabel(j.stage))}</span></td>
+        <td class="c-center" data-label="${esc(t("col_stage"))}"><span class="badge ${badgeCls}">${esc(stageLabel(stage))}</span></td>
         <td style="width:190px" data-label="${esc(t("col_progress"))}"><div class="prog-track"><div class="prog-fill" style="width:${Math.min(100, j.progress || 0)}%"></div></div><div class="muted mono c-center" style="font-size:10px">${fmtNum(j.progress || 0, 1)}% | ${fmtBytes(j.downloadedBytes)} / ${fmtBytes(j.totalBytes)}</div></td>
         <td class="c-center" data-label="${esc(t("col_autodel"))}">${j.deleteAfter ? esc(t("yes")) : esc(t("no"))}</td>
-        <td class="c-center" data-label="${esc(t("col_actions"))}"><button class="btn sm danger" data-cj="${esc(j.id)}">${esc(t("cancel"))}</button></td>
-      </tr>`).join("");
+        <td class="c-center nowrap" data-label="${esc(t("col_actions"))}">${acts}</td>
+      </tr>`;
+    }).join("");
+    tb.querySelectorAll("[data-pj]").forEach(b => b.onclick = () => ipc("pause_pipeline", { id: b.dataset.pj }));
+    tb.querySelectorAll("[data-rj]").forEach(b => b.onclick = () => ipc("resume_pipeline", { id: b.dataset.rj }));
     tb.querySelectorAll("[data-cj]").forEach(b => b.onclick = () => ipc("cancel_pipeline", { id: b.dataset.cj }));
+    tb.querySelectorAll("[data-dj]").forEach(b => b.onclick = () => ipc("remove_pipeline", { id: b.dataset.dj }));
+    tb.querySelectorAll("[data-oj]").forEach(b => b.onclick = () => ipc("open_path", { path: b.dataset.oj }));
     tb.querySelectorAll("tr[data-pidx]").forEach(row => {
       const j = list[Number(row.dataset.pidx)];
       bindDoubleAction(row, () => {
@@ -2370,7 +2403,7 @@
           <button class="icon-btn xs play" data-sta="resume" data-sth="${esc(it.hash)}" title="${esc(t("tip_start"))}">${SVG.play}</button>
           <button class="btn xs" data-sta="boost_trackers" data-sth="${esc(it.hash)}">${esc(t("st_boost"))}</button>
           <button class="btn xs ok" data-stimp="${i}">${esc(t("st_import_pkg"))}</button>
-          <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" title="${esc(t("btn_delete"))}">${SVG.x}</button>
+          <button class="icon-btn xs del" data-sta="delete" data-sth="${esc(it.hash)}" title="${esc(t("btn_delete"))}">${SVG.trash}</button>
         </div></td>
       </tr>`).join("");
     const importStItem = async it => {
@@ -3796,7 +3829,7 @@
 
   // ---------- Canonical Settings & About (STORM MONOLITH - Law 66 KPI Grid) ----------
   function renderAboutTab() {
-    const ver = state.version || "2.6.0";
+    const ver = state.version || "2.7.0";
     const isAndroid = state.platform === "android";
     const modeLabel = (state.isPortable || telemetry.isPortable) ? t("ft_portable") : t("ft_installed");
     $("aboutVer").textContent = ver;

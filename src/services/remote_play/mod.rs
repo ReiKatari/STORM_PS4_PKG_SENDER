@@ -28,7 +28,17 @@ pub struct RemotePlayStatus {
     pub host_name: String,
     pub server_type: String,
     pub resolution: String,
+    #[serde(default)]
+    pub target_resolution: String,
+    #[serde(default)]
+    pub native_width: u32,
+    #[serde(default)]
+    pub native_height: u32,
+    #[serde(default)]
+    pub upscaled: bool,
     pub fps: u32,
+    #[serde(default)]
+    pub target_fps: u32,
     pub bitrate_kbps: u32,
     pub last_error: String,
 }
@@ -41,7 +51,12 @@ impl Default for RemotePlayStatus {
             host_name: String::new(),
             server_type: String::new(),
             resolution: "720p".into(),
+            target_resolution: "720p".into(),
+            native_width: 1280,
+            native_height: 720,
+            upscaled: false,
             fps: 60,
+            target_fps: 60,
             bitrate_kbps: 12000,
             last_error: String::new(),
         }
@@ -174,6 +189,14 @@ impl RemotePlayManager {
             .parse()
             .map_err(|_| anyhow!("Invalid PS4 IP address: {host_ip}"))?;
         let mut profile = StreamVideoProfile::from_preset(&resolution, fps, bitrate_kbps);
+        let target_fps: u32 = match fps {
+            0..=44 => 30,
+            45..=74 => 60,
+            75..=104 => 90,
+            105..=131 => 120,
+            _ => 144,
+        };
+        let requested_res = StreamVideoProfile::normalize_preset(&resolution);
         let initial_target = RpTarget::from_rp_version(&target_rp_version).unwrap_or(RpTarget::Ps4_10);
 
         {
@@ -181,8 +204,13 @@ impl RemotePlayManager {
             st.state = "connecting".into();
             st.ip = host_ip.clone();
             st.host_name = host_name.clone();
-            st.resolution = resolution.clone();
+            st.resolution = requested_res.clone();
+            st.target_resolution = requested_res.clone();
+            st.native_width = profile.width;
+            st.native_height = profile.height;
+            st.upscaled = false;
             st.fps = profile.fps;
+            st.target_fps = target_fps;
             st.bitrate_kbps = profile.bitrate_kbps;
             st.last_error.clear();
         }
@@ -209,10 +237,13 @@ impl RemotePlayManager {
             }
         };
 
-        // Standard PS4 (server_type == 0) caps at 720p60; PS4 Pro (server_type == 1) supports full 1080p60!
+        // Base PS4 (server_type == 0) caps native capture at 720p60; WebGL2 CAS upscales seamlessly to 1080p+!
+        // PS4 Pro (server_type == 1) captures native 1080p60; WebGL2 CAS upscales cleanly to 2K/2.5K/3K/4K!
+        let (target_w, target_h) = StreamVideoProfile::target_dimensions(&requested_res);
         if hs.server_type == 0 && profile.height >= 1080 {
-            profile = StreamVideoProfile::from_preset("720p", profile.fps as u8, profile.bitrate_kbps.min(12000));
+            profile = StreamVideoProfile::from_preset("720p", profile.fps as u8, profile.bitrate_kbps.min(18000));
         }
+        let upscaled = target_w > profile.width || target_h > profile.height;
 
         let stop = Arc::new(AtomicBool::new(false));
         let ds4_state = Arc::new(Mutex::new(Ds4State::default()));
@@ -231,15 +262,29 @@ impl RemotePlayManager {
         }
 
         let srv_label = if hs.server_type == 1 { "PS4 Pro" } else { "PS4" }.to_string();
-        let effective_res = format!("{}p", profile.height);
+        let native_res = format!("{}p", profile.height);
         {
             let mut st = self.status.lock().unwrap_or_else(|e| e.into_inner());
             st.state = "streaming".into();
             st.server_type = srv_label.clone();
-            st.resolution = effective_res.clone();
+            st.resolution = requested_res.clone();
+            st.target_resolution = requested_res.clone();
+            st.native_width = profile.width;
+            st.native_height = profile.height;
+            st.upscaled = upscaled;
             st.fps = profile.fps;
+            st.target_fps = target_fps;
             st.bitrate_kbps = profile.bitrate_kbps;
         }
+        let _ = self.ws_tx.send(Arc::new(takion::make_ws_json_frame(&json!({
+            "type": "status",
+            "status": self.status(),
+            "nativeResolution": native_res,
+            "targetResolution": requested_res,
+            "nativeFps": profile.fps,
+            "targetFps": target_fps,
+            "upscaled": upscaled,
+        }))));
 
         // Forward Ctrl events (keyboard / login PIN / close) to WS
         let ws_ctrl = self.ws_tx.clone();

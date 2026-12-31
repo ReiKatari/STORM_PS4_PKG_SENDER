@@ -700,6 +700,7 @@ pub async fn download_builtin_torrent(
     torrent_bytes: Option<Vec<u8>>,
     dest_dir: &Path,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pause: std::sync::Arc<std::sync::atomic::AtomicBool>,
     on_progress: impl Fn(u64, u64, u64, String) + Send + Sync + 'static,
 ) -> Result<Vec<PathBuf>> {
     use std::sync::atomic::Ordering;
@@ -723,12 +724,21 @@ pub async fn download_builtin_torrent(
         .ok_or_else(|| anyhow!("Failed to start BitTorrent handle"))?;
 
     let handle_c = Arc::clone(&handle);
+    let mut was_paused = false;
     loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = session.stop().await;
             return Err(anyhow!("Cancelled"));
         }
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        let want_pause = pause.load(Ordering::Relaxed);
+        if want_pause && !was_paused {
+            let _ = session.pause(&handle_c).await;
+            was_paused = true;
+        } else if !want_pause && was_paused {
+            let _ = session.unpause(&handle_c).await;
+            was_paused = false;
+        }
+        tokio::time::sleep(Duration::from_millis(450)).await;
         if cancel.load(Ordering::Relaxed) {
             let _ = session.stop().await;
             return Err(anyhow!("Cancelled"));
@@ -736,12 +746,22 @@ pub async fn download_builtin_torrent(
         let st = handle_c.stats();
         let done = st.progress_bytes;
         let total = st.total_bytes;
-        let speed = st
-            .live
-            .as_ref()
-            .map(|l| (l.download_speed.mbps * 125_000.0) as u64)
-            .unwrap_or(0);
-        let state = if st.finished { "done" } else { "downloading" }.to_string();
+        let speed = if was_paused {
+            0
+        } else {
+            st.live
+                .as_ref()
+                .map(|l| (l.download_speed.mbps * 125_000.0) as u64)
+                .unwrap_or(0)
+        };
+        let state = if st.finished {
+            "done"
+        } else if was_paused {
+            "paused"
+        } else {
+            "downloading"
+        }
+        .to_string();
         on_progress(done, total, speed, state);
         if st.finished {
             break;
@@ -764,6 +784,7 @@ pub async fn download_builtin_torrent(
     _torrent_bytes: Option<Vec<u8>>,
     _dest_dir: &Path,
     _cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    _pause: std::sync::Arc<std::sync::atomic::AtomicBool>,
     _on_progress: impl Fn(u64, u64, u64, String) + Send + Sync + 'static,
 ) -> Result<Vec<PathBuf>> {
     Err(anyhow!("Built-in BitTorrent downloads run on Windows desktop. Configure STORM TORRENT, qBittorrent Web UI, or direct HTTP cloud downloads on Android."))

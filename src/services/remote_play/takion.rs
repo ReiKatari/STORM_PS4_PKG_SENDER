@@ -148,18 +148,52 @@ pub struct StreamVideoProfile {
 }
 
 impl StreamVideoProfile {
+    pub fn normalize_preset(resolution: &str) -> String {
+        match resolution.trim().to_ascii_lowercase().as_str() {
+            "360p" => "360p",
+            "540p" => "540p",
+            "720p" => "720p",
+            "1080p" => "1080p",
+            "1440p" | "2k" => "1440p",
+            "1600p" | "2.5k" | "2,5k" => "1600p",
+            "1800p" | "3k" => "1800p",
+            "2160p" | "4k" => "2160p",
+            _ => "720p",
+        }
+        .to_string()
+    }
+
+    pub fn target_dimensions(resolution: &str) -> (u32, u32) {
+        match Self::normalize_preset(resolution).as_str() {
+            "360p" => (640, 360),
+            "540p" => (960, 540),
+            "1080p" => (1920, 1080),
+            "1440p" => (2560, 1440),
+            "1600p" => (2844, 1600),
+            "1800p" => (3200, 1800),
+            "2160p" => (3840, 2160),
+            _ => (1280, 720),
+        }
+    }
+
     pub fn from_preset(resolution: &str, fps: u8, bitrate_kbps: u32) -> Self {
-        let (w, h, def_br) = match resolution.trim().to_ascii_lowercase().as_str() {
+        let norm = Self::normalize_preset(resolution);
+        let (w, h, def_br) = match norm.as_str() {
             "360p" => (640, 360, 2500),
             "540p" => (960, 540, 6000),
             "1080p" => (1920, 1080, 18000),
+            "1440p" => (1920, 1080, 25000),
+            "1600p" => (1920, 1080, 28000),
+            "1800p" => (1920, 1080, 32000),
+            "2160p" => (1920, 1080, 40000),
             _ => (1280, 720, 12000),
         };
         Self {
             width: w,
             height: h,
+            // Native PS4 / PS4 Pro Takion capture negotiates 30 or 60 FPS; 90/120/144 FPS handled via WebGL2 pacing on client
             fps: if fps <= 30 { 30 } else { 60 },
-            bitrate_kbps: if bitrate_kbps >= 1000 { bitrate_kbps.min(35000) } else { def_br },
+            bitrate_kbps: if bitrate_kbps >= 1000 { bitrate_kbps.min(50000) } else { def_br },
         }
     }
 }
@@ -1337,4 +1371,34 @@ pub async fn run_takion_stream(
 
     let _ = tr.send_data(1, 1, &pb_encode_disconnect("Client Disconnecting"), false).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StreamVideoProfile;
+
+    #[test]
+    fn test_stream_video_profile_presets_and_cas_targets() {
+        assert_eq!(StreamVideoProfile::normalize_preset("2k"), "1440p");
+        assert_eq!(StreamVideoProfile::normalize_preset("2,5K"), "1600p");
+        assert_eq!(StreamVideoProfile::normalize_preset("2.5k"), "1600p");
+        assert_eq!(StreamVideoProfile::normalize_preset("3K"), "1800p");
+        assert_eq!(StreamVideoProfile::normalize_preset("4k"), "2160p");
+
+        assert_eq!(StreamVideoProfile::target_dimensions("1080p"), (1920, 1080));
+        assert_eq!(StreamVideoProfile::target_dimensions("1440p"), (2560, 1440));
+        assert_eq!(StreamVideoProfile::target_dimensions("1600p"), (2844, 1600));
+        assert_eq!(StreamVideoProfile::target_dimensions("1800p"), (3200, 1800));
+        assert_eq!(StreamVideoProfile::target_dimensions("2160p"), (3840, 2160));
+
+        // High-refresh client presets (90/120/144) safely negotiate 60 FPS native capture with PS4/PS4 Pro
+        for fps in [60u8, 90, 120, 144] {
+            let p4k = StreamVideoProfile::from_preset("2160p", fps, 0);
+            assert_eq!((p4k.width, p4k.height, p4k.fps, p4k.bitrate_kbps), (1920, 1080, 60, 40000));
+        }
+        let p30 = StreamVideoProfile::from_preset("1080p", 30, 60000);
+        assert_eq!((p30.width, p30.height, p30.fps, p30.bitrate_kbps), (1920, 1080, 30, 50000));
+        let p720 = StreamVideoProfile::from_preset("720p", 60, 0);
+        assert_eq!((p720.width, p720.height, p720.fps, p720.bitrate_kbps), (1280, 720, 60, 12000));
+    }
 }

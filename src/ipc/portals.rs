@@ -243,6 +243,7 @@ impl AppController {
                 let auto_install = b("autoInstall", self.inner.lock().unwrap_or_else(|e| e.into_inner()).settings.auto_install_after_download);
                 let job_id = format!("job-{:08x}", rand::random::<u32>());
                 let cancel = Arc::new(AtomicBool::new(false));
+                let pause = Arc::new(AtomicBool::new(false));
                 let display_title = if !title.is_empty() {
                     if batch_items.len() > 1 { format!("{title} ({} files)", batch_items.len()) } else { title.clone() }
                 } else {
@@ -250,7 +251,6 @@ impl AppController {
                 };
                 {
                     let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    g.job_cancels.insert(job_id.clone(), cancel.clone());
                     g.pipeline_jobs.insert(0, PipelineJob {
                         id: job_id.clone(),
                         title: display_title,
@@ -267,24 +267,123 @@ impl AppController {
                         created_at: chrono::Local::now().format("%d.%m.%Y %H:%M").to_string(),
                     });
                 }
-                self.push_state();
                 let ctrl = self.clone();
                 let jid = job_id.clone();
-                self.rt.spawn(async move {
-                    ctrl.run_pipeline_job(jid, source, batch_items, delete_after, auto_install, cancel).await;
+                let cancel_c = cancel.clone();
+                let pause_c = pause.clone();
+                let handle = self.rt.spawn(async move {
+                    ctrl.run_pipeline_job(jid, source, batch_items, delete_after, auto_install, cancel_c, pause_c).await;
                 });
+                if !handle.is_finished() {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let still_active = g
+                        .pipeline_jobs
+                        .iter()
+                        .any(|j| j.id == job_id && !matches!(j.stage.as_str(), "done" | "error" | "cancelled" | "storm_torrent"));
+                    if still_active {
+                        g.job_controls.insert(job_id.clone(), super::PipelineJobControl {
+                            cancel,
+                            pause,
+                            abort: handle.abort_handle(),
+                        });
+                    }
+                }
+                self.push_state();
                 IpcResponse::ok(json!({ "jobId": job_id }))
+            }
+
+
+            "pause_pipeline" => {
+                let id = s("id");
+                let mut paused = false;
+                {
+                    let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    let can_pause = g
+                        .pipeline_jobs
+                        .iter()
+                        .find(|j| j.id == id)
+                        .map(|j| matches!(j.stage.as_str(), "queued" | "downloading"))
+                        .unwrap_or(false);
+                    if can_pause {
+                        if let Some(jc) = g.job_controls.get(&id) {
+                            jc.pause.store(true, Ordering::SeqCst);
+                        }
+                        if let Some(j) = g.pipeline_jobs.iter_mut().find(|j| j.id == id) {
+                            j.stage = "paused".into();
+                            j.speed_bps = 0;
+                            paused = true;
+                        }
+                    }
+                }
+                self.push_state();
+                IpcResponse::ok(json!({ "paused": paused }))
+            }
+
+
+            "resume_pipeline" => {
+                let id = s("id");
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(jc) = g.job_controls.get(&id) {
+                    jc.pause.store(false, Ordering::SeqCst);
+                }
+                if let Some(j) = g.pipeline_jobs.iter_mut().find(|j| j.id == id) {
+                    if j.stage == "paused" {
+                        j.stage = if j.downloaded_bytes == 0 { "queued".into() } else { "downloading".into() };
+                    }
+                }
+                drop(g);
+                self.push_state();
+                IpcResponse::ok(json!({ "resumed": true }))
             }
 
 
             "cancel_pipeline" => {
                 let id = s("id");
                 let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(c) = g.job_cancels.get(&id) { c.store(true, Ordering::Relaxed); }
-                if let Some(j) = g.pipeline_jobs.iter_mut().find(|j| j.id == id) { j.stage = "cancelled".into(); }
+                let is_terminal = g
+                    .pipeline_jobs
+                    .iter()
+                    .find(|j| j.id == id)
+                    .map(|j| matches!(j.stage.as_str(), "cancelled" | "done" | "error" | "storm_torrent"))
+                    .unwrap_or(false);
+                if let Some(jc) = g.job_controls.remove(&id) {
+                    jc.pause.store(false, Ordering::SeqCst);
+                    jc.cancel.store(true, Ordering::SeqCst);
+                    let abort = jc.abort;
+                    // Give cooperative cleanup (session.stop / partial file removal) up to 1.5s before hard abort
+                    self.rt.spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                        abort.abort();
+                    });
+                }
+                if is_terminal {
+                    g.pipeline_jobs.retain(|j| j.id != id);
+                } else if let Some(j) = g.pipeline_jobs.iter_mut().find(|j| j.id == id) {
+                    j.stage = "cancelled".into();
+                    j.speed_bps = 0;
+                }
                 drop(g);
                 self.push_state();
-                IpcResponse::ok(json!({}))
+                IpcResponse::ok(json!({ "removed": is_terminal }))
+            }
+
+
+            "remove_pipeline" => {
+                let id = s("id");
+                let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(jc) = g.job_controls.remove(&id) {
+                    jc.pause.store(false, Ordering::SeqCst);
+                    jc.cancel.store(true, Ordering::SeqCst);
+                    let abort = jc.abort;
+                    self.rt.spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                        abort.abort();
+                    });
+                }
+                g.pipeline_jobs.retain(|j| j.id != id);
+                drop(g);
+                self.push_state();
+                IpcResponse::ok(json!({ "removed": true }))
             }
 
 
@@ -563,6 +662,7 @@ impl AppController {
         delete_after: bool,
         auto_install: bool,
         cancel: Arc<AtomicBool>,
+        pause: Arc<AtomicBool>,
     ) {
         let (dl_dir, ex_dir, conns, extract_profile, auto_extract, cookie, t_mode, st_url, st_usr, st_pwd, st_pin, qb_url, qb_usr, qb_pwd, mirror, rt_ck, rt_cf, rt_ua, cache_dir) = {
             let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -625,6 +725,9 @@ impl AppController {
         };
 
         for (idx, (url, kind, label)) in batch_items.iter().enumerate() {
+            while pause.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            }
             if cancel.load(Ordering::Relaxed) {
                 self.set_job_stage(&job_id, "cancelled", 0.0, "");
                 return;
@@ -658,7 +761,7 @@ impl AppController {
                 }
                 let ctrl = self.clone();
                 let jid = job_id.clone();
-                match torrent_engine::download_builtin_torrent(url, None, &dl_dir.join(format!("t_{idx:02}")), cancel.clone(), move |d, t, sp, _| {
+                match torrent_engine::download_builtin_torrent(url, None, &dl_dir.join(format!("t_{idx:02}")), cancel.clone(), pause.clone(), move |d, t, sp, _| {
                     let local_p = if t > 0 { (d as f32 / t as f32) * span_pct } else { 0.0 };
                     ctrl.update_job_progress(&jid, d, t, sp, base_pct + local_p);
                 }).await {
@@ -731,7 +834,7 @@ impl AppController {
                     }
                     let ctrl = self.clone();
                     let jid = job_id.clone();
-                    match torrent_engine::download_builtin_torrent(url, Some(raw_t), &dl_dir.join(format!("t_{idx:02}")), cancel.clone(), move |d, t, sp, _| {
+                    match torrent_engine::download_builtin_torrent(url, Some(raw_t), &dl_dir.join(format!("t_{idx:02}")), cancel.clone(), pause.clone(), move |d, t, sp, _| {
                         let local_p = if t > 0 { (d as f32 / t as f32) * span_pct } else { 0.0 };
                         ctrl.update_job_progress(&jid, d, t, sp, base_pct + local_p);
                     }).await {
@@ -754,6 +857,9 @@ impl AppController {
                 .unwrap_or_else(|_| vec![(label.clone(), url.clone())]);
             let sub_total = resolved_list.len().max(1);
             for (sidx, (sug_name, direct_url)) in resolved_list.into_iter().enumerate() {
+                while pause.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                }
                 if cancel.load(Ordering::Relaxed) {
                     self.set_job_stage(&job_id, "cancelled", 0.0, "");
                     return;
@@ -773,11 +879,15 @@ impl AppController {
                 let jid = job_id.clone();
                 let sub_base = base_pct + (sidx as f32 / sub_total as f32) * span_pct;
                 let sub_span = span_pct / sub_total as f32;
-                match portals::download_segmented_http(&direct_url, &dest, conns, &cookie, cancel.clone(), move |d, t| {
+                match portals::download_segmented_http(&direct_url, &dest, conns, &cookie, cancel.clone(), pause.clone(), move |d, t| {
                     let local_p = if t > 0 { (d as f32 / t as f32) * sub_span } else { 0.0 };
                     ctrl.update_job_progress(&jid, d, t, 0, sub_base + local_p);
                 }).await {
                     Ok(saved) => all_downloaded.push(saved),
+                    Err(_) if cancel.load(Ordering::Relaxed) => {
+                        self.set_job_stage(&job_id, "cancelled", 0.0, "");
+                        return;
+                    }
                     Err(e) => {
                         self.set_job_stage(&job_id, "error", 0.0, &e.to_string());
                         return;
@@ -828,9 +938,11 @@ impl AppController {
 
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            g.job_controls.remove(&job_id);
             if let Some(j) = g.pipeline_jobs.iter_mut().find(|x| x.id == job_id) {
                 j.stage = "done".into();
                 j.progress = 100.0;
+                j.speed_bps = 0;
                 j.output_files = pkg_strs;
             }
         }
@@ -843,9 +955,18 @@ impl AppController {
     fn set_job_stage(&self, id: &str, stage: &str, progress: f32, err: &str) {
         {
             let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if matches!(stage, "done" | "error" | "cancelled" | "storm_torrent") {
+                g.job_controls.remove(id);
+            }
             if let Some(j) = g.pipeline_jobs.iter_mut().find(|x| x.id == id) {
+                if j.stage == "cancelled" && stage != "cancelled" {
+                    return;
+                }
                 j.stage = stage.into();
                 j.progress = progress;
+                if matches!(stage, "done" | "error" | "cancelled" | "paused" | "storm_torrent") {
+                    j.speed_bps = 0;
+                }
                 if !err.is_empty() { j.error = err.into(); }
             }
         }

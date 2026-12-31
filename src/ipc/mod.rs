@@ -64,6 +64,12 @@ pub trait HostBridge: Send + Sync {
     }
 }
 
+pub struct PipelineJobControl {
+    pub cancel: Arc<AtomicBool>,
+    pub pause: Arc<AtomicBool>,
+    pub abort: tokio::task::AbortHandle,
+}
+
 pub struct AppInner {
     pub paths: StoragePaths,
     pub settings: AppSettings,
@@ -72,7 +78,7 @@ pub struct AppInner {
     pub installed_apps: HashMap<String, InstalledAppInfo>,
     pub patches_cache: HashMap<String, patches::OfficialPatchInfo>,
     pub pipeline_jobs: Vec<PipelineJob>,
-    pub job_cancels: HashMap<String, Arc<AtomicBool>>,
+    pub job_controls: HashMap<String, PipelineJobControl>,
     pub queue_paused: Arc<AtomicBool>,
     pub queue_cancelled: Arc<AtomicBool>,
     pub item_controls: HashMap<String, (Arc<AtomicBool>, Arc<AtomicBool>)>,
@@ -113,7 +119,7 @@ impl AppController {
                 installed_apps: HashMap::new(),
                 patches_cache,
                 pipeline_jobs: Vec::new(),
-                job_cancels: HashMap::new(),
+                job_controls: HashMap::new(),
                 queue_paused: Arc::new(AtomicBool::new(false)),
                 queue_cancelled: Arc::new(AtomicBool::new(false)),
                 item_controls: HashMap::new(),
