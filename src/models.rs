@@ -145,7 +145,7 @@ fn default_theme() -> String { "midnight".to_string() }
 fn default_accent() -> String { "#8B5CF6".to_string() }
 fn default_font() -> String { "Century Gothic".to_string() }
 fn default_nav_structure() -> String { "s1".to_string() }
-fn default_icon_pack() -> String { "prism_crystal_3d".to_string() }
+fn default_icon_pack() -> String { "studio_3d".to_string() }
 fn default_layout_view() -> String { "flagship".to_string() }
 fn default_glass_blur() -> u8 { 18 }
 fn deserialize_glass_blur<'de, D>(deserializer: D) -> std::result::Result<u8, D::Error>
@@ -190,7 +190,7 @@ pub struct AppSettings {
     #[serde(default = "default_nav_structure")]
     pub nav_structure: String, // "s1", "s2", "s3", "s4", "s5"
     #[serde(default = "default_icon_pack")]
-    pub icon_pack: String, // "minimal", "studio_3d", "neon_prism", "jewel_craft", "aurora_glass"
+    pub icon_pack: String, // "minimal", "studio_3d", "neo_enamel", "vector_ink", "duotone_pro"
     #[serde(default = "default_layout_view")]
     pub layout_view: String, // "flagship", "compact", "minimal", "cybergrid"
     #[serde(default)]

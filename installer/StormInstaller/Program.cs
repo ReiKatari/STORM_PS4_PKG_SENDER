@@ -2592,7 +2592,7 @@ namespace StormPs4PkgSender.Installer
                 if (_headerLogoBitmap != null)
                 {
                     int logoX = _headerRtl ? (headerPanel.Width - 74) : 20;
-                    e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(logoX, 18, 54, 54));
+                    e.Graphics.DrawImage(_headerLogoBitmap, new Rectangle(logoX, 17, 56, 56));
                 }
                 using var p = new Pen(currentAccent, 2f);
                 e.Graphics.DrawLine(p, 0, headerPanel.Height - 1, headerPanel.Width, headerPanel.Height - 1);
@@ -2822,7 +2822,7 @@ namespace StormPs4PkgSender.Installer
             };
             lblPrismFooter = new Label
             {
-                Text = $"STORM TEAM - STORM PRISM {AppVersion}",
+                Text = $"STORM SOFT - {AppVersion}",
                 Location = new Point(22, 24),
                 AutoSize = true,
                 BackColor = Color.Transparent,

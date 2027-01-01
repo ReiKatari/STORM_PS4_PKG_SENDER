@@ -2025,7 +2025,7 @@ fn test_260_hyperion_2026_def013_and_models() {
     assert_eq!(cfg.theme, "midnight");
     assert_eq!(cfg.font, "Century Gothic");
     assert_eq!(cfg.nav_structure, "s1");
-    assert_eq!(cfg.icon_pack, "prism_crystal_3d");
+    assert_eq!(cfg.icon_pack, "studio_3d");
     assert_eq!(cfg.layout_view, "flagship");
     assert!(is_light_theme("day"));
     assert!(is_light_theme("dream"));
@@ -2038,10 +2038,12 @@ fn test_260_hyperion_2026_def013_and_models() {
     // 2. STORM PRISM normalizers clamp unknown/legacy values safely
     assert_eq!(normalize_nav_structure("s5"), "s5");
     assert_eq!(normalize_nav_structure("invalid"), "s1");
-    assert_eq!(normalize_icon_pack("isometric_diorama_3d"), "isometric_diorama_3d");
-    assert_eq!(normalize_icon_pack("neon_prism"), "prism_crystal_3d");
-    assert_eq!(normalize_icon_pack("minimal"), "prism_crystal_3d");
-    assert_eq!(normalize_icon_pack("unknown"), "prism_crystal_3d");
+    assert_eq!(normalize_icon_pack("neo_enamel"), "neo_enamel");
+    assert_eq!(normalize_icon_pack("minimal"), "minimal");
+    assert_eq!(normalize_icon_pack("prism_crystal_3d"), "studio_3d");
+    assert_eq!(normalize_icon_pack("isometric_diorama_3d"), "studio_3d");
+    assert_eq!(normalize_icon_pack("neon_prism"), "studio_3d");
+    assert_eq!(normalize_icon_pack("unknown"), "studio_3d");
     assert_eq!(normalize_layout_view("cybergrid"), "cybergrid");
     assert_eq!(normalize_layout_view("unknown"), "flagship");
 

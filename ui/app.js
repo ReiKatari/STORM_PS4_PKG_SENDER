@@ -12,7 +12,7 @@
     patchesCache: {},
     settings: {
       language: "auto", theme: "midnight", accent: "#8B5CF6", font: "Century Gothic",
-      navStructure: "s1", iconPack: "prism_crystal_3d", layoutView: "flagship",
+      navStructure: "s1", iconPack: "studio_3d", layoutView: "flagship",
       iconOnlyNav: false, reducedMotion: false,
       glassBlur: 18, glassEnabled: true, dotGridEnabled: true,
       uiScale: 100, uiScaleMode: "auto", ecosystemSync: true, postQueueAction: "none", fanThresholdC: 70,
@@ -173,14 +173,11 @@
     { id: "cybergrid", key: "hyp_view_cybergrid" },
   ];
   const ICON_PACKS = [
-    { id: "prism_crystal_3d", key: "hyp_ip_1", label: "1. Prism Crystal 3D" },
-    { id: "isometric_diorama_3d", key: "hyp_ip_2", label: "2. Isometric Diorama 3D" },
-    { id: "candy_lacquer_studio", key: "hyp_ip_3", label: "3. Candy Lacquer 3D" },
-    { id: "stained_glass_facets", key: "hyp_ip_4", label: "4. Stained Glass Facets" },
-    { id: "cyber_hologram_tube", key: "hyp_ip_5", label: "5. Cyber Neon and Plasma" },
-    { id: "tactile_clay_soft3d", key: "hyp_ip_6", label: "6. Tactile Ceramic 3D" },
-    { id: "horology_microgear", key: "hyp_ip_7", label: "7. Horology Microgear" },
-    { id: "obsidian_plasma_core", key: "hyp_ip_8", label: "8. Obsidian Plasma Core" },
+    { id: "minimal", key: "hyp_ip_1", label: "1. Simple Minimal" },
+    { id: "studio_3d", key: "hyp_ip_2", label: "2. Color Volume (3D Detail)" },
+    { id: "neo_enamel", key: "hyp_ip_3", label: "3. Color Badge (Glass)" },
+    { id: "vector_ink", key: "hyp_ip_4", label: "4. Color Vector (Outline)" },
+    { id: "duotone_pro", key: "hyp_ip_5", label: "5. Architectural Duotone" },
   ];
   const normalizeNavStruct = v => {
     const k = String(v || "").trim().toLowerCase();
@@ -192,7 +189,7 @@
   };
   const normalizeIconPack = v => {
     const k = String(v || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
-    return ICON_PACKS.some(x => x.id === k) ? k : "prism_crystal_3d";
+    return ICON_PACKS.some(x => x.id === k) ? k : "studio_3d";
   };
   const normalizeAccent = acc => {
     const k = String(acc || "").trim().toUpperCase();

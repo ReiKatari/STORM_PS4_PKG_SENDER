@@ -460,15 +460,10 @@ pub fn normalize_nav_structure(raw: &str) -> String {
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "prism_crystal_3d"
-        | "isometric_diorama_3d"
-        | "candy_lacquer_studio"
-        | "stained_glass_facets"
-        | "cyber_hologram_tube"
-        | "tactile_clay_soft3d"
-        | "horology_microgear"
-        | "obsidian_plasma_core" => raw.trim().to_ascii_lowercase(),
-        _ => "prism_crystal_3d".to_string(),
+        "minimal" | "studio_3d" | "neo_enamel" | "vector_ink" | "duotone_pro" => {
+            raw.trim().to_ascii_lowercase()
+        }
+        _ => "studio_3d".to_string(),
     }
 }
 
