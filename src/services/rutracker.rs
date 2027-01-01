@@ -66,10 +66,39 @@ pub struct CloudLink {
 static OFFLINE_INDEX: OnceLock<RwLock<Vec<RuTrackerPs4Topic>>> = OnceLock::new();
 
 fn sanitize_dashes(s: &str) -> String {
-    if !s.chars().any(|c| matches!(c, '\u{2012}'..='\u{2015}')) {
+    let needs_clean = s.chars().any(|c| matches!(c, '\u{2012}'..='\u{2015}'))
+        || s.contains("&#039;")
+        || s.contains("&#39;")
+        || s.contains("&apos;")
+        || s.contains("&quot;")
+        || s.contains("&amp;")
+        || s.contains("&lt;")
+        || s.contains("&gt;")
+        || s.contains("&nbsp;")
+        || s.contains("&#8211;")
+        || s.contains("&#8212;")
+        || s.contains("&#8217;")
+        || s.contains("&#8220;")
+        || s.contains("&#8221;");
+    if !needs_clean {
         return s.to_string();
     }
-    s.chars()
+    let decoded = s
+        .replace("&#039;", "'")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&#8217;", "'")
+        .replace("&quot;", "\"")
+        .replace("&#8220;", "\"")
+        .replace("&#8221;", "\"")
+        .replace("&nbsp;", " ")
+        .replace("&#8211;", "-")
+        .replace("&#8212;", "-")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">");
+    decoded
+        .chars()
         .map(|c| if matches!(c, '\u{2012}'..='\u{2015}') { '-' } else { c })
         .collect()
 }
@@ -291,10 +320,12 @@ pub fn load_delta_cache(cache_dir: &Path) {
             if let Some(&idx) = by_id.get(&item.topic_id) {
                 if item.seeds > 0 { w[idx].seeds = item.seeds; }
                 if !item.info_hash.is_empty() { w[idx].info_hash = item.info_hash; }
-                if !item.title.is_empty() && (w[idx].title.is_empty() || (item.title.contains('[') && !w[idx].title.contains('['))) { w[idx].title = item.title; }
+                if !item.title.is_empty() && (w[idx].title.is_empty() || (item.title.contains('[') && !w[idx].title.contains('['))) { w[idx].title = sanitize_dashes(&item.title); }
             } else {
-                by_id.insert(item.topic_id.clone(), w.len());
-                w.push(item);
+                let mut clean_item = item;
+                clean_item.title = sanitize_dashes(&clean_item.title);
+                by_id.insert(clean_item.topic_id.clone(), w.len());
+                w.push(clean_item);
             }
         }
     }
@@ -351,6 +382,9 @@ pub async fn fetch_topic_titles_api(topic_ids: &[String]) -> HashMap<String, Str
         {
             if resp.status == 200 {
                 if let Ok(val) = serde_json::from_slice::<Value>(&resp.body) {
+                    if val.get("error").is_some() {
+                        break;
+                    }
                     if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
                         for (tid, info) in map {
                             if let Some(t) = info.get("topic_title").and_then(|v| v.as_str()) {
@@ -468,7 +502,9 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
         if let Ok(raw_pvc) = cf_bypass::cf_https_get_range_stitched("api.rutracker.cc", "/v1/static/pvc/f/973", 10_240).await {
             if let Ok(val) = serde_json::from_slice::<Value>(&raw_pvc) {
                 if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
+                    let mut missing_entries: Vec<(String, i64, u32, u64, String)> = Vec::new();
                     if let Ok(mut w) = index_store().write() {
+                        let known_ids: HashSet<String> = w.iter().map(|x| x.topic_id.clone()).collect();
                         for d in &mut delta {
                             if let Some(arr) = map.get(&d.topic_id).and_then(|x| x.as_array()) {
                                 if arr.len() >= 8 {
@@ -491,6 +527,49 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
                                         if h.len() == 40 { item.info_hash = h.to_ascii_uppercase(); }
                                     }
                                 }
+                            }
+                        }
+                        for (tid, v) in map {
+                            if known_ids.contains(tid) || delta.iter().any(|d| d.topic_id == *tid) {
+                                continue;
+                            }
+                            if let Some(arr) = v.as_array() {
+                                if arr.len() >= 8 {
+                                    let sd = arr[1].as_u64().unwrap_or(0) as u32;
+                                    let rt = arr[2].as_i64().unwrap_or(0);
+                                    let sz = arr[3].as_u64().unwrap_or(0);
+                                    let ih = arr[7].as_str().unwrap_or("").to_ascii_uppercase();
+                                    missing_entries.push((tid.clone(), rt, sd, sz, ih));
+                                }
+                            }
+                        }
+                    }
+                    if !missing_entries.is_empty() {
+                        missing_entries.sort_by(|a, b| b.1.cmp(&a.1));
+                        missing_entries.truncate(100);
+                        let missing_ids: Vec<String> = missing_entries.iter().map(|x| x.0.clone()).collect();
+                        let new_titles = fetch_topic_titles_api(&missing_ids).await;
+                        for (tid, rt, sd, sz, ih) in missing_entries {
+                            if let Some(title) = new_titles.get(&tid) {
+                                let tid_code = extract_cusa(title);
+                                let (has_rus, language) = detect_topic_language(title, &tid_code);
+                                delta.push(RuTrackerPs4Topic {
+                                    url: format!("https://rutracker.org/forum/viewtopic.php?t={tid}"),
+                                    download_url: format!("https://rutracker.org/forum/dl.php?t={tid}"),
+                                    topic_id: tid,
+                                    has_rus,
+                                    language,
+                                    firmware: extract_fw(title),
+                                    title_id: tid_code,
+                                    title: title.clone(),
+                                    size_text: fmt_size_bytes(sz),
+                                    size_bytes: sz,
+                                    reg_time: rt,
+                                    seeds: sd,
+                                    info_hash: ih,
+                                    forum: "973".into(),
+                                    source: "live".into(),
+                                });
                             }
                         }
                     }
@@ -703,6 +782,31 @@ pub async fn search_ps4_live(
                 }
                 let parsed = parse_rutracker_forum_html(&html, &m);
                 if !parsed.is_empty() {
+                    if let Ok(mut w) = index_store().write() {
+                        let mut by_id: HashMap<String, usize> = w.iter().enumerate().map(|(i, x)| (x.topic_id.clone(), i)).collect();
+                        for p_item in &parsed {
+                            if let Some(&idx) = by_id.get(&p_item.topic_id) {
+                                if p_item.seeds > w[idx].seeds { w[idx].seeds = p_item.seeds; }
+                                if w[idx].size_bytes == 0 && p_item.size_bytes > 0 {
+                                    w[idx].size_bytes = p_item.size_bytes;
+                                    w[idx].size_text = p_item.size_text.clone();
+                                }
+                                if !p_item.title.is_empty() && p_item.title.len() > w[idx].title.len() {
+                                    w[idx].title = p_item.title.clone();
+                                    let cusa = extract_cusa(&w[idx].title);
+                                    if !cusa.is_empty() { w[idx].title_id = cusa; }
+                                    let fw = extract_fw(&w[idx].title);
+                                    if !fw.is_empty() { w[idx].firmware = fw; }
+                                    let (hr, lg) = detect_topic_language(&w[idx].title, &w[idx].title_id);
+                                    w[idx].has_rus = hr;
+                                    w[idx].language = lg;
+                                }
+                            } else {
+                                by_id.insert(p_item.topic_id.clone(), w.len());
+                                w.push(p_item.clone());
+                            }
+                        }
+                    }
                     return (parsed, false, true, String::new());
                 }
             }
@@ -712,8 +816,8 @@ pub async fn search_ps4_live(
         }
     }
 
-    // Automatic instant fallback to embedded offline PS4 index (4,184+ real topics!)
-    let fallback = search_ps4_instant(q_trim, false, 150);
+    // Automatic instant fallback to embedded offline PS4 index (4,192+ real topics!)
+    let fallback = search_ps4_instant(q_trim, false, 5000);
     (fallback, needs_browser, false, last_err)
 }
 
@@ -770,13 +874,13 @@ fn parse_rutracker_forum_html(html: &str, base: &str) -> Vec<RuTrackerPs4Topic> 
         let row_html = rcap.as_str();
         if let Some(tcap) = topic_re.captures(row_html) {
             push_topic(&mut out, &mut seen, tcap[1].to_string(), &tcap[2], row_html);
-            if out.len() >= 120 { break; }
+            if out.len() >= 250 { break; }
         }
     }
     if out.is_empty() {
         for cap in topic_re.captures_iter(html) {
             push_topic(&mut out, &mut seen, cap[1].to_string(), &cap[2], &cap[0]);
-            if out.len() >= 120 { break; }
+            if out.len() >= 250 { break; }
         }
     }
     out

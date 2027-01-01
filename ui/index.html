@@ -24,7 +24,7 @@
   <!-- Law 71 Live Drag-and-Drop Overlay -->
   <div class="drop-overlay hidden" id="dropOverlay">
     <div class="drop-overlay-card">
-      <svg class="storm-ico" style="width:42px;height:42px" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="var(--ico-sky)"/><polyline points="7 10 12 15 17 10" stroke="var(--ico-cyan)"/><line x1="12" y1="15" x2="12" y2="3" stroke="var(--ico-violet)"/></svg>
+      <span class="monolith-ico-slot" data-monolith-icon="download" data-monolith-size="42"></span>
       <b data-i18n="empty_queue"></b>
     </div>
   </div>
@@ -33,7 +33,7 @@
   <header class="titlebar">
     <div class="titlebar-left">
       <button class="tb-icon-btn" id="btnToggleSidebar" data-i18n-tip="toggle_sidebar" data-storm-tip="Menu">
-        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6" stroke="var(--ico-violet)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="3" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/></svg>
+        <span class="monolith-ico-slot" data-monolith-icon="menu" data-monolith-size="16"></span>
       </button>
       <div class="tb-brand">
         <img class="tb-logo" src="/assets/icon_128.png" alt="Logo"/>
@@ -43,20 +43,20 @@
     </div>
     <div class="tb-drag" id="tbDrag"></div>
     <button class="hyp-cmd-trigger" id="btnCmdPalette" data-storm-tip="Ctrl+K">
-      <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/></svg>
+      <span class="monolith-ico-slot" data-monolith-icon="search" data-monolith-size="16"></span>
       <span class="cmd-lbl" data-i18n="search"></span>
       <kbd class="hyp-kbd">Ctrl+K</kbd>
     </button>
     <div class="win-controls" id="winControls">
       <button class="tb-win" id="btnMin" data-i18n-tip="win_min">
-        <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="8" x2="13" y2="8" stroke="var(--ico-sky)"/></svg>
+        <span class="monolith-ico-slot" data-monolith-icon="winMin" data-monolith-size="14"></span>
       </button>
       <button class="tb-win" id="btnMax" data-i18n-tip="win_max">
-        <svg class="ico-max" viewBox="0 0 16 16" fill="none" stroke-width="1.6"><rect x="3" y="3" width="10" height="10" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.14" stroke="var(--ico-cyan)"/></svg>
-        <svg class="ico-restore hidden" viewBox="0 0 16 16" fill="none" stroke-width="1.5"><rect x="4.5" y="2.5" width="9" height="9" rx="1.2" stroke="var(--ico-sky)"/><rect x="2.5" y="4.5" width="9" height="9" rx="1.2" fill="var(--surface-solid)" stroke="var(--ico-cyan)"/></svg>
+        <span class="monolith-ico-slot ico-max" data-monolith-icon="winMax" data-monolith-size="14"></span>
+        <span class="monolith-ico-slot ico-restore hidden" data-monolith-icon="winRestore" data-monolith-size="14"></span>
       </button>
       <button class="tb-win close" id="btnClose" data-i18n-tip="close">
-        <svg viewBox="0 0 16 16" fill="none" stroke-width="1.8" stroke-linecap="round"><line x1="3.5" y1="3.5" x2="12.5" y2="12.5" stroke="var(--ico-rose)"/><line x1="12.5" y1="3.5" x2="3.5" y2="12.5" stroke="var(--ico-rose)"/></svg>
+        <span class="monolith-ico-slot" data-monolith-icon="winClose" data-monolith-size="14"></span>
       </button>
     </div>
   </header>
@@ -82,7 +82,7 @@
           <div id="advisorySummary" class="tb-group"></div>
           <div class="grow"></div>
           <div class="tb-group">
-            <button class="btn xs" id="btnSyncInstalled"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.22"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-cyan)" fill-opacity="0.14"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span data-i18n="btn_sync_installed"></span></button>
+            <button class="btn xs" id="btnSyncInstalled"><span class="monolith-ico-slot" data-monolith-icon="ps4" data-monolith-size="16" data-platform-icon="ps4"></span><span data-i18n="btn_sync_installed"></span></button>
             <button class="btn xs" id="btnCheckPatches" data-i18n="btn_check_patches"></button>
             <button class="btn xs" id="btnAddStreamUrl" data-i18n="btn_stream_url"></button>
           </div>
@@ -106,7 +106,7 @@
             <div class="tb-group">
               <div id="ddSortWrap"></div>
               <button class="icon-btn" id="btnSortDir" data-i18n-tip="sort_dir_tip">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>
+                <span class="monolith-ico-slot" data-monolith-icon="chevDown" data-monolith-size="16"></span>
               </button>
               <div id="ddPostQueueWrap"></div>
             </div>
@@ -144,7 +144,7 @@
             <button class="btn xs" id="btnBannerErrDetails" data-i18n="btn_err_details"></button>
             <button class="btn xs primary desktop-only" id="btnBannerFixFirewall" data-i18n="btn_fix_firewall"></button>
             <button class="icon-btn xs" id="btnDismissSenderErr" data-i18n-tip="close">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>
+              <span class="monolith-ico-slot" data-monolith-icon="close" data-monolith-size="14"></span>
             </button>
           </div>
         </div>
@@ -165,11 +165,11 @@
           <label class="chk-pill"><input type="checkbox" id="chkRtRusOnly"/><span>RUS</span></label>
           <div class="view-switch" id="rtViewSwitch">
             <button type="button" class="vs-btn active" id="btnRtViewGrid" data-i18n-tip="rt_view_grid">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="var(--ico-amber)" fill-opacity="0.22" stroke="var(--ico-amber)"/></svg>
+              <span class="monolith-ico-slot" data-monolith-icon="grid" data-monolith-size="14"></span>
               <span data-i18n="rt_view_grid"></span>
             </button>
             <button type="button" class="vs-btn" id="btnRtViewTable" data-i18n-tip="rt_view_table">
-              <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6" stroke="var(--ico-cyan)"/><line x1="8" y1="12" x2="21" y2="12" stroke="var(--ico-indigo)"/><line x1="8" y1="18" x2="21" y2="18" stroke="var(--ico-emerald)"/><circle cx="4" cy="6" r="1.2" fill="var(--ico-cyan)" stroke="none"/><circle cx="4" cy="12" r="1.2" fill="var(--ico-indigo)" stroke="none"/><circle cx="4" cy="18" r="1.2" fill="var(--ico-emerald)" stroke="none"/></svg>
+              <span class="monolith-ico-slot" data-monolith-icon="table" data-monolith-size="14"></span>
               <span data-i18n="rt_view_table"></span>
             </button>
           </div>
@@ -239,7 +239,7 @@
               <span class="muted mono" style="font-size:11px" id="stStatsLine"></span>
             </div>
             <div class="tb-group">
-              <button class="btn xs active-toggle" id="btnStFilterPs4"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.22"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-cyan)" fill-opacity="0.14"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span>PS4</span></button>
+              <button class="btn xs active-toggle" id="btnStFilterPs4"><span class="monolith-ico-slot" data-monolith-icon="ps4" data-monolith-size="16" data-platform-icon="ps4"></span><span>PS4</span></button>
               <button class="btn xs" id="btnStFilterAll" data-i18n="gh_kind_all"></button>
               <button class="btn xs" id="btnStRefresh" data-i18n="refresh"></button>
               <button class="btn xs primary" id="btnStOpen" data-i18n="st_open_btn"></button>
@@ -274,7 +274,7 @@
           <input class="input port-input" type="number" min="5" max="1440" id="autoBackupInterval" value="60" style="width:62px"/>
           <span class="muted" style="font-size:11px" data-i18n="unit_min"></span>
           <div class="grow"></div>
-          <button class="btn primary" id="btnTransferSaves"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.38"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-sky)" fill-opacity="0.28"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span data-i18n="transfer_ps4"></span></button>
+          <button class="btn primary" id="btnTransferSaves"><span class="monolith-ico-slot" data-monolith-icon="ps4" data-monolith-size="16" data-platform-icon="ps4"></span><span data-i18n="transfer_ps4"></span></button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -321,7 +321,7 @@
             <div class="tb-group" style="width:100%;justify-content:space-between;padding-top:4px;border-top:1px solid var(--grid-h)">
               <div class="tb-group">
                 <button class="btn xs" id="btnPowerNotify" data-i18n="btn_notify_tv"></button>
-                <button class="btn xs" id="btnClearRemoteTasks"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.22"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-cyan)" fill-opacity="0.14"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span data-i18n="btn_clear_remote"></span></button>
+                <button class="btn xs" id="btnClearRemoteTasks"><span class="monolith-ico-slot" data-monolith-icon="ps4" data-monolith-size="16" data-platform-icon="ps4"></span><span data-i18n="btn_clear_remote"></span></button>
               </div>
               <div class="tb-group">
                 <button class="btn xs warn" id="btnPowerRest" data-i18n="power_rest"></button>
@@ -432,7 +432,7 @@
           <div class="card" id="stormBgDaemonCard">
             <div class="storm-bg-head">
               <div class="storm-bg-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:15px;height:15px;flex-shrink:0"><rect x="4" y="4" width="16" height="16" rx="3" fill="var(--ico-violet)" fill-opacity="0.22" stroke="var(--ico-violet)"/><path d="M9 12h6M12 9v6" stroke="var(--ico-cyan)"/></svg>
+                <span class="monolith-ico-slot" data-monolith-icon="bolt" data-monolith-size="16"></span>
                 <b data-i18n="gh_storm_bg_title"></b>
                 <span class="badge xs" id="stormBgStatusBadge">-</span>
               </div>
@@ -563,14 +563,7 @@
 
           <div class="rp-idle-overlay" id="rpIdleOverlay">
             <div class="card hv-facet-field rp-idle-card">
-              <svg class="storm-ico rp-idle-ico" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="3" width="20" height="13" rx="2.5" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-sky)"/>
-                <path d="M8 21h8" stroke="var(--ico-cyan)"/>
-                <path d="M12 16v5" stroke="var(--ico-cyan)"/>
-                <path d="M7.5 9.5h3M9 8v3" stroke="var(--ico-emerald)"/>
-                <circle cx="15.5" cy="8.5" r="0.9" fill="var(--ico-pink)" stroke="none"/>
-                <circle cx="17.2" cy="10.2" r="0.9" fill="var(--ico-amber)" stroke="none"/>
-              </svg>
+              <span class="monolith-ico-slot rp-idle-ico" data-monolith-icon="gamepad" data-monolith-size="38"></span>
               <b style="font-size:15px" data-i18n="rp_idle_title"></b>
               <p class="muted" id="rpIdleMsg" style="font-size:12px;text-align:center;max-width:440px" data-i18n="rp_idle_desc"></p>
             </div>
@@ -711,7 +704,7 @@
               <div class="tb-group">
                 <div id="ddLocalDriveWrap" style="min-width:80px"></div>
                 <button class="btn xs" id="btnLocalUp" data-i18n-tip="ftp_up">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 11-6-6-6 6" stroke="var(--ico-sky)"/><line x1="12" y1="5" x2="12" y2="19" stroke="var(--ico-cyan)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="up" data-monolith-size="14"></span>
                 </button>
                 <button class="btn xs ok" id="btnLocalToQueue" data-i18n="ftp_to_queue"></button>
               </div>
@@ -733,7 +726,7 @@
               <span data-i18n="ftp_remote_title"></span>
               <div class="tb-group">
                 <button class="btn xs" id="btnFtpUp" data-i18n-tip="ftp_up">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 11-6-6-6 6" stroke="var(--ico-sky)"/><line x1="12" y1="5" x2="12" y2="19" stroke="var(--ico-cyan)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="up" data-monolith-size="14"></span>
                 </button>
                 <button class="btn xs" id="btnFtpMkdir" data-i18n="btn_mkdir"></button>
               </div>
@@ -852,19 +845,19 @@
       <section class="page" id="page-settings">
         <div class="sub-tabs" id="settingsSubTabs">
           <button class="sub-tab active" data-stab="appearance">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-pink)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.12-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C21.97 6.01 17.46 2 12 2z" fill="var(--ico-pink)" fill-opacity="0.18"/><circle cx="13.5" cy="6.5" r="1.15" fill="var(--ico-amber)" stroke="none"/><circle cx="17.5" cy="10.5" r="1.15" fill="var(--ico-emerald)" stroke="none"/><circle cx="8.5" cy="7.5" r="1.15" fill="var(--ico-rose)" stroke="none"/><circle cx="6.5" cy="12.5" r="1.15" fill="var(--ico-sky)" stroke="none"/></svg>
+            <span class="monolith-ico-slot" data-monolith-icon="palette" data-monolith-size="16"></span>
             <span data-i18n="stab_appearance"></span>
           </button>
           <button class="sub-tab" data-stab="network">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="21" y1="4" x2="14" y2="4" stroke="var(--ico-sky)"/><line x1="10" y1="4" x2="3" y2="4" stroke="var(--ico-sky)"/><line x1="14" y1="2" x2="14" y2="6" stroke="var(--ico-sky)"/><line x1="21" y1="12" x2="12" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="12" x2="3" y2="12" stroke="var(--ico-amber)"/><line x1="8" y1="10" x2="8" y2="14" stroke="var(--ico-amber)"/><line x1="21" y1="20" x2="16" y2="20" stroke="var(--ico-emerald)"/><line x1="12" y1="20" x2="3" y2="20" stroke="var(--ico-emerald)"/><line x1="16" y1="18" x2="16" y2="22" stroke="var(--ico-emerald)"/></svg>
+            <span class="monolith-ico-slot" data-monolith-icon="bolt" data-monolith-size="16"></span>
             <span data-i18n="stab_network"></span>
           </button>
           <button class="sub-tab" data-stab="downloads">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" fill="var(--ico-teal)" fill-opacity="0.20"/><ellipse cx="12" cy="5" rx="9" ry="3" fill="var(--ico-emerald)" fill-opacity="0.30"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" stroke="var(--ico-cyan)"/></svg>
+            <span class="monolith-ico-slot" data-monolith-icon="download" data-monolith-size="16"></span>
             <span data-i18n="stab_downloads"></span>
           </button>
           <button class="sub-tab" data-stab="about">
-            <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.22"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-indigo)" stroke-width="2.4"/><circle cx="12" cy="8" r="1.2" fill="var(--ico-cyan)" stroke="none"/></svg>
+            <span class="monolith-ico-slot" data-monolith-icon="info" data-monolith-size="16"></span>
             <span data-i18n="stab_about"></span>
           </button>
         </div>
@@ -876,14 +869,14 @@
               <div class="settings-grid">
                 <div class="set-field">
                   <span class="set-label set-ico-lbl">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10" stroke="var(--ico-violet)"/><path d="M14 18h6" stroke="var(--ico-violet)"/></svg>
+                    <span class="monolith-ico-slot" data-monolith-icon="globe" data-monolith-size="14"></span>
                     <span data-i18n="lang_lbl"></span>
                   </span>
                   <div id="setLang"></div>
                 </div>
                 <div class="set-field desktop-only">
                   <span class="set-label set-ico-lbl">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8" fill="var(--ico-teal)" fill-opacity="0.18"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                    <span class="monolith-ico-slot" data-monolith-icon="fullscreen" data-monolith-size="14"></span>
                     <span data-i18n="scale_lbl"></span>
                   </span>
                   <div id="setScale"></div>
@@ -894,7 +887,7 @@
             <div class="settings-section-card" id="appearancePreviewWrap">
               <div class="settings-section-head">
                 <span class="settings-section-title">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" fill="var(--ico-indigo)" fill-opacity="0.24" stroke="var(--ico-indigo)"/><line x1="8" y1="21" x2="16" y2="21" stroke="var(--ico-cyan)"/><line x1="12" y1="17" x2="12" y2="21" stroke="var(--ico-cyan)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="sparkles" data-monolith-size="16"></span>
                   <span data-i18n="preview_title"></span>
                 </span>
                 <span class="storm-design-badge" data-design-system="STORM PRISM">STORM PRISM</span>
@@ -938,7 +931,7 @@
             <div class="settings-section-card">
               <div class="set-field">
                 <span class="set-label set-ico-lbl">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/><path d="M19 3v4" stroke="var(--ico-violet)"/><path d="M21 5h-4" stroke="var(--ico-sky)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="palette" data-monolith-size="14"></span>
                   <span data-i18n="theme_lbl"></span>
                 </span>
                 <div class="hv-icon-grid" id="themeChips"></div>
@@ -948,14 +941,14 @@
             <div class="settings-section-card" style="display:flex;flex-direction:column;gap:12px">
               <div class="set-field">
                 <span class="set-label set-ico-lbl">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="var(--ico-pink)" fill-opacity="0.30" stroke="var(--ico-pink)"/><path d="M9.5 14.5a3 3 0 0 0 3 2.5" stroke="var(--ico-cyan)" stroke-width="1.8"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="sparkles" data-monolith-size="14"></span>
                   <span data-i18n="accent_lbl"></span>
                 </span>
                 <div class="accent-dots" id="accentDots"></div>
               </div>
               <div class="set-field">
                 <span class="set-label set-ico-lbl">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7" stroke="var(--ico-orange)"/><line x1="9" y1="20" x2="15" y2="20" stroke="var(--ico-rose)"/><line x1="12" y1="4" x2="12" y2="20" stroke="var(--ico-amber)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="edit" data-monolith-size="14"></span>
                   <span data-i18n="font_lbl"></span>
                 </span>
                 <div class="hv-icon-grid" id="fontPills"></div>
@@ -966,21 +959,21 @@
             <div class="settings-section-card" style="display:flex;flex-direction:column;gap:12px">
               <div class="set-field desktop-only">
                 <span class="set-label set-ico-lbl">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-indigo)" fill-opacity="0.18" stroke="var(--ico-indigo)"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="layout" data-monolith-size="14"></span>
                   <span data-i18n="hyp_nav_struct_lbl"></span>
                 </span>
                 <div class="hyp-option-grid hyp-option-grid-5" id="navStructureGrid"></div>
               </div>
               <div class="set-field">
                 <span class="set-label set-ico-lbl">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.22" stroke="var(--ico-emerald)"/><rect x="3" y="14" width="18" height="7" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.20" stroke="var(--ico-violet)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="grid" data-monolith-size="14"></span>
                   <span data-i18n="hyp_layout_view_lbl"></span>
                 </span>
                 <div class="hyp-option-grid hyp-option-grid-4" id="layoutViewGrid"></div>
               </div>
               <div class="set-field">
                 <span class="set-label set-ico-lbl">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="layers" data-monolith-size="14"></span>
                   <span data-i18n="hyp_icon_pack_lbl"></span>
                 </span>
                 <div class="hyp-option-grid hyp-option-grid-5" id="iconPackGrid"></div>
@@ -1012,7 +1005,7 @@
             <div class="settings-section-card">
               <div class="settings-section-head">
                 <span class="settings-section-title">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" fill="var(--ico-emerald)" fill-opacity="0.20" stroke="var(--ico-emerald)"/><rect x="9" y="9" width="6" height="6" fill="var(--ico-lime)" fill-opacity="0.32" stroke="var(--ico-lime)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="settings" data-monolith-size="16"></span>
                   <span data-i18n="sys_common_title"></span>
                 </span>
               </div>
@@ -1032,11 +1025,11 @@
               </div>
               <div class="hyp-option-grid hyp-option-grid-2">
                 <button class="btn sm desktop-only" id="btnOpenDataDir">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="var(--ico-amber)" fill-opacity="0.26" stroke="var(--ico-amber)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="folder" data-monolith-size="16"></span>
                   <span data-i18n="open_data_folder"></span>
                 </button>
                 <button class="btn sm" id="btnStartTour">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-cyan)" fill-opacity="0.18" stroke="var(--ico-cyan)"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" stroke="var(--ico-violet)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="book" data-monolith-size="16"></span>
                   <span data-i18n="start_tour"></span>
                 </button>
               </div>
@@ -1046,7 +1039,7 @@
             <div class="settings-section-card" style="display:flex;flex-direction:column;gap:11px">
               <div class="settings-section-head">
                 <span class="settings-section-title">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" stroke="var(--ico-cyan)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="vpn" data-monolith-size="16"></span>
                   <span data-i18n="stab_network"></span>
                 </span>
               </div>
@@ -1072,7 +1065,7 @@
             <div class="settings-section-card" style="display:flex;flex-direction:column;gap:8px">
               <div class="settings-section-head">
                 <span class="settings-section-title">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" fill="var(--ico-amber)" fill-opacity="0.18" stroke="var(--ico-amber)"/><polyline points="7 9 10 12 7 15" stroke="var(--ico-orange)"/><line x1="12" y1="15" x2="17" y2="15" stroke="var(--ico-amber)"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="terminal" data-monolith-size="16"></span>
                   <span data-i18n="logs_title"></span>
                 </span>
               </div>
@@ -1085,7 +1078,7 @@
             <div class="settings-section-card desktop-only" id="cardStormTorrentSettings">
               <div class="settings-section-head">
                 <span class="settings-section-title">
-                  <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>
+                  <span class="monolith-ico-slot" data-monolith-icon="torrent" data-monolith-size="16"></span>
                   <span data-i18n="st_settings_title"></span>
                 </span>
                 <span class="badge xs" id="stProbeStatus">-</span>
@@ -1164,15 +1157,15 @@
                 <p class="about-desc" id="aboutDesc" data-i18n="about_desc"></p>
                 <div class="about-head-actions">
                   <button class="btn hv-btn-primary primary sm" id="btnCheckUpdates">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" stroke="#ffffff"/><path d="M12 12v9" stroke="#ffffff"/><path d="m8 17 4 4 4-4" stroke="#ffffff"/></svg>
+                    <span class="monolith-ico-slot" data-monolith-icon="refresh" data-monolith-size="16" data-monolith-on-accent="1"></span>
                     <span data-i18n="check_updates"></span>
                   </button>
                   <button class="btn sm" id="btnOpenSgw" data-open-url="https://stormgamesworld.ru/programs?repo=STORM_PS4_PKG_SENDER">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-teal)" fill-opacity="0.22" stroke="var(--ico-teal)"/><line x1="2" y1="12" x2="22" y2="12" stroke="var(--ico-sky)"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" stroke="var(--ico-sky)"/></svg>
+                    <span class="monolith-ico-slot" data-monolith-icon="globe" data-monolith-size="16"></span>
                     <span>STORM GAMES WORLD</span>
                   </button>
                   <button class="btn sm" id="btnOpenGithub" data-open-url="https://github.com/ReiKatari/STORM_PS4_PKG_SENDER">
-                    <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-indigo)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-sky)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-cyan)"/></svg>
+                    <span class="monolith-ico-slot" data-monolith-icon="github" data-monolith-size="16"></span>
                     <span>GitHub</span>
                   </button>
                 </div>
@@ -1181,7 +1174,7 @@
 
             <div class="about-card about-sys-wrap">
               <div class="about-card-head">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2" fill="var(--ico-indigo)" fill-opacity="0.22" stroke="var(--ico-indigo)"/><rect x="2" y="14" width="20" height="8" rx="2" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><circle cx="6" cy="6" r="1.1" fill="var(--ico-emerald)" stroke="none"/><circle cx="6" cy="18" r="1.1" fill="var(--ico-amber)" stroke="none"/></svg>
+                <span class="monolith-ico-slot" data-monolith-icon="cpu" data-monolith-size="16"></span>
                 <span data-i18n="about_sys_title"></span>
               </div>
               <div class="about-sys-card" id="aboutSysGrid"></div>
@@ -1189,7 +1182,7 @@
 
             <div class="about-card about-ack-card">
               <strong class="about-ack-title">
-                <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="var(--ico-rose)" fill-opacity="0.28" stroke="var(--ico-rose)"/></svg>
+                <span class="monolith-ico-slot" data-monolith-icon="heart" data-monolith-size="16"></span>
                 <span data-i18n="about_credits_title"></span>
               </strong>
               <p class="about-ack-line" data-i18n="about_credits_body"></p>
@@ -1221,7 +1214,7 @@
   <div class="hyp-overlay hidden" id="cmdPaletteOverlay">
     <div class="hyp-cmd-box">
       <div class="hyp-cmd-head">
-        <svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" fill="var(--ico-sky)" fill-opacity="0.18" stroke="var(--ico-sky)"/><line x1="21" y1="21" x2="16.65" y2="16.65" stroke="var(--ico-cyan)"/></svg>
+        <span class="monolith-ico-slot" data-monolith-icon="search" data-monolith-size="16"></span>
         <input class="input grow" id="cmdPaletteInput" data-i18n-ph="cmd_palette_ph" autocomplete="off"/>
         <kbd class="hyp-kbd">Esc</kbd>
       </div>

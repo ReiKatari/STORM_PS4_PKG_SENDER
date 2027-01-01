@@ -506,10 +506,38 @@ async fn test_mock_sender_installer_range_and_udp_and_split_post() {
 #[tokio::test]
 #[ignore = "live network smoke tests"]
 async fn test_live_portals_smoke() {
-    // 1. pshome.org MUST require auth without cookie
+    // 1. pshome.org /for-ps4/ catalog is publicly browsable via CF bypass + streaming gunzip
     let (pshome_games, needs_auth) = portals::browse_portal("pshome", "", 1, "", "").await.unwrap();
-    println!("pshome: needs_auth={needs_auth} games={}", pshome_games.len());
-    assert!(needs_auth, "pshome.org must enforce auth gate");
+    println!("pshome: needs_auth={needs_auth} games={} sample={:?}", pshome_games.len(), pshome_games.first().map(|g| (&g.title, &g.cover_url)));
+    assert!(!needs_auth, "pshome.org public listing must not block guests");
+    assert!(pshome_games.len() >= 18, "pshome.org should return >= 18 PS4 games, got {}", pshome_games.len());
+    if let Some(first_ps) = pshome_games.iter().find(|g| g.cover_url.starts_with("https://pshome.org/")) {
+        let u = url::Url::parse(&first_ps.cover_url).unwrap();
+        let path_q = u.path();
+        let bytes = storm_ps4_sender_core::services::cf_bypass::cf_https_get_range_stitched_with_headers(
+            "pshome.org",
+            path_q,
+            &[("Referer", "https://pshome.org/")],
+            10_240,
+        ).await.unwrap();
+        println!("pshome cover stitched: {} bytes magic={:02x?}", bytes.len(), &bytes[..bytes.len().min(4)]);
+        assert!(bytes.len() > 2048, "pshome cover bytes must be full valid image");
+    }
+
+    // 1b. Sony TMDB2 official CDN cover + Steam cover fallback
+    let tmp_dir = std::env::temp_dir().join(format!("storm_live_cov_{}", rand::random::<u32>()));
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let tmdb_cov = storm_ps4_sender_core::services::pkg::fetch_online_cover_png("CUSA11379", &tmp_dir).await;
+    println!("Sony TMDB2 CUSA11379 cover: {} bytes", tmdb_cov.as_ref().map(|b| b.len()).unwrap_or(0));
+    assert!(tmdb_cov.as_ref().map(|b| b.len() > 4096).unwrap_or(false), "Sony TMDB2 must return real cover for CUSA11379");
+    let steam_out = tmp_dir.join("steam_silksong.img");
+    let steam_cov = storm_ps4_sender_core::services::pkg::fetch_steam_cover_by_title(
+        "[Обновлено] [PS4] Hollow Knight Silksong [USA] [Multi+RUS] [1.11]",
+        &steam_out,
+    ).await;
+    println!("Steam fallback Silksong cover: {} bytes", steam_cov.as_ref().map(|b| b.len()).unwrap_or(0));
+    assert!(steam_cov.as_ref().map(|b| b.len() > 4096).unwrap_or(false), "Steam fallback must return real cover for Hollow Knight Silksong");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
 
     // 2. catorrent.net
     match portals::browse_portal("catorrent", "", 1, "", "").await {
@@ -534,6 +562,18 @@ async fn test_live_portals_smoke() {
     println!("dlpsgame: {} PS4 games (sample: {:?})", dlps_games.len(), dlps_games.first().map(|g| (&g.title, &g.url)));
     assert!(!dlps_games.is_empty(), "dlpsgame WP-JSON should return PS4 posts");
     if let Some(first) = dlps_games.first() {
+        if let Ok(u) = url::Url::parse(&first.cover_url) {
+            if let Some(host) = u.host_str() {
+                if storm_ps4_sender_core::services::cf_bypass::is_cf_edge_preferred_host(host) {
+                    let pq = u.path();
+                    let cov = storm_ps4_sender_core::services::cf_bypass::cf_https_get_range_stitched_with_headers(
+                        host, pq, &[("Referer", "https://dlpsgame.com/")], 10_240
+                    ).await.unwrap();
+                    println!("dlpsgame cover stitched: {} bytes magic={:02x?}", cov.len(), &cov[..cov.len().min(4)]);
+                    assert!(cov.len() > 2048, "dlpsgame cover bytes must be full valid image");
+                }
+            }
+        }
         let detail = portals::fetch_portal_detail("dlpsgame", &first.url, "", "").await.unwrap();
         println!("dlpsgame detail: title={} links={}", detail.title, detail.links.len());
     }
@@ -2375,4 +2415,76 @@ Action: Allow\r\n\r\n";
 
     // 5. FtpClient::connect rejects non-LAN IP before opening socket
     assert!(FtpClient::connect("8.8.8.8", 2121, 1).is_err(), "non-LAN FTP target must be rejected");
+}
+
+#[test]
+fn test_pshome_entry_app_parser_and_clean_title_and_rt_index() {
+    let pshome_sample = r#"
+    <div class="entry-list list-c6"><div class="entry entry-app">
+      <div class="item">
+        <figure class="img">
+          <img src="/uploads/posts/2025-10/cat-quest-ii.jpg" alt="Cat Quest II" width="112" height="112" loading="lazy">
+        </figure>
+        <h2 class="title"><a class="item-link" href="https://pshome.org/for-ps4/games-pkg-ps4/3546-cat-quest-ii.html"><span>Cat Quest II</span></a></h2>
+        <ul class="entry-app-info">
+          <li><span>1.09</span></li>
+          <li><span>285 МБ</span></li>
+        </ul>
+      </div>
+    </div><div class="entry entry-app">
+      <div class="item">
+        <figure class="img">
+          <img data-src="/uploads/posts/2025-10/cat-quest-iii.jpg" alt="Cat Quest III">
+        </figure>
+        <h2 class="title"><a class="item-link" href="/for-ps4/games-pkg-ps4/3545-cat-quest-iii.html"><span>Cat Quest III [CUSA12345]</span></a></h2>
+        <ul class="entry-app-info"><li><span>1.20 GB</span></li></ul>
+      </div>
+    </div></div>"#;
+    let parsed = portals::parse_pshome_html(pshome_sample);
+    assert_eq!(parsed.len(), 2, "must parse both entry-app cards");
+    assert_eq!(parsed[0].title, "Cat Quest II");
+    assert_eq!(parsed[0].url, "https://pshome.org/for-ps4/games-pkg-ps4/3546-cat-quest-ii.html");
+    assert_eq!(parsed[0].cover_url, "https://pshome.org/uploads/posts/2025-10/cat-quest-ii.jpg");
+    assert_eq!(parsed[0].size_text, "285 МБ");
+    assert_eq!(parsed[1].url, "https://pshome.org/for-ps4/games-pkg-ps4/3545-cat-quest-iii.html");
+    assert_eq!(parsed[1].cover_url, "https://pshome.org/uploads/posts/2025-10/cat-quest-iii.jpg");
+    assert_eq!(parsed[1].title_id, "CUSA12345");
+    assert_eq!(parsed[1].size_text, "1.20 GB");
+
+    assert_eq!(
+        portals::clean_game_title("[Обновлено] [PS4] Grand Theft Auto V / GTA 5 [EUR] [FULL RUS] [1.38] [Repack] [50.07 GB]"),
+        "Grand Theft Auto V"
+    );
+    assert_eq!(
+        portals::clean_game_title("[PS4] Hollow Knight Silksong (USA) [Multi+RUS] [1.11]"),
+        "Hollow Knight Silksong"
+    );
+    assert_eq!(
+        portals::clean_game_title("Mortal Kombat 11 Ultimate [CUSA11379] v1.09 Repack"),
+        "Mortal Kombat 11 Ultimate"
+    );
+    assert_eq!(
+        portals::clean_game_title("Kingdom Hearts HD 2.8 Final Chapter Prologue [USA] [v1.02]"),
+        "Kingdom Hearts HD 2.8 Final Chapter Prologue"
+    );
+    assert_eq!(
+        portals::clean_game_title("[PS4] Мама не горюй / Mom don't Worry [RUS]"),
+        "Mom don't Worry"
+    );
+
+    let idx_len = storm_ps4_sender_core::services::rutracker::cached_offline_index_len();
+    assert!(idx_len >= 90, "embedded RuTracker PS4 index must have >= 90 topics, got {idx_len}");
+
+    // CRLF header injection guard in cf_https_request_on_ip
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let crlf_res = rt.block_on(storm_ps4_sender_core::services::cf_bypass::cf_https_request_on_ip(
+        "127.0.0.1", "GET", "example.com\r\nEvil: 1", "/", &[], &[],
+        storm_ps4_sender_core::services::cf_bypass::TlsSplitMode::Tcp2Byte, 1, true,
+    ));
+    assert!(crlf_res.is_err(), "CRLF in host must be rejected");
+    let crlf_hdr = rt.block_on(storm_ps4_sender_core::services::cf_bypass::cf_https_request_on_ip(
+        "127.0.0.1", "GET", "example.com", "/", &[("X-Test", "ok\r\nInjected: 1")], &[],
+        storm_ps4_sender_core::services::cf_bypass::TlsSplitMode::Tcp2Byte, 1, true,
+    ));
+    assert!(crlf_hdr.is_err(), "CRLF in header value must be rejected");
 }

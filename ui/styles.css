@@ -331,7 +331,8 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
   align-items: center; justify-content: center; flex-shrink: 0;
   transition: all .14s ease;
 }
-.tb-icon-btn svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.tb-icon-btn svg:not([data-storm-pack]) { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.tb-icon-btn svg[data-storm-pack] { width: 16px; height: 16px; display: block; }
 .tb-icon-btn:hover { border-color: var(--accent); background: var(--hover); }
 .tb-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; letter-spacing: .04em; white-space: nowrap; min-width: 0; overflow: hidden; }
 .brand-storm { color: var(--accent); font-weight: 900; }
@@ -369,7 +370,8 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
   display: inline-flex; align-items: center; justify-content: center;
   transition: background .12s ease, border-color .12s ease, transform .1s ease;
 }
-.tb-win svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.tb-win svg:not([data-storm-pack]) { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.tb-win svg[data-storm-pack] { width: 14px; height: 14px; display: block; }
 .tb-win:hover, .tb-win.snap-hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
   border-color: var(--accent);
@@ -522,7 +524,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
   width: 26px; height: 26px; border-radius: 6px; display: inline-flex;
   align-items: center; justify-content: center; flex-shrink: 0;
 }
-.nav-ico svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nav-ico svg:not([data-storm-pack]) { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nav-ico.nav-ico-prism {
   width: 24px; height: 24px; border-radius: 0; background: transparent; border: none; box-shadow: none; padding: 0;
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
@@ -660,7 +662,8 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
   color: var(--text);
 }
 .btn svg, .icon-btn svg { width: 14px; height: 14px; display: block; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
-.btn svg:not([stroke="none"]), .icon-btn svg:not([stroke="none"]) { stroke: currentColor; }
+.btn svg:not([stroke="none"]):not([data-storm-pack]), .icon-btn svg:not([stroke="none"]):not([data-storm-pack]) { stroke: currentColor; }
+.btn svg[data-storm-pack], .icon-btn svg[data-storm-pack], .monolith-ico-slot > svg[data-storm-pack] { stroke: none !important; }
 .icon-btn svg[stroke="none"] { stroke: none !important; stroke-width: 0 !important; }
 
 .hv-ripple {
@@ -684,7 +687,16 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 .icon-btn.pause { color: var(--amber); border-color: var(--amber); }
 .icon-btn.cancel, .icon-btn.del { color: var(--err); border-color: var(--err); }
 .icon-btn.edit { color: var(--cyan); border-color: var(--cyan); }
-.icon-btn.info { color: var(--accent); border-color: var(--accent); }
+.icon-btn.info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong)); }
+:root { --monolith-ink: rgba(255, 255, 255, 0.72); }
+body.theme-day,
+body.theme-dream,
+body.theme-elements,
+body.theme-city,
+body[data-theme="t01"],
+body[data-theme="t04"],
+body[data-theme="t05"],
+body[data-theme="t13"] { --monolith-ink: #0f172a; }
 
 /* Grouped Toolbar Clusters & Advisory Strip (<= 8px panel radius) */
 .toolbar-card {
@@ -873,6 +885,24 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 
 /* STORM PRISM Multi-Color Icons, Appearance Preview, Centered Dropdowns, About & Guide */
 .storm-ico { width: 16px; height: 16px; display: block; flex-shrink: 0; }
+.monolith-ico-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+.monolith-ico-slot > svg { display: block; }
+.tb-win .monolith-ico-slot > svg { width: 14px; height: 14px; }
+.icon-btn .monolith-ico-slot > svg { width: 14px; height: 14px; }
+.ss-trig-left .monolith-ico-slot > svg { width: 14px; height: 14px; }
+.sub-tab .monolith-ico-slot > svg { width: 16px; height: 16px; }
+.settings-section-title .monolith-ico-slot > svg { width: 16px; height: 16px; }
+.set-ico-lbl .monolith-ico-slot > svg { width: 14px; height: 14px; }
+.about-card-head .monolith-ico-slot > svg,
+.about-ack-title .monolith-ico-slot > svg { width: 16px; height: 16px; }
+.rp-idle-card .monolith-ico-slot > svg { width: 38px; height: 38px; }
+.drop-overlay-card .monolith-ico-slot > svg { width: 42px; height: 42px; }
 .settings-section-card {
   border-radius: 8px; border-style: solid; border-width: var(--f-width);
   border-top-color: var(--f-top); border-left-color: var(--f-left);

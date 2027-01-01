@@ -23,14 +23,31 @@ use tokio_rustls::TlsConnector;
 pub const DEFAULT_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 pub const CF_EDGE_IPS: &[&str] = &[
-    "188.114.96.3",
-    "188.114.97.3",
+    "104.21.39.247",
+    "172.67.172.119",
     "188.114.98.3",
     "188.114.99.3",
     "162.159.135.42",
+    "188.114.97.3",
     "104.21.32.39",
-    "172.67.182.196",
+    "188.114.96.3",
 ];
+
+pub fn is_cf_edge_preferred_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    const CF_HOSTS: &[&str] = &[
+        "pshome.org",
+        "dlpsgame.com",
+        "orbispatches.com",
+        "cdn.orbispatches.com",
+        "rutracker.org",
+        "rutracker.net",
+        "rutracker.nl",
+        "api.rutracker.cc",
+        "feed.rutracker.cc",
+    ];
+    CF_HOSTS.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
+}
 
 static DOH_CACHE: OnceLock<RwLock<HashMap<String, Vec<IpAddr>>>> = OnceLock::new();
 static PREFERRED_CF_EDGE: OnceLock<RwLock<String>> = OnceLock::new();
@@ -519,11 +536,18 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for TlsSplitStream<S> {
     }
 }
 
+fn has_crlf(s: &str) -> bool {
+    s.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0)
+}
+
+const MAX_DECOMPRESSED_BYTES: usize = 16 * 1024 * 1024;
+
 pub struct CfHttpResponse {
     pub status: u16,
     pub headers: HashMap<String, String>,
     pub set_cookies: Vec<String>,
     pub body: Vec<u8>,
+    pub partial_truncated: bool,
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -565,13 +589,40 @@ pub fn decode_chunked(raw: &[u8]) -> Vec<u8> {
 
 fn maybe_gunzip(body: Vec<u8>, is_gzip_hdr: bool) -> Vec<u8> {
     if is_gzip_hdr || (body.len() >= 2 && body[0] == 0x1F && body[1] == 0x8B) {
-        let mut gz = GzDecoder::new(&body[..]);
+        let mut gz = GzDecoder::new(&body[..]).take(MAX_DECOMPRESSED_BYTES as u64 + 1);
         let mut dec = Vec::new();
-        if gz.read_to_end(&mut dec).is_ok() && !dec.is_empty() {
+        if gz.read_to_end(&mut dec).is_ok() && !dec.is_empty() && dec.len() <= MAX_DECOMPRESSED_BYTES {
             return dec;
         }
+        return Vec::new();
     }
     body
+}
+
+/// Decompresses complete OR TSPU-truncated gzip streams with a strict 16 MB bomb cap.
+/// Never returns raw compressed gzip bytes to text callers when salvage yields < 2 KB.
+fn maybe_gunzip_partial(body: Vec<u8>, is_gzip_hdr: bool) -> Vec<u8> {
+    if !(is_gzip_hdr || (body.len() >= 2 && body[0] == 0x1F && body[1] == 0x8B)) {
+        return body;
+    }
+    let mut gz = GzDecoder::new(&body[..]).take(MAX_DECOMPRESSED_BYTES as u64 + 1);
+    let mut dec = Vec::with_capacity(body.len().saturating_mul(3).min(MAX_DECOMPRESSED_BYTES));
+    let mut chunk = [0u8; 4096];
+    loop {
+        match gz.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if dec.len().saturating_add(n) > MAX_DECOMPRESSED_BYTES {
+                    dec.truncate(MAX_DECOMPRESSED_BYTES);
+                    break;
+                }
+                dec.extend_from_slice(&chunk[..n]);
+            }
+            Err(ref e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    if dec.len() >= 2048 { dec } else { Vec::new() }
 }
 
 /// Returns true as soon as an HTTP/1.1 Transfer-Encoding: chunked body parses cleanly through its zero-length chunk.
@@ -625,8 +676,16 @@ pub async fn cf_https_request_on_ip(
     timeout_secs: u64,
     decompress_gzip: bool,
 ) -> Result<CfHttpResponse> {
+    if has_crlf(method) || has_crlf(host) || has_crlf(path_and_query) {
+        return Err(anyhow!("Rejected CRLF in HTTP request line/host"));
+    }
+    for (k, v) in extra_headers {
+        if has_crlf(k) || has_crlf(v) {
+            return Err(anyhow!("Rejected CRLF in HTTP header"));
+        }
+    }
     let addr: SocketAddr = format!("{edge_ip}:443").parse()?;
-    let tcp = tokio::time::timeout(Duration::from_secs(3), TcpStream::connect(addr))
+    let tcp = tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(addr))
         .await
         .map_err(|_| anyhow!("CF connect timeout {edge_ip}"))??;
     let _ = tcp.set_nodelay(true);
@@ -636,7 +695,7 @@ pub async fn cf_https_request_on_ip(
         .map_err(|_| anyhow!("Invalid SNI host: {host}"))?;
     let connector = TlsConnector::from(get_tls_config());
     let mut tls = tokio::time::timeout(
-        Duration::from_secs(4),
+        Duration::from_secs(3),
         connector.connect(server_name, split_stream),
     )
     .await
@@ -687,7 +746,16 @@ pub async fn cf_https_request_on_ip(
         if rem.is_zero() {
             break;
         }
-        match tokio::time::timeout(rem, tls.read(&mut buf)).await {
+        let read_wait = if let Some(sp) = sep_pos {
+            if raw.len().saturating_sub(sp + 4) >= 8192 {
+                rem.min(Duration::from_millis(1600))
+            } else {
+                rem
+            }
+        } else {
+            rem
+        };
+        match tokio::time::timeout(read_wait, tls.read(&mut buf)).await {
             Ok(Ok(0)) => break,
             Ok(Ok(n)) => {
                 raw.extend_from_slice(&buf[..n]);
@@ -729,17 +797,6 @@ pub async fn cf_https_request_on_ip(
     let Some(sp) = find_bytes(&raw, b"\r\n\r\n") else {
         return Err(anyhow!("Incomplete HTTP response from {host}@{edge_ip}"));
     };
-    let raw_body_slice = &raw[sp + 4..];
-    if let Some(cl) = expected_cl {
-        if raw_body_slice.len() < cl {
-            return Err(anyhow!(
-                "Truncated HTTP response from {host}@{edge_ip}: got {} of {cl} bytes",
-                raw_body_slice.len()
-            ));
-        }
-    } else if is_chunked_hdr && !is_chunked_body_complete(raw_body_slice) {
-        return Err(anyhow!("Truncated chunked HTTP response from {host}@{edge_ip}"));
-    }
     let hdr_txt = String::from_utf8_lossy(&raw[..sp]);
     let mut lines = hdr_txt.lines();
     let status_line = lines.next().unwrap_or("");
@@ -761,7 +818,29 @@ pub async fn cf_https_request_on_ip(
         }
     }
 
-    let mut body = raw[sp + 4..].to_vec();
+    let raw_body_slice = &raw[sp + 4..];
+    if let Some(cl) = expected_cl {
+        if raw_body_slice.len() < cl {
+            return Err(anyhow!(
+                "Truncated HTTP response from {host}@{edge_ip}: got {} of {cl} bytes",
+                raw_body_slice.len()
+            ));
+        }
+    }
+    let is_text_content = headers
+        .get("content-type")
+        .map(|ct| {
+            let l = ct.to_ascii_lowercase();
+            l.contains("text/") || l.contains("html") || l.contains("xml") || l.contains("json")
+        })
+        .unwrap_or(false);
+    let truncated_chunked = is_chunked_hdr && !is_chunked_body_complete(raw_body_slice);
+    let allow_partial_salvage = truncated_chunked && status == 200 && is_text_content && raw_body_slice.len() >= 8192;
+    if truncated_chunked && !allow_partial_salvage {
+        return Err(anyhow!("Truncated chunked HTTP response from {host}@{edge_ip}"));
+    }
+
+    let mut body = raw_body_slice.to_vec();
     let is_chunked = headers
         .get("transfer-encoding")
         .map(|v| v.to_ascii_lowercase().contains("chunked"))
@@ -774,9 +853,16 @@ pub async fn cf_https_request_on_ip(
             .get("content-encoding")
             .map(|v| v.to_ascii_lowercase().contains("gzip"))
             .unwrap_or(false);
-        body = maybe_gunzip(body, is_gz);
+        body = if allow_partial_salvage {
+            maybe_gunzip_partial(body, is_gz)
+        } else {
+            maybe_gunzip(body, is_gz)
+        };
     }
-    if (200..400).contains(&status) {
+    if allow_partial_salvage && body.is_empty() {
+        return Err(anyhow!("Truncated gzip stream yielded no usable text from {host}@{edge_ip}"));
+    }
+    if (200..400).contains(&status) && !allow_partial_salvage {
         set_preferred_edge(edge_ip);
     }
     Ok(CfHttpResponse {
@@ -784,6 +870,7 @@ pub async fn cf_https_request_on_ip(
         headers,
         set_cookies,
         body,
+        partial_truncated: allow_partial_salvage,
     })
 }
 
@@ -799,7 +886,7 @@ pub async fn cf_https_request(
 ) -> Result<CfHttpResponse> {
     let edges = ordered_edge_ips();
     let mut last_err = String::new();
-    for ip in edges.iter().take(2) {
+    for ip in edges.iter().take(4) {
         match cf_https_request_on_ip(
             ip,
             method,
@@ -827,9 +914,34 @@ pub async fn cf_https_get_range_stitched(
     path_and_query: &str,
     chunk_size: usize,
 ) -> Result<Vec<u8>> {
+    cf_https_get_range_stitched_with_headers(host, path_and_query, &[], chunk_size).await
+}
+
+/// Like `cf_https_get_range_stitched`, forwarding selected request headers (`Referer`, `Cookie`, `User-Agent`).
+pub async fn cf_https_get_range_stitched_with_headers(
+    host: &str,
+    path_and_query: &str,
+    extra_headers: &[(&str, &str)],
+    chunk_size: usize,
+) -> Result<Vec<u8>> {
     let csz = chunk_size.clamp(4096, 12_288);
     let edges = ordered_edge_ips();
+    let fwd_hdrs: Vec<(String, String)> = extra_headers
+        .iter()
+        .filter(|(k, _)| {
+            !k.eq_ignore_ascii_case("range")
+                && !k.eq_ignore_ascii_case("accept-encoding")
+                && !k.eq_ignore_ascii_case("host")
+                && !k.eq_ignore_ascii_case("connection")
+        })
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
     let first_range = format!("bytes=0-{}", csz - 1);
+    let mut first_hdrs: Vec<(&str, &str)> = fwd_hdrs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    first_hdrs.push(("Range", &first_range));
+    if !first_hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
+        first_hdrs.push(("Accept", "*/*"));
+    }
     let mut first_resp: Option<CfHttpResponse> = None;
     for ip in edges.iter().take(4) {
         for mode in [TlsSplitMode::Tcp2Byte, TlsSplitMode::TlsRecordSniSplit] {
@@ -838,7 +950,7 @@ pub async fn cf_https_get_range_stitched(
                 "GET",
                 host,
                 path_and_query,
-                &[("Range", &first_range), ("Accept", "*/*")],
+                &first_hdrs,
                 &[],
                 mode,
                 6,
@@ -857,23 +969,39 @@ pub async fn cf_https_get_range_stitched(
         }
     }
     let first = first_resp.ok_or_else(|| anyhow!("Initial range chunk failed for {host}{path_and_query}"))?;
-    let total_opt = first
-        .headers
-        .get("content-range")
-        .and_then(|cr| cr.split('/').nth(1))
-        .and_then(|s| s.trim().parse::<usize>().ok());
-
-    if first.status == 200 || total_opt.is_none() {
+    if first.status == 200 {
+        if first.body.len() > MAX_DECOMPRESSED_BYTES {
+            return Err(anyhow!("Unexpected ranged resource size: {}", first.body.len()));
+        }
         return Ok(maybe_gunzip(first.body, false));
     }
 
-    let total = total_opt.unwrap_or(0);
-    if total == 0 || total > 32 * 1024 * 1024 {
+    // Strict 206 validation: require `bytes 0-<end>/<total>` with finite positive total <= 16 MB
+    let cr = first
+        .headers
+        .get("content-range")
+        .ok_or_else(|| anyhow!("Missing Content-Range header on 206 response for {host}{path_and_query}"))?;
+    let cr_trim = cr.trim();
+    if !cr_trim.to_ascii_lowercase().starts_with("bytes 0-") {
+        return Err(anyhow!("Unexpected Content-Range start for {host}{path_and_query}: {cr_trim}"));
+    }
+    let total_str = cr_trim
+        .split('/')
+        .nth(1)
+        .map(|s| s.trim())
+        .ok_or_else(|| anyhow!("Invalid Content-Range header for {host}{path_and_query}: {cr_trim}"))?;
+    let total: usize = total_str
+        .parse()
+        .map_err(|_| anyhow!("Unknown Content-Range total for {host}{path_and_query}: {cr_trim}"))?;
+    if total == 0 || total > MAX_DECOMPRESSED_BYTES {
         return Err(anyhow!("Unexpected ranged resource size: {total}"));
     }
 
     let mut chunks: HashMap<usize, Vec<u8>> = HashMap::new();
     let mut pos = first.body.len();
+    if pos == 0 {
+        return Err(anyhow!("Empty initial 206 chunk for {host}{path_and_query}"));
+    }
     chunks.insert(0, first.body);
 
     let mut ranges = Vec::new();
@@ -883,17 +1011,23 @@ pub async fn cf_https_get_range_stitched(
         pos = end + 1;
     }
 
+    let mut join_set = tokio::task::JoinSet::new();
     let sem = Arc::new(tokio::sync::Semaphore::new(6));
-    let mut handles = Vec::with_capacity(ranges.len());
     for (idx, (start, end)) in ranges.into_iter().enumerate() {
         let sem_c = sem.clone();
         let host_c = host.to_string();
         let path_c = path_and_query.to_string();
         let edges_c = edges.clone();
-        handles.push(tokio::spawn(async move {
+        let fwd_c = fwd_hdrs.clone();
+        join_set.spawn(async move {
             let _permit = sem_c.acquire().await.map_err(|_| anyhow!("sem closed"))?;
             let range_h = format!("bytes={start}-{end}");
             let expected = end - start + 1;
+            let mut ch_hdrs: Vec<(&str, &str)> = fwd_c.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            ch_hdrs.push(("Range", &range_h));
+            if !ch_hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
+                ch_hdrs.push(("Accept", "*/*"));
+            }
             for attempt in 0..4 {
                 let ip = &edges_c[(idx + attempt) % edges_c.len().min(4)];
                 if let Ok(r) = cf_https_request_on_ip(
@@ -901,7 +1035,7 @@ pub async fn cf_https_get_range_stitched(
                     "GET",
                     &host_c,
                     &path_c,
-                    &[("Range", &range_h), ("Accept", "*/*")],
+                    &ch_hdrs,
                     &[],
                     TlsSplitMode::TlsRecordSniSplit,
                     8,
@@ -916,12 +1050,23 @@ pub async fn cf_https_get_range_stitched(
                 tokio::time::sleep(Duration::from_millis(120 * (attempt as u64 + 1))).await;
             }
             Err(anyhow!("Range chunk {start}-{end} failed for {host_c}{path_c}"))
-        }));
+        });
     }
 
-    for h in handles {
-        let (st, data) = h.await??;
-        chunks.insert(st, data);
+    while let Some(joined) = join_set.join_next().await {
+        match joined {
+            Ok(Ok((st, data))) => {
+                chunks.insert(st, data);
+            }
+            Ok(Err(e)) => {
+                join_set.abort_all();
+                return Err(e);
+            }
+            Err(e) => {
+                join_set.abort_all();
+                return Err(anyhow!("Range chunk task error: {e}"));
+            }
+        }
     }
 
     let mut stitched = Vec::with_capacity(total);
@@ -932,11 +1077,17 @@ pub async fn cf_https_get_range_stitched(
             stitched.extend_from_slice(d);
         }
     }
+    if stitched.len() != total {
+        return Err(anyhow!("Stitched range size mismatch for {host}{path_and_query}: got {} of {total}", stitched.len()));
+    }
     Ok(maybe_gunzip(stitched, false))
 }
 
 /// HTTP/1.1 Pipelining tracker bypass through Cloudflare Edge (exact STORM SWITCH BOX technique).
 pub async fn cf_http_pipeline_tracker(host: &str, path_and_query: &str) -> Result<Vec<u8>> {
+    if has_crlf(host) || has_crlf(path_and_query) {
+        return Err(anyhow!("Rejected CRLF in tracker request"));
+    }
     let payload = format!(
         "GET / HTTP/1.1\r\nHost: cloudflare.com\r\n\r\n\
          GET {path_and_query} HTTP/1.1\r\nHost: {host}\r\n\
@@ -1048,7 +1199,7 @@ pub async fn smart_fetch_bytes(
             }
             let r = cf_https_request("GET", host, &path_q, &hdrs, &[], mode, timeout_secs, true).await?;
             if r.status > 0 && !r.body.is_empty() {
-                Ok((r.status, r.body))
+                Ok((r.status, r.body, r.partial_truncated))
             } else {
                 Err(anyhow!("empty CF response"))
             }
@@ -1063,7 +1214,12 @@ pub async fn smart_fetch_bytes(
     if let Some(cm) = cached {
         order.push(cm);
     }
-    for m in [RouteMode::Direct, RouteMode::CfTcp2Byte, RouteMode::CfTlsRecordSniSplit] {
+    let default_modes = if use_bypass && proxy.trim().is_empty() && is_cf_edge_preferred_host(&host_key) {
+        [RouteMode::CfTcp2Byte, RouteMode::CfTlsRecordSniSplit, RouteMode::Direct]
+    } else {
+        [RouteMode::Direct, RouteMode::CfTcp2Byte, RouteMode::CfTlsRecordSniSplit]
+    };
+    for m in default_modes {
         if !order.contains(&m) {
             order.push(m);
         }
@@ -1076,14 +1232,16 @@ pub async fn smart_fetch_bytes(
             return try_direct(timeout_secs.min(9)).await;
         }
         let res = match mode {
-            RouteMode::Direct => try_direct(timeout_secs.min(4)).await,
+            RouteMode::Direct => try_direct(timeout_secs.min(4)).await.map(|(st, b)| (st, b, false)),
             RouteMode::CfTcp2Byte => try_cf_mode(TlsSplitMode::Tcp2Byte).await,
             RouteMode::CfTlsRecordSniSplit => try_cf_mode(TlsSplitMode::TlsRecordSniSplit).await,
         };
         match res {
-            Ok((st, bytes)) => {
+            Ok((st, bytes, is_partial)) => {
                 if is_clean_ok(st, &bytes) && !host_key.is_empty() {
-                    set_cached_route(&host_key, mode);
+                    if !is_partial {
+                        set_cached_route(&host_key, mode);
+                    }
                     return Ok((st, bytes));
                 }
                 if idx == 0 && cached.is_some() {
@@ -1097,6 +1255,26 @@ pub async fn smart_fetch_bytes(
             Err(_) => {
                 if idx == 0 && cached.is_some() {
                     evict_cached_route(&host_key);
+                }
+            }
+        }
+    }
+    if use_bypass && proxy.trim().is_empty() {
+        if let Some(ref parsed) = parsed_opt {
+            if parsed.scheme() == "https" {
+                if let Some(host) = parsed.host_str() {
+                    let mut path_q = parsed.path().to_string();
+                    if path_q.is_empty() { path_q.push('/'); }
+                    if let Some(q) = parsed.query() {
+                        path_q.push('?');
+                        path_q.push_str(q);
+                    }
+                    if let Ok(bytes) = cf_https_get_range_stitched_with_headers(host, &path_q, extra_headers, 10_240).await {
+                        if !bytes.is_empty() && !is_cf_challenge_body(&bytes) {
+                            set_cached_route(&host_key, RouteMode::CfTcp2Byte);
+                            return Ok((200, bytes));
+                        }
+                    }
                 }
             }
         }

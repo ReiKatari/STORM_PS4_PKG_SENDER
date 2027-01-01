@@ -2661,7 +2661,18 @@ const StormPrismIcons = (function () {
     tags: "#f59e0b", remote: "#3b82f6", archive: "#d97706", installer: "#6366f1",
     emulator: "#8b5cf6", vpn: "#0ea5e9", minerva: "#7c3aed", keys: "#eab308",
     terminal: "#10b981", database: "#0284c7", legal: "#d97706", bell: "#f59e0b",
-    trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899"
+    trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899",
+    pause: "#f59e0b", stop: "#ef4444", info: "#0ea5e9", edit: "#f59e0b",
+    more: "#8b5cf6", close: "#f43f5e", chevRight: "#06b6d4", chevUp: "#38bdf8",
+    chevDown: "#f59e0b", file: "#38bdf8", arrowRight: "#06b6d4", arrowLeft: "#8b5cf6",
+    ext: "#0ea5e9", bolt: "#f59e0b", menu: "#8b5cf6", grid: "#06b6d4",
+    table: "#3b82f6", sort: "#0ea5e9", up: "#10b981", gamepad: "#8b5cf6",
+    globe: "#0ea5e9", github: "#6366f1", heart: "#ec4899", check: "#10b981",
+    plus: "#10b981", refresh: "#14b8a6", ps4: "#2563eb", winMin: "#38bdf8",
+    winMax: "#06b6d4", winRestore: "#8b5cf6", winClose: "#f43f5e", copy: "#0ea5e9",
+    paste: "#10b981", hotkeys: "#6366f1", fullscreen: "#06b6d4", layout: "#10b981",
+    pkg: "#8b5cf6", book: "#10b981", send: "#10b981", stats: "#06b6d4",
+    upload: "#10b981"
   };
 
   const ENAMEL_PAL = {
@@ -2696,7 +2707,48 @@ const StormPrismIcons = (function () {
     trash:     { bg: "#b91c1c", dark: "#7f1d1d", hi: "#fca5a5", a: "#e2e8f0" },
     sync:      { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
     download:  { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    sparkles:  { bg: "#9333ea", dark: "#581c87", hi: "#d8b4fe", a: "#fde047" }
+    sparkles:  { bg: "#9333ea", dark: "#581c87", hi: "#d8b4fe", a: "#fde047" },
+    pause:     { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#fb923c" },
+    stop:      { bg: "#dc2626", dark: "#7f1d1d", hi: "#fca5a5", a: "#fde047" },
+    info:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
+    edit:      { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
+    more:      { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
+    close:     { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
+    chevRight: { bg: "#0891b2", dark: "#164e63", hi: "#a5f3fc", a: "#fde047" },
+    chevUp:    { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
+    chevDown:  { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
+    file:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
+    arrowRight:{ bg: "#0891b2", dark: "#155e75", hi: "#67e8f9", a: "#34d399" },
+    arrowLeft: { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
+    ext:       { bg: "#0284c7", dark: "#0c4a6e", hi: "#7dd3fc", a: "#a78bfa" },
+    bolt:      { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fef08a" },
+    menu:      { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" },
+    grid:      { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#a78bfa" },
+    table:     { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#34d399" },
+    sort:      { bg: "#0284c7", dark: "#0c4a6e", hi: "#7dd3fc", a: "#fbbf24" },
+    up:        { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
+    gamepad:   { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
+    globe:     { bg: "#0284c7", dark: "#075985", hi: "#7dd3fc", a: "#34d399" },
+    github:    { bg: "#4338ca", dark: "#1e1b4b", hi: "#c7d2fe", a: "#38bdf8" },
+    heart:     { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#fde047" },
+    check:     { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
+    plus:      { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
+    refresh:   { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
+    ps4:       { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#38bdf8" },
+    winMin:    { bg: "#0284c7", dark: "#0c4a6e", hi: "#7dd3fc", a: "#38bdf8" },
+    winMax:    { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
+    winRestore:{ bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
+    winClose:  { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
+    copy:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
+    paste:     { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
+    hotkeys:   { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fde047" },
+    fullscreen:{ bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
+    layout:    { bg: "#059669", dark: "#064e3b", hi: "#6ee7b7", a: "#38bdf8" },
+    pkg:       { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#34d399" },
+    book:      { bg: "#047857", dark: "#064e3b", hi: "#6ee7b7", a: "#fde047" },
+    send:      { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
+    stats:     { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fbbf24" },
+    upload:    { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" }
   };
 
   const ICON_PAL = {
@@ -2731,8 +2783,113 @@ const StormPrismIcons = (function () {
     trash:     ["#fb7185", "#475569", "#dc2626"],
     sync:      ["#34d399", "#0284c7", "#6366f1"],
     download:  ["#22d3ee", "#059669", "#38bdf8"],
-    sparkles:  ["#f472b6", "#6366f1", "#fde047"]
+    sparkles:  ["#f472b6", "#6366f1", "#fde047"],
+    pause:     ["#fbbf24", "#ea580c", "#fde047"],
+    stop:      ["#fb7185", "#dc2626", "#f59e0b"],
+    info:      ["#38bdf8", "#0284c7", "#a855f7"],
+    edit:      ["#fbbf24", "#d97706", "#38bdf8"],
+    more:      ["#818cf8", "#06b6d4", "#a855f7"],
+    close:     ["#fb7185", "#e11d48", "#fb923c"],
+    chevRight: ["#22d3ee", "#0284c7", "#38bdf8"],
+    chevUp:    ["#38bdf8", "#0ea5e9", "#34d399"],
+    chevDown:  ["#fbbf24", "#f59e0b", "#38bdf8"],
+    file:      ["#38bdf8", "#2563eb", "#34d399"],
+    arrowRight:["#22d3ee", "#10b981", "#38bdf8"],
+    arrowLeft: ["#38bdf8", "#8b5cf6", "#06b6d4"],
+    ext:       ["#38bdf8", "#0284c7", "#a855f7"],
+    bolt:      ["#fde047", "#f59e0b", "#fb923c"],
+    menu:      ["#a855f7", "#22d3ee", "#38bdf8"],
+    grid:      ["#22d3ee", "#6366f1", "#a855f7"],
+    table:     ["#38bdf8", "#1d4ed8", "#10b981"],
+    sort:      ["#38bdf8", "#0284c7", "#fbbf24"],
+    up:        ["#34d399", "#059669", "#fde047"],
+    gamepad:   ["#a855f7", "#334155", "#38bdf8"],
+    globe:     ["#38bdf8", "#0284c7", "#34d399"],
+    github:    ["#818cf8", "#334155", "#38bdf8"],
+    heart:     ["#f472b6", "#e11d48", "#fde047"],
+    check:     ["#34d399", "#059669", "#fde047"],
+    plus:      ["#34d399", "#059669", "#38bdf8"],
+    refresh:   ["#34d399", "#0284c7", "#6366f1"],
+    ps4:       ["#38bdf8", "#1d4ed8", "#8b5cf6"],
+    winMin:    ["#38bdf8", "#0284c7", "#a855f7"],
+    winMax:    ["#22d3ee", "#0891b2", "#34d399"],
+    winRestore:["#a855f7", "#6366f1", "#38bdf8"],
+    winClose:  ["#fb7185", "#e11d48", "#f472b6"],
+    copy:      ["#38bdf8", "#0284c7", "#22d3ee"],
+    paste:     ["#34d399", "#059669", "#38bdf8"],
+    hotkeys:   ["#818cf8", "#4f46e5", "#38bdf8"],
+    fullscreen:["#22d3ee", "#0284c7", "#34d399"],
+    layout:    ["#34d399", "#0d9488", "#38bdf8"],
+    pkg:       ["#a855f7", "#22d3ee", "#34d399"],
+    book:      ["#34d399", "#0284c7", "#fbbf24"],
+    send:      ["#34d399", "#059669", "#38bdf8"],
+    stats:     ["#38bdf8", "#10b981", "#a855f7"],
+    upload:    ["#34d399", "#0284c7", "#38bdf8"]
   };
+
+  const UI_ICON_ALIASES = {
+    x: "close",
+    chev: "chevRight",
+    dl: "download",
+    theme: "palette",
+    add: "plus",
+    selectAll: "grid",
+    sync2: "sync",
+    save: "download",
+    folderOpen: "folder"
+  };
+
+  function uiStudio3D(key, p, onAccent) {
+    if (onAccent) {
+      if (key === "bolt") return `<polygon points="13 2.5 4 13.5 11.8 13.5 10.6 21.5 20 10.5 12.2 10.5 13 2.5" fill="#ffffff" fill-opacity="0.34" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>`;
+      if (key === "play") return `<path d="M8 5.8 18.2 12 8 18.2V5.8Z" fill="#ffffff" fill-opacity="0.90"/>`;
+      if (key === "upload") return `<path d="M12 18.5v-10m0 0-3.5 3.5M12 8.5l3.5 3.5M5 5h14" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    const m = {
+      pause: `<rect x="5.2" y="4" width="5.2" height="16" rx="1.8" fill="url(#${p}a)"/><rect x="13.6" y="4" width="5.2" height="16" rx="1.8" fill="url(#${p}b)"/><rect x="6" y="5" width="3.6" height="4" rx="1" fill="#ffffff" fill-opacity="0.35"/><rect x="14.4" y="5" width="3.6" height="4" rx="1" fill="#ffffff" fill-opacity="0.35"/>`,
+      stop: `<rect x="4.5" y="4.5" width="15" height="15" rx="3.4" fill="url(#${p}a)"/><rect x="6" y="5.8" width="12" height="4" rx="1.6" fill="#ffffff" fill-opacity="0.28"/><rect x="8.8" y="8.8" width="6.4" height="6.4" rx="1.2" fill="#fee2e2"/>`,
+      info: `<circle cx="12" cy="12" r="9" fill="url(#${p}a)"/><path d="M12 4.5a7.5 7.5 0 0 0-6.8 4.4h13.6A7.5 7.5 0 0 0 12 4.5Z" fill="#bae6fd" fill-opacity="0.32"/><circle cx="12" cy="7.8" r="1.4" fill="#ffffff"/><rect x="10.7" y="10.8" width="2.6" height="6.4" rx="1.3" fill="#ffffff"/>`,
+      edit: `<path d="M16.2 3.8a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-4.6 1.2 1.2-4.6 9.2-9.2Z" fill="url(#${p}a)"/><path d="M14.4 5.6l3.4 3.4-1.5 1.5-3.4-3.4 1.5-1.5Z" fill="#fef08a"/><path d="M5.8 17.6 7 13l3.4 3.4-4.6 1.2Z" fill="#e2e8f0"/><path d="M4.5 20h15" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>`,
+      more: `<circle cx="5.8" cy="12" r="2.4" fill="#38bdf8"/><circle cx="12" cy="12" r="2.4" fill="#a855f7"/><circle cx="18.2" cy="12" r="2.4" fill="#22d3ee"/><circle cx="5.2" cy="11.3" r="0.7" fill="#ffffff" fill-opacity="0.7"/><circle cx="11.4" cy="11.3" r="0.7" fill="#ffffff" fill-opacity="0.7"/><circle cx="17.6" cy="11.3" r="0.7" fill="#ffffff" fill-opacity="0.7"/>`,
+      close: `<path d="M6.2 6.2 17.8 17.8" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round"/><path d="M17.8 6.2 6.2 17.8" stroke="url(#${p}b)" stroke-width="3.2" stroke-linecap="round"/><path d="M6.6 6.2 17.4 17.8" stroke="#fecdd3" stroke-opacity="0.55" stroke-width="0.9" stroke-linecap="round"/>`,
+      chevRight: `<path d="M9.5 6 15.5 12l-6 6" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+      chevUp: `<path d="M6 15 12 9l6 6" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+      chevDown: `<path d="M6 9 12 15l6-6" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+      file: `<path d="M6 3h7.5L19 8.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="url(#${p}a)"/><path d="M13.5 3v4a1.5 1.5 0 0 0 1.5 1.5H19L13.5 3Z" fill="#bae6fd"/><path d="M7.5 12h9M7.5 15.5h6.5" stroke="#e0f2fe" stroke-width="1.6" stroke-linecap="round"/>`,
+      arrowRight: `<path d="M4.5 12h13" stroke="url(#${p}a)" stroke-width="3" stroke-linecap="round"/><path d="M12.5 6.5 19 12l-6.5 5.5" stroke="url(#${p}b)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+      arrowLeft: `<path d="M19.5 12h-13" stroke="url(#${p}a)" stroke-width="3" stroke-linecap="round"/><path d="M11.5 6.5 5 12l6.5 5.5" stroke="url(#${p}b)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+      ext: `<path d="M18 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4.5" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 4h6v6" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 13.5 20 4" stroke="url(#${p}a)" stroke-width="2.4" stroke-linecap="round"/>`,
+      bolt: `<g class="si-pulse"><path d="M13.2 2.4 4.2 13.4h7.4L10.4 21.6 19.8 10.6h-7.4l.8-8.2Z" fill="url(#${p}a)" stroke="#fef08a" stroke-width="0.7" stroke-linejoin="round"/><path d="M12.6 4.4 6.5 12.2h4.8l1.3-7.8Z" fill="#ffffff" fill-opacity="0.45"/></g>`,
+      menu: `<rect x="3.5" y="5" width="17" height="3" rx="1.5" fill="url(#${p}a)"/><rect x="3.5" y="10.5" width="17" height="3" rx="1.5" fill="url(#${p}b)"/><rect x="3.5" y="16" width="17" height="3" rx="1.5" fill="#38bdf8"/>`,
+      grid: `<rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.8" fill="url(#${p}a)"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.8" fill="url(#${p}b)"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.8" fill="#8b5cf6"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.8" fill="#10b981"/>`,
+      table: `<rect x="3" y="3.8" width="18" height="16.4" rx="2.6" fill="#1e293b" stroke="url(#${p}a)" stroke-width="1.5"/><rect x="3.8" y="4.6" width="16.4" height="4.2" rx="1.8" fill="url(#${p}a)"/><path d="M4 13.6h16M9.6 8.8v10.6" stroke="#38bdf8" stroke-width="1.5"/>`,
+      sort: `<path d="M8.5 5v14M8.5 5 5.2 8.3M8.5 5l3.3 3.3" stroke="url(#${p}a)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 19V5M15.5 19l-3.3-3.3M15.5 19l3.3-3.3" stroke="url(#${p}b)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
+      up: `<path d="M12 19V6.5" stroke="url(#${p}a)" stroke-width="2.8" stroke-linecap="round"/><path d="M6.5 11.5 12 6l5.5 5.5" stroke="url(#${p}b)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`,
+      gamepad: `<rect x="2.8" y="7" width="18.4" height="10.6" rx="5" fill="url(#${p}a)"/><rect x="4.5" y="8" width="15" height="3" rx="1.5" fill="#ddd6fe" fill-opacity="0.28"/><path d="M7.6 10.2v4.2M5.5 12.3h4.2" stroke="#f8fafc" stroke-width="1.9" stroke-linecap="round"/><circle cx="15.4" cy="10.8" r="1.2" fill="#34d399"/><circle cx="17.8" cy="12.3" r="1.2" fill="#fb7185"/><circle cx="15.4" cy="13.8" r="1.2" fill="#38bdf8"/><circle cx="13.1" cy="12.3" r="1.2" fill="#fbbf24"/>`,
+      globe: `<circle cx="12" cy="12" r="8.6" fill="url(#${p}a)"/><path d="M3.8 12h16.4M12 3.4c2.8 2.6 2.8 14.6 0 17.2M12 3.4c-2.8 2.6-2.8 14.6 0 17.2" stroke="#e0f2fe" stroke-width="1.35"/><path d="M5.2 7.8h13.6M5.2 16.2h13.6" stroke="#a7f3d0" stroke-width="1" stroke-opacity="0.8"/>`,
+      github: `<circle cx="12" cy="12" r="8.8" fill="url(#${p}a)"/><path d="M9.5 18.2v-2c-2.4.5-2.9-1.1-2.9-1.1-.4-1-.9-1.2-.9-1.2-.8-.5.1-.5.1-.5.8.1 1.3.9 1.3.9.7 1.3 1.9.9 2.4.7.1-.5.3-.9.5-1.1-1.9-.2-3.9-.9-3.9-4.1 0-.9.3-1.7.9-2.2-.1-.2-.4-1.1.1-2.2 0 0 .7-.2 2.3.9.7-.2 1.4-.3 2.1-.3s1.4.1 2.1.3c1.6-1.1 2.3-.9 2.3-.9.5 1.1.2 2 .1 2.2.5.6.9 1.3.9 2.2 0 3.2-2 3.9-3.9 4.1.3.3.5.8.5 1.6v2.4" fill="#f8fafc"/>`,
+      heart: `<path d="M12 20.2S4 15.2 4 9.2A4.6 4.6 0 0 1 12 6.1a4.6 4.6 0 0 1 8 3.1c0 6-8 11-8 11Z" fill="url(#${p}a)"/><ellipse cx="8.6" cy="8.8" rx="2" ry="1.3" transform="rotate(-25 8.6 8.8)" fill="#ffffff" fill-opacity="0.45"/>`,
+      check: `<circle cx="12" cy="12" r="8.8" fill="url(#${p}a)"/><path d="M8 12.2l2.8 2.8 5.4-5.6" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
+      plus: `<circle cx="12" cy="12" r="8.8" fill="url(#${p}a)"/><path d="M12 7.5v9M7.5 12h9" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`,
+      refresh: `<g class="si-orbit"><path d="M5.5 11.4A6.6 6.6 0 0 1 17.5 8" stroke="url(#${p}a)" stroke-width="2.6" stroke-linecap="round"/><path d="M14.8 8h3.4V4.6" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 12.6A6.6 6.6 0 0 1 6.5 16" stroke="url(#${p}b)" stroke-width="2.6" stroke-linecap="round"/><path d="M9.2 16H5.8v3.4" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
+      ps4: `<rect x="2.8" y="6.8" width="18.4" height="10.4" rx="2.4" fill="url(#${p}a)"/><path d="M2.8 11.2h18.4v1.8H2.8v-1.8Z" fill="#0f172a" fill-opacity="0.55"/><rect x="4.8" y="11.6" width="14.4" height="1" rx="0.5" fill="#38bdf8"/><path d="M9.5 10.1v4.4m0-4.4 2.4 1c.9.4.9 1.4 0 1.8l-1 .4" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M12.8 13.8c1.2-.5 2.4-.5 3.3-.2" stroke="#bae6fd" stroke-width="1.25" stroke-linecap="round"/>`,
+      winMin: `<rect x="5" y="10.8" width="14" height="2.6" rx="1.3" fill="url(#${p}a)"/>`,
+      winMax: `<rect x="5.2" y="5.2" width="13.6" height="13.6" rx="2.4" fill="#38bdf8" fill-opacity="0.18" stroke="url(#${p}a)" stroke-width="2.2"/>`,
+      winRestore: `<rect x="7.4" y="4.6" width="11.6" height="11.6" rx="2" fill="#8b5cf6" fill-opacity="0.14" stroke="#a78bfa" stroke-width="2"/><rect x="4.8" y="7.8" width="11.6" height="11.6" rx="2" fill="#38bdf8" fill-opacity="0.22" stroke="url(#${p}a)" stroke-width="2"/>`,
+      winClose: `<path d="M6.4 6.4 17.6 17.6" stroke="url(#${p}a)" stroke-width="2.7" stroke-linecap="round"/><path d="M17.6 6.4 6.4 17.6" stroke="url(#${p}b)" stroke-width="2.7" stroke-linecap="round"/>`,
+      copy: `<rect x="8.8" y="8.6" width="11.4" height="11.6" rx="2.4" fill="url(#${p}a)"/><rect x="4" y="4" width="11.2" height="11.4" rx="2.4" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.8"/><path d="M11.6 12.6h5.8M11.6 15.8h4.2" stroke="#e0f2fe" stroke-width="1.4" stroke-linecap="round"/>`,
+      paste: `<rect x="5" y="5.4" width="14" height="15" rx="2.4" fill="url(#${p}a)"/><rect x="8.4" y="3.2" width="7.2" height="3.8" rx="1.2" fill="#fde047"/><path d="M8.5 11.8h7M8.5 15.2h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`,
+      hotkeys: `<rect x="2.6" y="5.2" width="18.8" height="13.6" rx="2.8" fill="url(#${p}a)"/><rect x="5.4" y="8.2" width="2.2" height="2" rx="0.5" fill="#e0e7ff"/><rect x="8.8" y="8.2" width="2.2" height="2" rx="0.5" fill="#e0e7ff"/><rect x="12.2" y="8.2" width="2.2" height="2" rx="0.5" fill="#e0e7ff"/><rect x="15.6" y="8.2" width="2.8" height="2" rx="0.5" fill="#fde047"/><rect x="6.6" y="13.2" width="10.8" height="2.2" rx="0.9" fill="#38bdf8"/>`,
+      fullscreen: `<path d="M8.5 4H5a1.5 1.5 0 0 0-1.5 1.5v3.5M20.5 9V5.5A1.5 1.5 0 0 0 19 4h-3.5M3.5 15v3.5A1.5 1.5 0 0 0 5 20h3.5M15.5 20H19a1.5 1.5 0 0 0 1.5-1.5V15" stroke="url(#${p}a)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.5" fill="#22d3ee" fill-opacity="0.28" stroke="#34d399" stroke-width="1.2"/>`,
+      layout: `<rect x="3" y="3.8" width="18" height="16.4" rx="2.6" fill="#1e293b" stroke="url(#${p}a)" stroke-width="1.5"/><rect x="4" y="4.8" width="5.4" height="14.4" rx="1.6" fill="url(#${p}a)"/><rect x="10.6" y="4.8" width="9.4" height="6.6" rx="1.4" fill="#38bdf8" fill-opacity="0.55"/><rect x="10.6" y="12.6" width="9.4" height="6.6" rx="1.4" fill="#a855f7" fill-opacity="0.45"/>`,
+      pkg: `<path d="M12 3 20 7.4v9.2L12 21l-8-4.4V7.4L12 3Z" fill="url(#${p}a)"/><path d="M12 3 20 7.4l-8 4.4-8-4.4L12 3Z" fill="#ddd6fe" fill-opacity="0.55"/><path d="M12 11.8V21l8-4.4V7.4l-8 4.4Z" fill="#0ea5e9" fill-opacity="0.45"/><path d="M4 12.2l8 4.4 8-4.4" stroke="#34d399" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+      book: `<path d="M4.2 6.8C7 5.8 9.6 6.2 12 7.6v11.2c-2.4-1.4-5-1.8-7.8-.8V6.8Z" fill="url(#${p}a)"/><path d="M19.8 6.8c-2.8-1-5.4-.6-7.8.8v11.2c2.4-1.4 5-1.8 7.8-.8V6.8Z" fill="#f1f5f9"/><path d="M12 7.6v11.2" stroke="#fbbf24" stroke-width="1.6"/>`,
+      send: `<path d="M4.2 5.4 20 12 4.2 18.6l2.6-6.6-2.6-6.6Z" fill="url(#${p}a)"/><path d="M6.8 12H19" stroke="#e0f2fe" stroke-width="1.6" stroke-linecap="round"/>`,
+      stats: `<rect x="4" y="13" width="4" height="7" rx="1.2" fill="#38bdf8"/><rect x="10" y="6" width="4" height="14" rx="1.2" fill="url(#${p}a)"/><rect x="16" y="9.5" width="4" height="10.5" rx="1.2" fill="#a855f7"/>`,
+      upload: `<path d="M12 16.5V7m0 0-3.8 3.8M12 7l3.8 3.8" stroke="url(#${p}a)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 18.2h14" stroke="url(#${p}b)" stroke-width="2.4" stroke-linecap="round"/>`
+    };
+    return m[key] || "";
+  }
 
   /* 5 RESTORED STORM MONOLITH PACKS (studio_3d default; prism_* / sovereign_3d normalized to studio_3d) */
   const APPROVED_PACK_IDS = [
@@ -2882,12 +3039,16 @@ const StormPrismIcons = (function () {
   function renderPackShell(pack, p, key, c1, c2, c3, glyphInner, extraDefs, onAccent) {
     const defs = extraDefs ? `<defs>${extraDefs}</defs>` : "";
     if (pack === "minimal") {
-      const col = onAccent ? "currentColor" : (MINIMAL_COLORS[key] || c1 || "#3b82f6");
+      if (onAccent) {
+        const rawMin = progMinimal(key, "__STORM_FG__");
+        return rawMin.replace(/#ffffff/gi, "#0f172a").replace(/__STORM_FG__/g, "#ffffff");
+      }
+      const col = MINIMAL_COLORS[key] || c1 || "#3b82f6";
       return progMinimal(key, col);
     }
     if (pack === "duotone_pro") {
-      const col = "currentColor";
-      const acc = onAccent ? "currentColor" : "var(--t-accent, " + (c1 || "#8b5cf6") + ")";
+      const col = onAccent ? "#ffffff" : "currentColor";
+      const acc = onAccent ? "#ffffff" : "var(--accent, " + (c1 || "#8b5cf6") + ")";
       return progDuotone(key, col, acc);
     }
     if (pack === "neo_enamel") {
@@ -2906,12 +3067,12 @@ const StormPrismIcons = (function () {
       );
     }
     if (pack === "vector_ink") {
-      const coreVec = coreVectorInk(key);
+      const coreVec = coreVectorInk(key).replace(/#0f172a/gi, "var(--monolith-ink, #0f172a)");
       if (coreVec) return `<g class="si-sheen">${coreVec}</g>`;
       return (
         `${defs}` +
-        `<circle cx="12" cy="12" r="9.4" fill="${c1}" fill-opacity="0.18" stroke="#0f172a" stroke-width="1.35"/>` +
-        `<g transform="translate(12,12) scale(0.92) translate(-12,-12)" stroke="#0f172a" stroke-width="0.35" stroke-linejoin="round">${glyphInner}</g>`
+        `<circle cx="12" cy="12" r="9.4" fill="${c1}" fill-opacity="0.18" stroke="var(--monolith-ink, #0f172a)" stroke-width="1.35"/>` +
+        `<g transform="translate(12,12) scale(0.92) translate(-12,-12)" stroke="var(--monolith-ink, #0f172a)" stroke-width="0.35" stroke-linejoin="round">${glyphInner}</g>`
       );
     }
     // Default: studio_3d (STORM MONOLITH full-color volumetric vector, unboxed)
@@ -2957,15 +3118,97 @@ const StormPrismIcons = (function () {
       case "sync": return renderPackShell(pk, p, "sync", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M6.4 11A5.8 5.8 0 0 1 16.8 7.8" stroke="url(#${p}1)" stroke-width="2.2" stroke-linecap="round"/><path d="M14.4 7.8h2.9V4.9" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 13A5.8 5.8 0 0 1 7.2 16.2" stroke="url(#${p}2)" stroke-width="2.2" stroke-linecap="round"/><path d="M9.6 16.2H6.7v2.9" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#064e3b","#082f49")}${lg(p+"1","#34d399","#06b6d4")}${lg(p+"2","#38bdf8","#6366f1")}`, onAccent);
       case "download": return renderPackShell(pk, p, "download", pal[0], pal[1], pal[2], `<g transform="translate(0,-0.4)"><g class="si-dip"><path d="M12 5.2v9m0 0-3.4-3.4M12 14.2l3.4-3.4" stroke="url(#${p}a)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M5.6 16.4v1.8a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4v-1.8" stroke="#0ea5e9" stroke-width="1.8" stroke-linecap="round"/></g>`, `${lg(p+"b","#082f49","#064e3b")}${lg(p+"a","#34d399","#22d3ee")}`, onAccent);
       case "sparkles": return renderPackShell(pk, p, "sparkles", pal[0], pal[1], pal[2], `<g transform="translate(-1.1,0)"><g class="si-twinkle"><path d="M12 4.2l1.6 4.8L18.4 10.6l-4.8 1.6L12 17l-1.6-4.8-4.8-1.6 4.8-1.6L12 4.2Z" fill="url(#${p}s)"/><path d="M17.8 14.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="url(#${p}c)"/></g></g>`, `${lg(p+"b","#3b0764","#1e1b4b")}${lg(p+"s","#fde047","#f472b6")}${lg(p+"c","#38bdf8","#818cf8")}`, onAccent);
-      default: return buildVolumetric("home", uid, pk, onAccent);
+      default: {
+        const uiInner = uiStudio3D(key, p, onAccent);
+        if (uiInner) {
+          if (onAccent && (key === "bolt" || key === "play" || key === "upload")) {
+            return uiInner;
+          }
+          const uiDefs = `${lg(p+"a", pal[0], pal[1])}${lg(p+"b", pal[1], pal[2])}`;
+          if (pk === "minimal") {
+            const col = onAccent ? "__STORM_FG__" : (MINIMAL_COLORS[key] || pal[0]);
+            const recolored = uiInner
+              .replace(/fill="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `fill="${col}"`)
+              .replace(/stroke="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `stroke="${col}"`);
+            const finalized = onAccent
+              ? recolored
+                  .replace(/fill="#(?:ffffff|fff)"/gi, `fill="#0f172a"`)
+                  .replace(/stroke="#(?:ffffff|fff)"/gi, `stroke="#0f172a"`)
+                  .replace(/__STORM_FG__/g, "#ffffff")
+              : recolored;
+            return `<g opacity="0.96">${finalized}</g>`;
+          }
+          if (pk === "duotone_pro") {
+            const col = onAccent ? "#ffffff" : "currentColor";
+            const acc = onAccent ? "#ffffff" : "var(--accent, " + pal[0] + ")";
+            const recolored = uiInner
+              .replace(/\s+fill-opacity="[^"]*"/gi, "")
+              .replace(/fill="(?!none"|transparent"|url\()[^"]+"/g, `fill="${acc}" fill-opacity="0.28"`)
+              .replace(/fill="url\(#[^"]+a\)"/g, `fill="${acc}" fill-opacity="0.32" stroke="${col}" stroke-width="1.35"`)
+              .replace(/fill="url\(#[^"]+b\)"/g, `fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.35"`)
+              .replace(/stroke="(?!none"|transparent")[^"]+"/g, `stroke="${col}"`);
+            return `<g fill-opacity="0.90">${recolored}</g>`;
+          }
+          if (onAccent) {
+            const whiteOut = uiInner
+              .replace(/\s+fill-opacity="[^"]*"/gi, "")
+              .replace(/\s+stroke-opacity="[^"]*"/gi, "")
+              .replace(/fill="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `fill="__STORM_FG__" fill-opacity="0.88"`)
+              .replace(/stroke="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `stroke="__STORM_FG__" stroke-opacity="0.90"`)
+              .replace(/fill="#(?:ffffff|fff)"/gi, `fill="#0f172a" fill-opacity="0.80"`)
+              .replace(/stroke="#(?:ffffff|fff)"/gi, `stroke="#0f172a" stroke-opacity="0.80"`)
+              .replace(/__STORM_FG__/g, "#ffffff");
+            return `${whiteOut}`;
+          }
+          if (pk === "neo_enamel") {
+            const ep = ENAMEL_PAL[key] || ENAMEL_PAL.home;
+            return (
+              `${uiDefs}` +
+              `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${ep.bg}"/>` +
+              `<path d="M1.5 15.5h21v1a6 6 0 0 1-6 6h-9a6 6 0 0 1-6-6v-1Z" fill="${ep.dark}" fill-opacity="0.45"/>` +
+              `<path d="M3 7a4.5 4.5 0 0 1 4.5-4.5h9A4.5 4.5 0 0 1 21 7v4.2C17.5 12.6 6.5 12.6 3 11.2V7Z" fill="#ffffff" fill-opacity="0.24" class="si-sheen"/>` +
+              `<rect x="2" y="2" width="20" height="20" rx="5.6" stroke="${ep.hi}" stroke-opacity="0.58" stroke-width="1"/>` +
+              `<g transform="translate(12,12) scale(0.72) translate(-12,-12)">${uiInner}</g>`
+            );
+          }
+          if (pk === "vector_ink") {
+            return (
+              `${uiDefs}` +
+              `<circle cx="12" cy="12" r="9.8" fill="${pal[0]}" fill-opacity="0.18" stroke="var(--monolith-ink, #0f172a)" stroke-width="1.35"/>` +
+              `<g transform="translate(12,12) scale(0.84) translate(-12,-12)" stroke="var(--monolith-ink, #0f172a)" stroke-width="0.35" stroke-linejoin="round">${uiInner}</g>`
+            );
+          }
+          return `${uiDefs}${uiInner}`;
+        }
+        return buildVolumetric("home", uid, pk, onAccent);
+      }
     }
   }
 
   function render(key, size = 20, packId = "studio_3d", onAccent = false) {
     const pk = normalizePackId(packId);
-    const k = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === key; }) ? key : "home";
+    const sz = Math.max(8, Math.min(128, Math.round(Number(size) || 20)));
+    const mapped = UI_ICON_ALIASES[key] || key;
+    const isKnown = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === mapped; }) || !!ICON_PAL[mapped];
+    const k = isKnown ? mapped : "home";
     const uid = nextUid(pk);
-    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" style="flex-shrink:0;display:block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
+    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="none" style="flex-shrink:0;display:block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
+  }
+
+  function hydrateDom(root, packId) {
+    const scope = root && typeof root.querySelectorAll === "function" ? root : document;
+    const pk = normalizePackId(packId);
+    scope.querySelectorAll("[data-monolith-icon]").forEach(function (el) {
+      const key = el.getAttribute("data-monolith-icon") || "home";
+      const sz = Math.max(8, Math.min(128, Math.round(Number(el.getAttribute("data-monolith-size")) || 16)));
+      const onAcc = el.getAttribute("data-monolith-on-accent") === "1";
+      const markup = render(key, sz, pk, onAcc);
+      if (typeof StormSafeHtml !== "undefined" && StormSafeHtml && typeof StormSafeHtml.setSafeHtml === "function") {
+        StormSafeHtml.setSafeHtml(el, markup);
+      } else {
+        el.innerHTML = markup;
+      }
+    });
   }
 
   function getProgramIconKey(appName) {
@@ -2988,7 +3231,7 @@ const StormPrismIcons = (function () {
     return "shield";
   }
 
-  return { CATALOG: PROGRAM_ICON_CATALOG, APPROVED_PACKS: APPROVED_PACK_IDS, normalizePackId: normalizePackId, render: render, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
+  return { CATALOG: PROGRAM_ICON_CATALOG, APPROVED_PACKS: APPROVED_PACK_IDS, normalizePackId: normalizePackId, render: render, hydrateDom: hydrateDom, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
 })();
 
 /* =========================================================================

@@ -878,8 +878,8 @@
         <b>${esc(p.name || p.ip)}</b>
         <span class="mono muted">${esc(p.ip)}</span>
         <span class="badge xs cyan">${esc(p.resolution || "720p")}</span>
-        <button class="icon-btn xs" data-rpwake="${esc(p.id)}" data-storm-tip="${esc(t("rp_btn_wakeup"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="var(--ico-amber)" fill-opacity="0.28" stroke="var(--ico-amber)"/></svg></button>
-        <button class="icon-btn xs del" data-rpdel="${esc(p.id)}" data-storm-tip="${esc(t("btn_delete"))}"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg></button>
+        <button class="icon-btn xs" data-rpwake="${esc(p.id)}" data-storm-tip="${esc(t("rp_btn_wakeup"))}">${deps && deps.monolithIcon ? deps.monolithIcon("bolt", 14) : ""}</button>
+        <button class="icon-btn xs del" data-rpdel="${esc(p.id)}" data-storm-tip="${esc(t("btn_delete"))}">${deps && deps.monolithIcon ? deps.monolithIcon("close", 14) : ""}</button>
       </div>`);
     });
     discoveredHosts.forEach(h => {
@@ -903,10 +903,16 @@
         const p = profiles.find(x => x.id === selectedProfileId);
         if (p) {
           if ($("rpHostInput")) $("rpHostInput").value = p.ip;
-          rpQuality = p.resolution || "720p";
-          rpFps = p.fps || 60;
-          rpBitrate = p.bitrateKbps || 12000;
-          syncQualityControls();
+          let hasSavedQ = false;
+          try {
+            hasSavedQ = !!localStorage.getItem("storm_rp_quality");
+          } catch (err) { console.debug("[RemotePlay:readSavedQ]", err); }
+          if (!hasSavedQ) {
+            rpQuality = p.resolution || "720p";
+            rpFps = p.fps || 60;
+            rpBitrate = p.bitrateKbps || 12000;
+            syncQualityControls();
+          }
         }
         box.querySelectorAll("[data-rpp]").forEach(chip => {
           chip.classList.toggle("active", chip.dataset.rpp === selectedProfileId);
@@ -990,8 +996,13 @@
         else if (v === "1440p" && rpBitrate < 20000) rpBitrate = 25000;
         else if (v === "1080p" && rpBitrate < 15000) rpBitrate = 18000;
         else if (v === "720p" && rpBitrate > 18000) rpBitrate = 12000;
-        syncBitrateSlider();
+        try {
+          localStorage.setItem("storm_rp_quality", rpQuality);
+          localStorage.setItem("storm_rp_bitrate", String(rpBitrate));
+        } catch (err) { console.debug("[RemotePlay:saveQuality]", err); }
+        syncQualityControls();
         renderHud();
+        if (streamState === "streaming" && hasCurrFrame) renderGlFrame(1.0);
       });
       deps.renderDropdown("ddRpFpsWrap", [
         { value: "144", label: "144 FPS" },
@@ -1001,7 +1012,13 @@
         { value: "30", label: "30 FPS" },
       ], String(rpFps), v => {
         rpFps = Number(v) || 60;
-        if (streamState === "streaming") startInputLoop();
+        try { localStorage.setItem("storm_rp_fps", String(rpFps)); } catch (err) { console.debug("[RemotePlay:saveFps]", err); }
+        syncQualityControls();
+        if (streamState === "streaming") {
+          startInputLoop();
+          if (rpFps > 60) startFramePacer();
+          else stopFramePacer();
+        }
         renderHud();
       });
     }
@@ -1476,6 +1493,12 @@
     initialized = true;
 
     try {
+      const savedQ = localStorage.getItem("storm_rp_quality");
+      if (savedQ && Object.prototype.hasOwnProperty.call(RES_DIMS, savedQ)) rpQuality = savedQ;
+      const savedFps = Number(localStorage.getItem("storm_rp_fps"));
+      if ([30, 60, 90, 120, 144].includes(savedFps)) rpFps = savedFps;
+      const savedBr = Number(localStorage.getItem("storm_rp_bitrate"));
+      if (savedBr >= 1500 && savedBr <= 50000) rpBitrate = savedBr;
       const savedOp = Number(localStorage.getItem("storm_rp_touch_op"));
       if (savedOp >= 20 && savedOp <= 95) touchOpacity = savedOp;
       const savedSc = Number(localStorage.getItem("storm_rp_touch_sc"));
@@ -1511,6 +1534,7 @@
     };
     if ($("rngRpBitrate")) $("rngRpBitrate").oninput = e => {
       rpBitrate = Number(e.target.value) || 12000;
+      try { localStorage.setItem("storm_rp_bitrate", String(rpBitrate)); } catch (err) { console.debug("[RemotePlay:saveBitrate]", err); }
       syncBitrateSlider();
     };
     if ($("chkRpShowHud")) $("chkRpShowHud").onchange = e => {

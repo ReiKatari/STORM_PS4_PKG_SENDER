@@ -30,13 +30,15 @@ use crate::services::rutracker::extract_cloud_links;
 
 const UA: &str = cf_bypass::DEFAULT_UA;
 const CACHE_TTL: Duration = Duration::from_secs(300);
-const MAX_CATALOG_ITEMS: usize = 400;
+const MAX_CATALOG_ITEMS: usize = 2000;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PortalCatalogEntry {
     pub updated_at: i64,
     pub games: Vec<PortalGame>,
+    #[serde(default)]
+    pub next_remote_page: u32,
 }
 
 type PortalCacheKey = (String, String, u32, String);
@@ -49,8 +51,37 @@ fn detail_cache() -> &'static RwLock<HashMap<String, (Instant, PortalDetail)>> {
     DETAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+/// Strips release tags, brackets, regions, and alternate titles from RuTracker / portal titles
+/// to improve cross-portal and external cover matching.
+pub fn clean_game_title(raw: &str) -> String {
+    static BRACKET_RE: OnceLock<Regex> = OnceLock::new();
+    static PAREN_RE: OnceLock<Regex> = OnceLock::new();
+    static NOISE_RE: OnceLock<Regex> = OnceLock::new();
+    let bracket_re = BRACKET_RE.get_or_init(|| Regex::new(r"\[[^\]]*\]").unwrap());
+    let paren_re = PAREN_RE.get_or_init(|| Regex::new(r"\([^)]*\)").unwrap());
+    let noise_re = NOISE_RE.get_or_init(|| {
+        Regex::new(r"(?i)\b(?:repack|fullrus|rus|eng|multi\d*|ps4|pkg|fpkg|backport|fix|update|dlc|v\d+\.\d+(?:\.\d+)?)\b").unwrap()
+    });
+    let s = bracket_re.replace_all(raw, " ");
+    let s = paren_re.replace_all(&s, " ");
+    let parts: Vec<&str> = s.split(['/', '|']).map(|part| part.trim()).filter(|part| part.len() >= 2).collect();
+    let primary = parts
+        .iter()
+        .copied()
+        .find(|part| part.chars().any(|c| c.is_ascii_alphabetic()) && !part.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)))
+        .or_else(|| parts.first().copied())
+        .unwrap_or(s.trim());
+    let s = noise_re.replace_all(primary, " ");
+    s.trim_matches(|c: char| !c.is_alphanumeric())
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn norm_title_key(s: &str) -> String {
-    s.to_ascii_lowercase()
+    let cleaned = clean_game_title(s);
+    let src = if cleaned.len() >= 3 { cleaned.as_str() } else { s };
+    src.to_ascii_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric() || *c == ' ')
         .collect::<String>()
@@ -278,9 +309,6 @@ pub async fn sync_portal_incremental(
             parse_dlpsgame_html(&html)
         }
         "pshome" => {
-            if pshome_cookie.trim().is_empty() {
-                return Ok((0, get_cached_portal_catalog("pshome", sub_cat).0.len()));
-            }
             let base_cat = match sub_cat {
                 "games" => "https://pshome.org/for-ps4/games-pkg-ps4/",
                 "rip" => "https://pshome.org/for-ps4/igry-v-pkg-rip-dlya-ps4/",
@@ -290,12 +318,13 @@ pub async fn sync_portal_incremental(
                 "two" => "https://pshome.org/for-ps4/games-for-two-for-ps4/",
                 _ => "https://pshome.org/for-ps4/",
             };
-            let (st, html) = cf_bypass::smart_fetch_text(base_cat, &[("Cookie", pshome_cookie)], "", true, 10).await?;
+            let hdrs: Vec<(&str, &str)> = if pshome_cookie.trim().is_empty() {
+                Vec::new()
+            } else {
+                vec![("Cookie", pshome_cookie)]
+            };
+            let (st, html) = cf_bypass::smart_fetch_text(base_cat, &hdrs, "", true, 8).await?;
             if st != 200 { return Err(anyhow!("pshome HTTP {st}")); }
-            let logged_in = html.contains("action=logout") || html.contains("do=pm") || pshome_cookie.contains("dle_user_id=");
-            if !logged_in {
-                return Ok((0, get_cached_portal_catalog("pshome", sub_cat).0.len()));
-            }
             parse_pshome_html(&html)
         }
         _ => return Err(anyhow!("Unknown portal: {site}")),
@@ -453,6 +482,16 @@ fn is_rus_hint(text: &str) -> bool {
     up.contains("RUS") || up.contains("RUSSOUND") || text.contains("Рус") || text.contains("рус")
 }
 
+fn site_batch_size(site: &str) -> usize {
+    match site {
+        "catorrent" | "dlpsgame" => 36,
+        "ps4torrent" => 45,
+        "torfiles" => 28,
+        "pshome" => 32,
+        _ => 24,
+    }
+}
+
 pub async fn browse_portal_cached(
     site: &str,
     query: &str,
@@ -467,32 +506,54 @@ pub async fn browse_portal_cached(
     let q_clean = query.trim().to_string();
     let is_empty_q = q_clean.is_empty();
 
-    if site == "pshome" && pshome_cookie.trim().is_empty() {
-        return Ok((Vec::new(), true, 0, 0, false));
-    }
-
     if is_empty_q {
-        let (cached_all, updated_at) = get_cached_portal_catalog(site, sub_cat);
+        let (cached_all, updated_at, stored_next_page) = {
+            let key = catalog_key(site, sub_cat);
+            if let Ok(g) = portal_disk_cache().read() {
+                if let Some(entry) = g.get(&key) {
+                    (entry.games.clone(), entry.updated_at, entry.next_remote_page)
+                } else {
+                    (Vec::new(), 0, 0)
+                }
+            } else {
+                (Vec::new(), 0, 0)
+            }
+        };
         let win_start = ((p - 1) as usize) * ps;
         let win_end = win_start + ps;
-        if cached_all.len() >= win_end {
-            let slice = cached_all[win_start..win_end].to_vec();
+        if win_start < cached_all.len() {
+            let end = win_end.min(cached_all.len());
+            let slice = cached_all[win_start..end].to_vec();
             return Ok((slice, false, cached_all.len(), updated_at, true));
         }
-        if p == 1 && !cached_all.is_empty() {
-            let total = cached_all.len();
-            return Ok((cached_all, false, total, updated_at, true));
+
+        let remote_page = if stored_next_page > 0 {
+            stored_next_page
+        } else if cached_all.is_empty() || cached_all.len() < site_batch_size(site) {
+            1
+        } else {
+            ((cached_all.len() / site_batch_size(site)) as u32).max(1) + 1
+        };
+        let (games, needs_auth) = browse_portal(site, "", remote_page, pshome_cookie, sub_cat).await?;
+        let mut cached_total = cached_all.len();
+        let mut out_updated = updated_at;
+        if !needs_auth && !games.is_empty() {
+            let (_, tot) = merge_portal_catalog(site, sub_cat, games.clone(), remote_page == 1, cache_dir);
+            if let Ok(mut w) = portal_disk_cache().write() {
+                if let Some(entry) = w.get_mut(&catalog_key(site, sub_cat)) {
+                    entry.next_remote_page = remote_page + 1;
+                    out_updated = entry.updated_at;
+                }
+            }
+            save_portal_disk_cache(cache_dir);
+            cached_total = tot;
         }
+        return Ok((games, needs_auth, cached_total, out_updated, false));
     }
 
     let (games, needs_auth) = browse_portal(site, &q_clean, p, pshome_cookie, sub_cat).await?;
-    let mut cached_total = games.len();
-    let mut updated_at = chrono::Utc::now().timestamp();
-    if is_empty_q && !needs_auth && !games.is_empty() {
-        let (_, tot) = merge_portal_catalog(site, sub_cat, games.clone(), p == 1, cache_dir);
-        cached_total = tot;
-        updated_at = get_cached_portal_catalog(site, sub_cat).1;
-    }
+    let cached_total = games.len();
+    let updated_at = chrono::Utc::now().timestamp();
     Ok((games, needs_auth, cached_total, updated_at, false))
 }
 
@@ -1205,7 +1266,7 @@ fn parse_torfiles_html(html: &str) -> Vec<PortalGame> {
 
     let entry_re = ENTRY_RE.get_or_init(|| Regex::new(r#"(?is)<div[^>]+id="entryID(\d+)"[^>]*>(.*?)</div>\s*</div>"#).unwrap());
     let link_re = LINK_RE.get_or_init(|| Regex::new(r#"(?is)href="(/load/playstation/playstation_4/[^"]+/57-\d+-\d+-\d+)"[^>]*>(.*?)</a>"#).unwrap());
-    let img_re = IMG_RE.get_or_init(|| Regex::new(r#"src="(/_ld/\d+/[^"]+)""#).unwrap());
+    let img_re = IMG_RE.get_or_init(|| Regex::new(r#"(?:data-src|src)="((?:https://torfiles\.ru)?/_ld/\d+/[^"]+)""#).unwrap());
 
     let mut out = Vec::new();
     for cap in entry_re.captures_iter(html) {
@@ -1383,37 +1444,71 @@ pub async fn pshome_login(username: &str, password: &str) -> Result<String> {
 pub fn parse_pshome_html(html: &str) -> Vec<PortalGame> {
     static LINK_RE: OnceLock<Regex> = OnceLock::new();
     static IMG_RE: OnceLock<Regex> = OnceLock::new();
+    static ITEM_TITLE_RE: OnceLock<Regex> = OnceLock::new();
     static TITLE_RE: OnceLock<Regex> = OnceLock::new();
+    static SZ_RE: OnceLock<Regex> = OnceLock::new();
+    static SLUG_NUM_RE: OnceLock<Regex> = OnceLock::new();
 
-    let link_re = LINK_RE.get_or_init(|| Regex::new(r#"href="(https://pshome\.org/for-ps4/[^"]+\.html)""#).unwrap());
-    let img_re = IMG_RE.get_or_init(|| Regex::new(r#"(?:data-src|src)="((?:https://pshome\.org)?/uploads/posts/[^"]+)""#).unwrap());
-    let title_re = TITLE_RE.get_or_init(|| Regex::new(r#"(?is)<(?:h2|h3|div)[^>]*class="[^"]*(?:title|name)[^"]*"[^>]*>(.*?)</(?:h2|h3|div)>"#).unwrap());
+    let link_re = LINK_RE.get_or_init(|| Regex::new(r#"href=["']((?:https://pshome\.org)?/for-ps4/[^"']+\.html)["']"#).unwrap());
+    let img_re = IMG_RE.get_or_init(|| Regex::new(r#"(?:data-src|src)=["']((?:https://pshome\.org)?/uploads/posts/[^"']+)["']"#).unwrap());
+    let item_title_re = ITEM_TITLE_RE.get_or_init(|| Regex::new(r#"(?is)<a[^>]*class=["'][^"']*item-link[^"']*["'][^>]*>(.*?)</a>"#).unwrap());
+    let title_re = TITLE_RE.get_or_init(|| Regex::new(r#"(?is)<(?:h2|h3|div)[^>]*class=["'][^"']*(?:title|name)[^"']*["'][^>]*>(.*?)</(?:h2|h3|div)>"#).unwrap());
+    let sz_re = SZ_RE.get_or_init(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?\s*(?:GB|MB|ГБ|МБ))").unwrap());
+    let slug_num_re = SLUG_NUM_RE.get_or_init(|| Regex::new(r"^\d+-").unwrap());
 
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    let chunks: Vec<&str> = if html.contains("shortstory") {
+    let chunks: Vec<&str> = if html.contains(r#"class="entry entry-app""#) || html.contains("class='entry entry-app'") {
+        html.split("entry entry-app").skip(1).collect()
+    } else if html.contains("shortstory") {
         html.split("shortstory").skip(1).collect()
     } else if html.contains("<article") {
         html.split("<article").skip(1).collect()
     } else {
-        vec![html]
+        Vec::new()
     };
+
+    if chunks.is_empty() {
+        for lc in link_re.captures_iter(html).take(50) {
+            let url = abs_url("https://pshome.org", &lc[1]);
+            if !seen.insert(url.clone()) { continue; }
+            let slug = url.rsplit('/').next().unwrap_or("").trim_end_matches(".html");
+            let title = slug_num_re.replace(slug, "").replace('-', " ");
+            if title.len() < 2 || is_non_game_guide(&title) { continue; }
+            out.push(PortalGame {
+                site: "pshome".into(),
+                id: url.clone(),
+                title_id: extract_cusa(&title),
+                firmware: extract_fw(&title),
+                has_rus: true,
+                title,
+                url,
+                cover_url: String::new(),
+                size_text: String::new(),
+                region: String::new(),
+                category: "PS4".into(),
+            });
+        }
+        return out;
+    }
 
     for chunk in chunks {
         let card = &chunk[..floor_char_boundary(chunk, 3600)];
         let Some(lc) = link_re.captures(card) else { continue };
-        let url = lc[1].to_string();
+        let url = abs_url("https://pshome.org", &lc[1]);
         if !seen.insert(url.clone()) { continue; }
         let cover = img_re.captures(card).map(|c| abs_url("https://pshome.org", &c[1])).unwrap_or_default();
-        let title = title_re
+        let title = item_title_re
             .captures(card)
+            .or_else(|| title_re.captures(card))
             .map(|c| strip_tags(&c[1]))
             .filter(|t| t.len() >= 2)
             .unwrap_or_else(|| {
                 let slug = url.rsplit('/').next().unwrap_or("").trim_end_matches(".html");
-                Regex::new(r"^\d+-").unwrap().replace(slug, "").replace('-', " ")
+                slug_num_re.replace(slug, "").replace('-', " ")
             });
         if title.len() < 2 || is_non_game_guide(&title) { continue; }
+        let size_text = sz_re.captures(card).map(|c| c[1].replace(',', ".")).unwrap_or_default();
         out.push(PortalGame {
             site: "pshome".into(),
             id: url.clone(),
@@ -1423,7 +1518,7 @@ pub fn parse_pshome_html(html: &str) -> Vec<PortalGame> {
             title,
             url,
             cover_url: cover,
-            size_text: String::new(),
+            size_text,
             region: String::new(),
             category: "PS4".into(),
         });
@@ -1432,9 +1527,6 @@ pub fn parse_pshome_html(html: &str) -> Vec<PortalGame> {
 }
 
 async fn browse_pshome(query: &str, page: u32, cookie: &str, sub_cat: &str) -> Result<(Vec<PortalGame>, bool)> {
-    if cookie.trim().is_empty() {
-        return Ok((Vec::new(), true));
-    }
     let base_cat = match sub_cat {
         "games" => "https://pshome.org/for-ps4/games-pkg-ps4/",
         "rip" => "https://pshome.org/for-ps4/igry-v-pkg-rip-dlya-ps4/",
@@ -1445,29 +1537,54 @@ async fn browse_pshome(query: &str, page: u32, cookie: &str, sub_cat: &str) -> R
         _ => "https://pshome.org/for-ps4/",
     };
 
+    let hdrs: Vec<(&str, &str)> = if cookie.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![("Cookie", cookie)]
+    };
+
     let mut html_pages = Vec::new();
     if query.trim().is_empty() {
         let p1 = (page - 1) * 2 + 1;
         let p2 = p1 + 1;
         let u1 = if p1 <= 1 { base_cat.to_string() } else { format!("{base_cat}page/{p1}/") };
         let u2 = format!("{base_cat}page/{p2}/");
-        let hdrs = [("Cookie", cookie)];
         let (r1, r2) = tokio::join!(
-            cf_bypass::smart_fetch_text(&u1, &hdrs, "", true, 12),
-            cf_bypass::smart_fetch_text(&u2, &hdrs, "", true, 12),
+            cf_bypass::smart_fetch_text(&u1, &hdrs, "", true, 8),
+            cf_bypass::smart_fetch_text(&u2, &hdrs, "", true, 8),
         );
         for res in [r1, r2] {
             if let Ok((200, h)) = res { html_pages.push(h); }
         }
     } else {
-        let client = portal_client(cookie)?;
-        if let Ok(resp) = client
-            .post("https://pshome.org/index.php?do=search")
-            .form(&[("do", "search"), ("subaction", "search"), ("story", query.trim())])
-            .send()
-            .await
-        {
-            if let Ok(h) = resp.text().await { html_pages.push(h); }
+        let form_body = format!(
+            "do=search&subaction=search&story={}",
+            url::form_urlencoded::byte_serialize(query.trim().as_bytes()).collect::<String>()
+        );
+        let mut post_hdrs = vec![
+            ("Referer", "https://pshome.org/for-ps4/"),
+            ("Content-Type", "application/x-www-form-urlencoded"),
+            ("Accept-Encoding", "gzip"),
+        ];
+        if !cookie.trim().is_empty() {
+            post_hdrs.push(("Cookie", cookie));
+        }
+        for mode in [cf_bypass::TlsSplitMode::Tcp2Byte, cf_bypass::TlsSplitMode::TlsRecordSniSplit] {
+            if let Ok(resp) = cf_bypass::cf_https_request(
+                "POST",
+                "pshome.org",
+                "/index.php?do=search",
+                &post_hdrs,
+                form_body.as_bytes(),
+                mode,
+                8,
+                true,
+            ).await {
+                if resp.status == 200 && !resp.body.is_empty() {
+                    html_pages.push(String::from_utf8_lossy(&resp.body).into_owned());
+                    break;
+                }
+            }
         }
     }
 
@@ -1475,42 +1592,39 @@ async fn browse_pshome(query: &str, page: u32, cookie: &str, sub_cat: &str) -> R
         return Err(anyhow!("portal_unreachable"));
     }
 
-    let first_html = &html_pages[0];
-    let logged_in = first_html.contains("action=logout") || first_html.contains("do=pm") || cookie.contains("dle_user_id=");
-    if !logged_in {
-        return Ok((Vec::new(), true));
-    }
-
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for h in html_pages {
-        for g in parse_pshome_html(&h) {
+    for h in &html_pages {
+        for g in parse_pshome_html(h) {
             if seen.insert(g.url.clone()) { out.push(g); }
+        }
+    }
+    if out.is_empty() && cookie.trim().is_empty() {
+        let first = &html_pages[0];
+        if first.contains("name=\"login_name\"") || first.contains("login_password") {
+            return Ok((Vec::new(), true));
         }
     }
     Ok((out, false))
 }
 
 async fn detail_pshome(url: &str, cookie: &str) -> Result<PortalDetail> {
-    if cookie.trim().is_empty() {
-        return Ok(PortalDetail {
-            site: "pshome".into(), title: String::new(), url: url.into(),
-            cover_url: String::new(), description: String::new(), title_id: String::new(),
-            region: String::new(), firmware: String::new(), languages: String::new(),
-            size_text: String::new(), links: Vec::new(), needs_auth: true, needs_browser_check: false,
-        });
+    let mut hdrs = vec![("Referer", "https://pshome.org/for-ps4/")];
+    if !cookie.trim().is_empty() {
+        hdrs.push(("Cookie", cookie));
     }
     let (_, html) = cf_bypass::smart_fetch_text(
         url,
-        &[("Cookie", cookie), ("Referer", "https://pshome.org/for-ps4/")],
+        &hdrs,
         "",
         true,
-        12,
+        10,
     ).await?;
     let h1 = Regex::new(r"(?is)<h1[^>]*>(.*?)</h1>")?.captures(&html).map(|c| strip_tags(&c[1])).unwrap_or_default();
     let cover = Regex::new(r#"(?:data-src|src)="((?:https://pshome\.org)?/uploads/posts/[^"]+)""#)?
         .captures(&html).map(|c| abs_url("https://pshome.org", &c[1])).unwrap_or_default();
     let (links, needs_browser) = extract_structured_portal_links(&html, "https://pshome.org", "pshome.org");
+    let needs_auth = links.is_empty() && cookie.trim().is_empty();
     Ok(PortalDetail {
         site: "pshome".into(),
         title_id: extract_cusa(&html),
@@ -1523,7 +1637,7 @@ async fn detail_pshome(url: &str, cookie: &str) -> Result<PortalDetail> {
         languages: String::new(),
         size_text: String::new(),
         links,
-        needs_auth: false,
+        needs_auth,
         needs_browser_check: needs_browser,
     })
 }
@@ -1536,7 +1650,9 @@ pub fn parse_dlpsgame_html(html: &str) -> Vec<PortalGame> {
     let lt_re = LINK_TITLE_RE.get_or_init(|| {
         Regex::new(r#"(?is)<h2[^>]*class=["'][^"']*(?:post-title|entry-title)[^"']*["'][^>]*>\s*<a[^>]+href=["'](https://dlpsgame\.com/[^"']+)["'][^>]*>(.*?)</a>"#).unwrap()
     });
-    let img_re = IMG_RE.get_or_init(|| Regex::new(r#"(?is)<img[^>]+src=["'](https?://[^"']+)["']"#).unwrap());
+    let img_re = IMG_RE.get_or_init(|| {
+        Regex::new(r#"(?is)<img[^>]+(?:data-lazy-src|data-src|src)=["'](https?://[^"']+)["']"#).unwrap()
+    });
 
     let mut out = Vec::new();
     for block in html.split(r#"class="post bar hentry""#).skip(1) {
@@ -1546,18 +1662,22 @@ pub fn parse_dlpsgame_html(html: &str) -> Vec<PortalGame> {
         let url = lt[1].to_string();
         let title = strip_tags(&lt[2]);
         if title.len() < 2 || is_non_game_guide(&title) { continue; }
-        let cover = img_re.captures(card).map(|c| c[1].to_string()).unwrap_or_default();
+        let cover = img_re
+            .captures_iter(card)
+            .map(|c| c[1].to_string())
+            .find(|u| !u.starts_with("data:image/"))
+            .unwrap_or_default();
         out.push(PortalGame {
             site: "dlpsgame".into(),
             id: url.clone(),
+            title_id: extract_cusa(&title),
+            firmware: extract_fw(&title),
+            has_rus: is_rus_hint(&title),
             title,
             url,
             cover_url: cover,
             size_text: String::new(),
-            firmware: String::new(),
-            title_id: String::new(),
             region: String::new(),
-            has_rus: false,
             category: "PS4".into(),
         });
     }

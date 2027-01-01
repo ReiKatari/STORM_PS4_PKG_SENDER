@@ -91,13 +91,13 @@ fn img_fail_cache() -> &'static RwLock<HashMap<String, Instant>> {
 }
 
 fn img_proxy_sem() -> &'static Semaphore {
-    IMG_PROXY_SEM.get_or_init(|| Semaphore::new(8))
+    IMG_PROXY_SEM.get_or_init(|| Semaphore::new(16))
 }
 
 fn is_img_failed_cached(key: &str) -> bool {
     if let Ok(g) = img_fail_cache().read() {
         if let Some(ts) = g.get(key) {
-            return ts.elapsed() < Duration::from_secs(600);
+            return ts.elapsed() < Duration::from_secs(60);
         }
     }
     false
@@ -106,7 +106,7 @@ fn is_img_failed_cached(key: &str) -> bool {
 fn mark_img_failed(key: String) {
     if let Ok(mut w) = img_fail_cache().write() {
         if w.len() > 2000 {
-            w.retain(|_, ts| ts.elapsed() < Duration::from_secs(600));
+            w.retain(|_, ts| ts.elapsed() < Duration::from_secs(60));
             if w.len() > 2000 {
                 let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(k, _)| k.clone());
                 if let Some(k) = oldest { w.remove(&k); }
@@ -240,7 +240,9 @@ fn is_known_portal_host(host: &str) -> bool {
         "dlpsgame.com", "catorrent.net", "ps4torrent.net", "torfiles.ru",
         "pshome.org", "orbispatches.com", "playstation.net", "playstation.com",
         "rutracker.org", "superpsx.com", "stormgamesworld.ru", "github.com",
-        "githubusercontent.com",
+        "githubusercontent.com", "wp.com", "blogspot.com", "googleusercontent.com",
+        "steamstatic.com", "akamaihd.net", "imgur.com", "ibb.co",
+        "fastpic.org", "fastpic.ru",
     ];
     KNOWN.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
@@ -546,19 +548,51 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
     if !cookie.trim().is_empty() && site_matches_host(site, u) {
         extra.push(("Cookie", cookie.trim()));
     }
-    if let Ok(Ok((200, bytes))) = tokio::time::timeout(
-        Duration::from_millis(4500),
-        cf_bypass::smart_fetch_bytes(u, &extra, "", true, 4),
-    ).await {
-        if let Some(ct) = detect_image_mime(&bytes) {
-            if let Some(cf) = cache_file {
-                let cf_owned = cf.to_path_buf();
-                let bytes_clone = bytes.clone();
+    let save_and_return = |bytes: Vec<u8>| -> Option<(&'static str, Vec<u8>)> {
+        let ct = detect_image_mime(&bytes)?;
+        if let Some(cf) = cache_file {
+            let cf_owned = cf.to_path_buf();
+            let bytes_clone = bytes.clone();
+            tokio::spawn(async move {
                 let _ = tokio::task::spawn_blocking(move || {
                     let _ = crate::storage::atomic_write(&cf_owned, &bytes_clone);
                 }).await;
+            });
+        }
+        Some((ct, bytes))
+    };
+
+    // Cloudflare-hosted cover images > 16-24 KB stall on single-stream GET under ISP TSPU;
+    // Range-stitched 10 KB chunks complete in ~0.2-0.4s.
+    if let Ok(parsed) = url::Url::parse(u) {
+        if parsed.scheme() == "https" {
+            if let Some(host) = parsed.host_str() {
+                if cf_bypass::is_cf_edge_preferred_host(host) {
+                    let mut path_q = parsed.path().to_string();
+                    if path_q.is_empty() { path_q.push('/'); }
+                    if let Some(q) = parsed.query() {
+                        path_q.push('?');
+                        path_q.push_str(q);
+                    }
+                    if let Ok(Ok(bytes)) = tokio::time::timeout(
+                        Duration::from_millis(6000),
+                        cf_bypass::cf_https_get_range_stitched_with_headers(host, &path_q, &extra, 10_240),
+                    ).await {
+                        if let Some(res) = save_and_return(bytes) {
+                            return Some(res);
+                        }
+                    }
+                }
             }
-            return Some((ct, bytes));
+        }
+    }
+
+    if let Ok(Ok((200, bytes))) = tokio::time::timeout(
+        Duration::from_millis(8000),
+        cf_bypass::smart_fetch_bytes(u, &extra, "", true, 6),
+    ).await {
+        if let Some(res) = save_and_return(bytes) {
+            return Some(res);
         }
     }
     mark_img_failed(u.to_string());
@@ -638,12 +672,10 @@ async fn handle_title_cover(State(st): State<WebState>, hdrs: HeaderMap, Query(q
     }
     if let Some(cover_url) = portals::lookup_cached_cover_url(&tid, title) {
         if !is_ssrf_blocked_async(&cover_url).await {
-            let site_hint = if cover_url.contains("dlpsgame") { "dlpsgame" }
-                else if cover_url.contains("catorrent") { "catorrent" }
-                else if cover_url.contains("ps4torrent") { "ps4torrent" }
-                else if cover_url.contains("torfiles") { "torfiles" }
-                else if cover_url.contains("pshome") { "pshome" }
-                else { "" };
+            let site_hint = ["dlpsgame", "catorrent", "ps4torrent", "torfiles", "pshome"]
+                .into_iter()
+                .find(|s| site_matches_host(s, &cover_url))
+                .unwrap_or("");
             let cookie = {
                 let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
                 g.as_ref()
@@ -659,8 +691,20 @@ async fn handle_title_cover(State(st): State<WebState>, hdrs: HeaderMap, Query(q
     if valid_tid {
         if let Ok(_permit) = img_proxy_sem().acquire().await {
             if let Ok(Some(bytes)) = tokio::time::timeout(
-                Duration::from_millis(4500),
+                Duration::from_millis(7000),
                 pkg::fetch_online_cover_png(&tid, &cdir),
+            ).await {
+                if let Some(ct) = detect_image_mime(&bytes) {
+                    return img_cached_resp(ct, bytes);
+                }
+            }
+        }
+    }
+    if !title.is_empty() {
+        if let Ok(_permit) = img_proxy_sem().acquire().await {
+            if let Ok(Some(bytes)) = tokio::time::timeout(
+                Duration::from_millis(5000),
+                pkg::fetch_steam_cover_by_title(title, &rt_cache),
             ).await {
                 if let Some(ct) = detect_image_mime(&bytes) {
                     return img_cached_resp(ct, bytes);

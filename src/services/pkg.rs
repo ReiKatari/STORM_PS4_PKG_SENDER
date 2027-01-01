@@ -1118,11 +1118,42 @@ pub fn build_sony_tmdb_url(title_id: &str) -> Option<String> {
     Some(format!("https://tmdb.np.dl.playstation.net/tmdb2/{np_id}_{hash}/{np_id}.json"))
 }
 
+async fn read_body_capped(mut resp: reqwest::Response, max_bytes: usize) -> Option<Vec<u8>> {
+    if let Some(cl) = resp.content_length() {
+        if cl as usize > max_bytes {
+            return None;
+        }
+    }
+    let mut out = Vec::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                if out.len().saturating_add(chunk.len()) > max_bytes {
+                    return None;
+                }
+                out.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(_) => return None,
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+fn is_allowed_steam_image_url(u: &str) -> bool {
+    let Ok(p) = url::Url::parse(u) else { return false; };
+    if p.scheme() != "https" { return false; }
+    let Some(h) = p.host_str().map(|s| s.to_ascii_lowercase()) else { return false; };
+    h == "steamstatic.com" || h.ends_with(".steamstatic.com")
+        || h == "steampowered.com" || h.ends_with(".steampowered.com")
+        || h == "akamaihd.net" || h.ends_with(".akamaihd.net")
+}
+
 /// Fetch official Sony PS4 TMDB2 game title and 512x512 icon URL for a `CUSAxxxxx` Title ID.
 /// Cached in memory and under `{cache_dir}/tmdb_meta/{TID}.json`.
 pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> Option<SonyTmdbInfo> {
     use std::collections::HashMap;
-    use std::sync::{OnceLock, RwLock};
+    use std::sync::{Arc, OnceLock, RwLock};
     use std::time::Duration;
 
     static TMDB_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -1150,6 +1181,8 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
     let client = TMDB_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent("Mozilla/5.0 (PlayStation 4)")
+            .redirect(crate::web::ssrf_redirect_policy())
+            .dns_resolver(Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
             .pool_max_idle_per_host(12)
             .tcp_nodelay(true)
             .connect_timeout(Duration::from_secs(3))
@@ -1162,7 +1195,8 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
         if let Ok(mut w) = mem.write() { w.insert(tid, None); }
         return None;
     }
-    let val: serde_json::Value = resp.json().await.ok()?;
+    let raw_json = read_body_capped(resp, 512 * 1024).await?;
+    let val: serde_json::Value = serde_json::from_slice(&raw_json).ok()?;
     let names = val.get("names").and_then(|v| v.as_array());
     let name = names
         .and_then(|arr| {
@@ -1189,7 +1223,7 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
     let info = SonyTmdbInfo { title_id: tid.clone(), name, icon_url };
     if let Some(ref dp) = disk_path {
         if let Some(par) = dp.parent() { let _ = std::fs::create_dir_all(par); }
-        if let Ok(s) = serde_json::to_string(&info) { let _ = std::fs::write(dp, s); }
+        if let Ok(s) = serde_json::to_string(&info) { let _ = crate::storage::atomic_write(dp, s.as_bytes()); }
     }
     if let Ok(mut w) = mem.write() { w.insert(tid, Some(info.clone())); }
     Some(info)
@@ -1217,7 +1251,7 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
     }
     if let Ok(g) = fail_cache.read() {
         if let Some(ts) = g.get(&tid) {
-            if ts.elapsed() < Duration::from_secs(600) {
+            if ts.elapsed() < Duration::from_secs(120) {
                 return None;
             }
         }
@@ -1225,26 +1259,20 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
     let client = COVER_HTTP_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            .redirect(crate::web::ssrf_redirect_policy())
+            .dns_resolver(std::sync::Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
             .pool_max_idle_per_host(8)
             .pool_idle_timeout(Duration::from_secs(90))
             .tcp_nodelay(true)
             .connect_timeout(Duration::from_secs(3))
-            .timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(4))
             .build()
             .unwrap_or_default()
     });
-    let page_url = format!("https://orbispatches.com/{tid}");
-    let html = match client.get(&page_url).send().await {
-        Ok(resp) if resp.status().is_success() => resp.text().await.unwrap_or_default(),
-        _ => crate::services::cf_bypass::smart_fetch_text(&page_url, &[], "", true, 5)
-            .await
-            .map(|(_, t)| t)
-            .unwrap_or_default(),
-    };
     let record_fail = |tid: String| {
         if let Ok(mut w) = fail_cache.write() {
             if w.len() >= 1000 {
-                w.retain(|_, ts| ts.elapsed() < Duration::from_secs(600));
+                w.retain(|_, ts| ts.elapsed() < Duration::from_secs(120));
                 if w.len() >= 1000 {
                     let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(k, _)| k.clone());
                     if let Some(k) = oldest { w.remove(&k); }
@@ -1253,6 +1281,44 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
             w.insert(tid, Instant::now());
         }
     };
+
+    // Source #1: Official Sony PS4 TMDB2 CDN (~150ms, zero Cloudflare!)
+    if let Some(info) = fetch_sony_tmdb_info(&tid, Some(cache_dir)).await {
+        let icon_url = info.icon_url.trim();
+        if icon_url.starts_with("https://") || icon_url.starts_with("http://") {
+            let mut candidates = Vec::with_capacity(2);
+            if let Some(rest) = icon_url.strip_prefix("http://") {
+                candidates.push(format!("https://{rest}"));
+            }
+            if icon_url.starts_with("https://") {
+                candidates.push(icon_url.to_string());
+            }
+            for cand in candidates {
+                if crate::web::is_ssrf_blocked_async(&cand).await {
+                    continue;
+                }
+                if let Ok(resp) = client.get(&cand).send().await {
+                    if resp.status().is_success() {
+                        if let Some(bytes) = read_body_capped(resp, 4 * 1024 * 1024).await {
+                            let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+                            if bytes.len() >= 1024 && (is_valid_img_magic(&bytes) || is_webp) {
+                                let _ = std::fs::create_dir_all(cache_dir);
+                                let _ = crate::storage::atomic_write(&cache_path, &bytes);
+                                return Some(bytes);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Source #2: OrbisPatches fallback via CF edge bypass (never stall 5s on direct!)
+    let page_url = format!("https://orbispatches.com/{tid}");
+    let html = crate::services::cf_bypass::smart_fetch_text(&page_url, &[], "", true, 5)
+        .await
+        .map(|(_, t)| t)
+        .unwrap_or_default();
     if html.is_empty() {
         record_fail(tid);
         return None;
@@ -1269,21 +1335,127 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
         record_fail(tid);
         return None;
     };
-    let bytes = match client.get(&img_url).send().await {
-        Ok(resp) if resp.status().is_success() => resp.bytes().await.map(|b| b.to_vec()).unwrap_or_default(),
-        _ => crate::services::cf_bypass::smart_fetch_bytes(&img_url, &[], "", true, 5)
-            .await
-            .map(|(_, b)| b)
-            .unwrap_or_default(),
-    };
+    if crate::web::is_ssrf_blocked_async(&img_url).await {
+        record_fail(tid);
+        return None;
+    }
+    let bytes = crate::services::cf_bypass::smart_fetch_bytes(&img_url, &[], "", true, 6)
+        .await
+        .map(|(_, b)| b)
+        .unwrap_or_default();
     let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
     if bytes.len() < 1024 || (!is_valid_img_magic(&bytes) && !is_webp) {
         record_fail(tid);
         return None;
     }
     let _ = std::fs::create_dir_all(cache_dir);
-    let _ = std::fs::write(&cache_path, &bytes);
+    let _ = crate::storage::atomic_write(&cache_path, &bytes);
     Some(bytes)
+}
+
+/// Fast non-Cloudflare cover fallback for RuTracker titles without a CUSA ID via Steam Store Search API.
+pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Option<Vec<u8>> {
+    use std::collections::HashMap;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::{Duration, Instant};
+
+    static STEAM_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static STEAM_FAIL_CACHE: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
+
+    let clean = crate::services::portals::clean_game_title(title);
+    if clean.len() < 3 {
+        return None;
+    }
+    let key = clean.to_ascii_lowercase();
+    let fail_cache = STEAM_FAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(g) = fail_cache.read() {
+        if let Some(ts) = g.get(&key) {
+            if ts.elapsed() < Duration::from_secs(120) {
+                return None;
+            }
+        }
+    }
+    let record_fail = |k: String| {
+        if let Ok(mut w) = fail_cache.write() {
+            if w.len() >= 1500 {
+                w.retain(|_, ts| ts.elapsed() < Duration::from_secs(120));
+                if w.len() >= 1500 {
+                    let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(x, _)| x.clone());
+                    if let Some(x) = oldest { w.remove(&x); }
+                }
+            }
+            w.insert(k, Instant::now());
+        }
+    };
+
+    let client = STEAM_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            .redirect(crate::web::ssrf_redirect_policy())
+            .dns_resolver(std::sync::Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(2))
+            .timeout(Duration::from_millis(3500))
+            .build()
+            .unwrap_or_default()
+    });
+    let enc: String = url::form_urlencoded::byte_serialize(clean.as_bytes()).collect();
+    let search_url = format!("https://store.steampowered.com/api/storesearch/?term={enc}&l=english&cc=US");
+    let resp = match client.get(&search_url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        _ => {
+            record_fail(key);
+            return None;
+        }
+    };
+    let raw_json = match read_body_capped(resp, 512 * 1024).await {
+        Some(b) => b,
+        None => {
+            record_fail(key);
+            return None;
+        }
+    };
+    let val: serde_json::Value = match serde_json::from_slice(&raw_json) {
+        Ok(v) => v,
+        Err(_) => {
+            record_fail(key);
+            return None;
+        }
+    };
+    let Some(first) = val.get("items").and_then(|v| v.as_array()).and_then(|a| a.first()) else {
+        record_fail(key);
+        return None;
+    };
+    let mut img_urls = Vec::with_capacity(2);
+    if let Some(app_id) = first.get("id").and_then(|v| v.as_u64()) {
+        img_urls.push(format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app_id}/library_600x900.jpg"));
+    }
+    if let Some(tiny) = first.get("tiny_image").and_then(|v| v.as_str()).filter(|s| is_allowed_steam_image_url(s)) {
+        img_urls.push(tiny.to_string());
+    }
+    for img_url in img_urls {
+        if !is_allowed_steam_image_url(&img_url) || crate::web::is_ssrf_blocked_async(&img_url).await {
+            continue;
+        }
+        if let Ok(r) = client.get(&img_url).send().await {
+            if r.status().is_success() {
+                if let Some(bytes) = read_body_capped(r, 4 * 1024 * 1024).await {
+                    let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+                    if bytes.len() >= 1024 && (is_valid_img_magic(&bytes) || is_webp) {
+                        if let Some(par) = cache_path.parent() {
+                            let _ = std::fs::create_dir_all(par);
+                        }
+                        let _ = crate::storage::atomic_write(cache_path, &bytes);
+                        return Some(bytes);
+                    }
+                }
+            }
+        }
+    }
+    record_fail(key);
+    None
 }
 
 /// Mode 1: Fast In-Place FPKG internal name patch (< 50 ms!).

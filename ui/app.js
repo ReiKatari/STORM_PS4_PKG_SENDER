@@ -231,27 +231,36 @@
     { key: "actions", i18n: "col_actions", w: "178px" },
   ];
 
+  function activeIconPack() {
+    return normalizeIconPack((state.settings && state.settings.iconPack) || "studio_3d");
+  }
+  function monolithIcon(key, size = 16, onAccent = false) {
+    if (window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
+      return window.StormPrismIcons.render(key, size, activeIconPack(), !!onAccent);
+    }
+    return "";
+  }
   const SVG = {
-    play: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><polygon points="7.5 5 18.5 12 7.5 19 7.5 5" fill="var(--ico-emerald)" fill-opacity="0.32" stroke="var(--ico-emerald)" stroke-width="2" stroke-linejoin="round"/></svg>',
-    pause: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><rect x="6" y="4" width="4" height="16" rx="1" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)" stroke-width="1.9"/><rect x="14" y="4" width="4" height="16" rx="1" fill="var(--ico-orange)" fill-opacity="0.32" stroke="var(--ico-orange)" stroke-width="1.9"/></svg>',
-    stop: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="1.8" fill="var(--ico-rose)" fill-opacity="0.30" stroke="var(--ico-rose)" stroke-width="2"/></svg>',
-    info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" fill="var(--ico-sky)" fill-opacity="0.20" stroke="var(--ico-sky)"/><line x1="12" y1="11.5" x2="12" y2="16.5" stroke="var(--ico-cyan)"/><circle cx="12" cy="8" r="1.1" fill="var(--ico-violet)" stroke="none"/></svg>',
-    edit: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="13" y1="19.5" x2="20" y2="19.5" stroke="var(--ico-sky)"/><path d="M16.5 4.5a2.12 2.12 0 0 1 3 3L8.5 18.5l-4 1 1-4L16.5 4.5z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/></svg>',
-    more: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="none"><circle cx="5.5" cy="12" r="2" fill="var(--ico-sky)" stroke="none"/><circle cx="12" cy="12" r="2" fill="var(--ico-violet)" stroke="none"/><circle cx="18.5" cy="12" r="2" fill="var(--ico-cyan)" stroke="none"/></svg>',
-    x: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>',
-    chev: '<svg class="storm-ico" viewBox="0 0 24 24" style="width:12px;height:12px" fill="none"><polyline points="9 18 15 12 9 6" stroke="var(--ico-cyan)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    chevUp: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>',
-    chevDown: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" stroke="var(--ico-amber)"/></svg>',
-    dl: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" stroke="var(--ico-emerald)"/><path d="M7 10l5 5 5-5" stroke="var(--ico-emerald)"/><path d="M5 21h14" stroke="var(--ico-cyan)"/></svg>',
-    folder: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M2 8.5h20" stroke="var(--ico-orange)"/></svg>',
-    trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6h14z" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M9 6V3.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V6" stroke="var(--ico-orange)"/></svg>',
-    file: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" fill="var(--ico-sky)" fill-opacity="0.22" stroke="var(--ico-sky)"/><polyline points="14 2 14 8 20 8" stroke="var(--ico-cyan)"/></svg>',
-    pkg: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z" fill="var(--ico-violet)" fill-opacity="0.28" stroke="var(--ico-violet)"/><path d="M2 12l10 5 10-5" stroke="var(--ico-cyan)"/><path d="M2 17l10 5 10-5" stroke="var(--ico-emerald)"/></svg>',
-    arrowRight: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12" stroke="var(--ico-cyan)"/><polyline points="12 5 19 12 12 19" stroke="var(--ico-emerald)"/></svg>',
-    arrowLeft: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12" stroke="var(--ico-sky)"/><polyline points="12 19 5 12 12 5" stroke="var(--ico-violet)"/></svg>',
-    ext: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" stroke="var(--ico-sky)"/><polyline points="15 3 21 3 21 9" stroke="var(--ico-cyan)"/><line x1="10" y1="14" x2="21" y2="3" stroke="var(--ico-violet)"/></svg>',
-    bolt: '<svg class="storm-ico" data-solid-btn-icon="1" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="#ffffff" fill-opacity="0.22" stroke="#ffffff"/></svg>',
-    menu: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6" stroke="var(--ico-violet)"/><line x1="3" y1="12" x2="21" y2="12" stroke="var(--ico-cyan)"/><line x1="3" y1="18" x2="21" y2="18" stroke="var(--ico-sky)"/></svg>',
+    get play() { return monolithIcon("play", 16); },
+    get pause() { return monolithIcon("pause", 16); },
+    get stop() { return monolithIcon("stop", 16); },
+    get info() { return monolithIcon("info", 16); },
+    get edit() { return monolithIcon("edit", 16); },
+    get more() { return monolithIcon("more", 16); },
+    get x() { return monolithIcon("close", 14); },
+    get chev() { return monolithIcon("chevRight", 12); },
+    get chevUp() { return monolithIcon("chevUp", 16); },
+    get chevDown() { return monolithIcon("chevDown", 16); },
+    get dl() { return monolithIcon("download", 16); },
+    get folder() { return monolithIcon("folder", 16); },
+    get trash() { return monolithIcon("trash", 16); },
+    get file() { return monolithIcon("file", 16); },
+    get pkg() { return monolithIcon("pkg", 16); },
+    get arrowRight() { return monolithIcon("arrowRight", 16); },
+    get arrowLeft() { return monolithIcon("arrowLeft", 16); },
+    get ext() { return monolithIcon("ext", 14); },
+    get bolt() { return monolithIcon("bolt", 14, true); },
+    get menu() { return monolithIcon("menu", 16); },
   };
 
   // Interactive guard + unified double-click / mobile double-tap helper with 450ms debounce
@@ -1169,9 +1178,10 @@
     const lblIconSvg = lblEl ? lblEl.querySelector("svg") : null;
     const ico = iconHtml || (lblIconSvg ? lblIconSvg.outerHTML : "");
     const resolvedTitle = title || (lblEl ? lblEl.textContent.trim() : "");
-    const cur = options.find(o => o.value === currentVal) || options[0] || { value: "", label: "-" };
+    let activeVal = currentVal;
+    const cur = options.find(o => o.value === activeVal) || options[0] || { value: "", label: "-" };
     const curIco = cur.iconHtml || ico;
-    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-left">${curIco}<span class="ss-trig-label">${esc(cur.label)}</span></span><svg class="ss-chev" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>`;
+    wrap.innerHTML = `<button type="button" class="storm-select-trigger"><span class="ss-trig-left">${curIco}<span class="ss-trig-label">${esc(cur.label)}</span></span><span class="ss-chev monolith-ico-slot">${monolithIcon("chevDown", 14)}</span></button>`;
     const btn = wrap.querySelector(".storm-select-trigger");
     btn.onclick = e => {
       e.stopPropagation();
@@ -1191,10 +1201,17 @@
       options.forEach(opt => {
         const item = document.createElement("button");
         item.type = "button";
-        item.className = `ss-item ${opt.value === currentVal ? "selected" : ""}`;
+        item.className = `ss-item ${opt.value === activeVal ? "selected" : ""}`;
         item.innerHTML = `<span class="ss-mark"></span>${opt.iconHtml || ""}<span>${esc(opt.label)}</span>`;
         item.onclick = ev => {
           ev.stopPropagation();
+          activeVal = opt.value;
+          const lblSpan = btn.querySelector(".ss-trig-label");
+          if (lblSpan) lblSpan.textContent = opt.label;
+          const leftEl = btn.querySelector(".ss-trig-left");
+          if (leftEl && (opt.iconHtml || ico)) {
+            leftEl.innerHTML = `${opt.iconHtml || ico}<span class="ss-trig-label">${esc(opt.label)}</span>`;
+          }
           closeDropdownPortal();
           onChange(opt.value);
         };
@@ -1476,10 +1493,16 @@
         console.debug("[App:androidSystemUi]", err);
       }
     }
+    if (window.StormPrismIcons && typeof window.StormPrismIcons.hydrateDom === "function") {
+      window.StormPrismIcons.hydrateDom(document, iconPack);
+    }
     updateAppearancePreview(null);
     renderSidebar();
     renderMobileBottomNav();
     renderFooter();
+    if (activePage === "sender") renderQueue();
+    if (activePage === "rutracker") renderRuTrackerPage();
+    if (activePage === "portals" && activePortal !== "fpkgi" && portalGamesBuffer.length) renderPortalBufferPage();
     if (activePage === "console") renderConsoleDiagStrip();
     if (activePage === "guide" && window.StormGuide) {
       window.StormGuide.render($("guideShell"), activeLang, startTour);
@@ -1560,7 +1583,7 @@
           <span class="svc-pill ${con && con.payloadActive ? "on" : ""}">9090</span>
         </div>
         <div class="ssc-actions">
-          <button class="btn xs primary" id="sscFind"><svg class="storm-ico" data-platform-icon="ps4" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:13px;height:13px;flex-shrink:0"><polygon points="5,8 20,5 19,11 4,14" fill="var(--ico-cyan)" fill-opacity="0.38"/><polygon points="4,15 19,12 18,17 3,20" fill="var(--ico-sky)" fill-opacity="0.28"/><line x1="7" y1="10.5" x2="17" y2="8.5" stroke="var(--ico-cyan)"/></svg><span>${esc(t("discover_ps4"))}</span></button>
+          <button class="btn xs primary" id="sscFind">${monolithIcon("ps4", 14)}<span>${esc(t("discover_ps4"))}</span></button>
           <button class="btn xs" id="sscEdit">${esc(t("configure_ps4"))}</button>
         </div>
       </div>
@@ -3381,7 +3404,8 @@
   }
 
   async function goToPortalUiPage(targetPage) {
-    const seq = portalLoadSeq;
+    if (portalLoading) return;
+    const seq = ++portalLoadSeq;
     const callSite = activePortal;
     const pageSize = getPortalPageSize();
     const p = Math.max(1, Number(targetPage || 1));
@@ -3390,44 +3414,51 @@
     const needCount = p * pageSize;
     if (portalGamesBuffer.length < needCount && portalHasMore) {
       portalLoading = true;
-      if (!portalGamesBuffer.length) {
-        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
-      }
-      renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, portalHasMore, np => goToPortalUiPage(np), true, pageSize);
-      let fetches = 0;
-      while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 6) {
-        const r = await ipc("portal_browse", { site: callSite, query: q, page: portalRemotePage, pageSize, subCat: callSite === "pshome" ? pshomeSubCat : "" });
-        if (seq !== portalLoadSeq || activePortal !== callSite) return;
-        fetches++;
-        if (!r.ok) {
-          portalLoading = false;
-          if (!portalGamesBuffer.length) {
-            grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`;
-          }
-          renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, false, np => goToPortalUiPage(np), false, pageSize);
-          return;
+      try {
+        if (!portalGamesBuffer.length) {
+          grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("msg_loading_portal"))}</div>`;
         }
-        if (r.data.needsAuth) {
-          portalLoading = false;
-          portalHasMore = false;
-          grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("auth_title"))}</div>`;
-          showPshomeAuthModal();
-          return;
-        }
-        const batch = r.data.games || [];
-        let added = 0;
-        batch.forEach(g => {
-          const key = g.url || `${g.site}:${g.id}:${g.title}`;
-          if (!portalSeenUrls.has(key)) {
-            portalSeenUrls.add(key);
-            portalGamesBuffer.push(g);
-            added++;
+        renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, portalHasMore, np => goToPortalUiPage(np), true, pageSize);
+        let fetches = 0;
+        let staleRemoteBatches = 0;
+        while (portalGamesBuffer.length < needCount && portalHasMore && fetches < 8) {
+          const r = await ipc("portal_browse", { site: callSite, query: q, page: portalRemotePage, pageSize, subCat: callSite === "pshome" ? pshomeSubCat : "" });
+          if (seq !== portalLoadSeq || activePortal !== callSite) return;
+          fetches++;
+          if (!r.ok) {
+            if (!portalGamesBuffer.length) {
+              grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(localizeError(r.error))}</div>`;
+            }
+            renderPaginationBar("portalPaginationBar", portalUiPage, Math.max(1, Math.ceil(portalGamesBuffer.length / pageSize)), portalGamesBuffer.length, false, np => goToPortalUiPage(np), false, pageSize);
+            return;
           }
-        });
-        portalRemotePage++;
-        if (!batch.length || added === 0) portalHasMore = false;
+          if (r.data.needsAuth) {
+            portalHasMore = false;
+            grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${esc(t("auth_title"))}</div>`;
+            showPshomeAuthModal();
+            return;
+          }
+          const batch = r.data.games || [];
+          let added = 0;
+          batch.forEach(g => {
+            const key = g.url || `${g.site}:${g.id}:${g.title}`;
+            if (!portalSeenUrls.has(key)) {
+              portalSeenUrls.add(key);
+              portalGamesBuffer.push(g);
+              added++;
+            }
+          });
+          portalRemotePage++;
+          if (added > 0) {
+            staleRemoteBatches = 0;
+          } else if (!r.data.fromCache) {
+            staleRemoteBatches++;
+          }
+          if (!batch.length || staleRemoteBatches >= 3) portalHasMore = false;
+        }
+      } finally {
+        if (seq === portalLoadSeq) portalLoading = false;
       }
-      portalLoading = false;
     }
     if (seq !== portalLoadSeq || activePortal !== callSite) return;
     portalUiPage = p;
@@ -5383,22 +5414,22 @@
   // Universal 13-theme right-click context menu engine using flat multicolor var(--ico-*) SVGs
   const StormContextMenu = (function () {
     const ICONS = {
-      copy: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.22"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="var(--ico-cyan)"/></svg>',
-      paste: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
-      selectAll: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><path d="M8 12h8M12 8v8" stroke="var(--ico-indigo)"/></svg>',
-      refresh: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" stroke="var(--ico-sky)"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
-      theme: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.22"/><circle cx="13.5" cy="6.5" r="1" fill="var(--ico-pink)" stroke="none"/><circle cx="8.5" cy="7.5" r="1" fill="var(--ico-amber)" stroke="none"/><circle cx="6.5" cy="12.5" r="1" fill="var(--ico-emerald)" stroke="none"/></svg>',
-      settings: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-cyan)" fill="var(--ico-cyan)" fill-opacity="0.26"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.18"/></svg>',
-      hotkeys: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" stroke="var(--ico-indigo)" fill="var(--ico-indigo)" fill-opacity="0.22"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" stroke="var(--ico-sky)"/></svg>',
-      fullscreen: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" stroke="var(--ico-cyan)"/></svg>',
-      layout: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.20"/><line x1="9" y1="3" x2="9" y2="21" stroke="var(--ico-teal)"/><line x1="9" y1="12" x2="21" y2="12" stroke="var(--ico-teal)"/></svg>',
-      add: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.22"/><path d="M12 8v8M8 12h8" stroke="var(--ico-teal)"/></svg>',
-      send: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" fill="var(--ico-emerald)" fill-opacity="0.28" stroke="var(--ico-emerald)"/></svg>',
-      table: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.18"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-indigo)"/><line x1="3" y1="15" x2="21" y2="15" stroke="var(--ico-indigo)"/><line x1="9" y1="9" x2="9" y2="21" stroke="var(--ico-cyan)"/></svg>',
-      stats: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.24"/><rect x="10" y="5" width="4" height="15" rx="1" stroke="var(--ico-emerald)" fill="var(--ico-emerald)" fill-opacity="0.24"/><rect x="16" y="9.5" width="4" height="10.5" rx="1" stroke="var(--ico-violet)" fill="var(--ico-violet)" fill-opacity="0.24"/></svg>',
-      info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke="var(--ico-sky)" fill="var(--ico-sky)" fill-opacity="0.20"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
-      close: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-orange)"/></svg>',
-      trash: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6" stroke="var(--ico-orange)"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" stroke="var(--ico-rose)" fill="var(--ico-rose)" fill-opacity="0.22"/><path d="M10 11v6M14 11v6" stroke="var(--ico-rose)"/></svg>'
+      get copy() { return monolithIcon("copy", 16); },
+      get paste() { return monolithIcon("paste", 16); },
+      get selectAll() { return monolithIcon("grid", 16); },
+      get refresh() { return monolithIcon("refresh", 16); },
+      get theme() { return monolithIcon("palette", 16); },
+      get settings() { return monolithIcon("settings", 16); },
+      get hotkeys() { return monolithIcon("hotkeys", 16); },
+      get fullscreen() { return monolithIcon("fullscreen", 16); },
+      get layout() { return monolithIcon("layout", 16); },
+      get add() { return monolithIcon("plus", 16); },
+      get send() { return monolithIcon("send", 16); },
+      get table() { return monolithIcon("table", 16); },
+      get stats() { return monolithIcon("chart", 16); },
+      get info() { return monolithIcon("info", 16); },
+      get close() { return monolithIcon("close", 16); },
+      get trash() { return monolithIcon("trash", 16); },
     };
 
     function createContextMenu(opts) {
@@ -5804,6 +5835,9 @@
     }
   }, { passive: true });
 
+  if (window.StormPrismIcons && typeof window.StormPrismIcons.hydrateDom === "function") {
+    window.StormPrismIcons.hydrateDom(document, activeIconPack());
+  }
   if (window.StormRemotePlay) {
     window.StormRemotePlay.init({
       t,
@@ -5815,6 +5849,7 @@
       renderDropdown,
       updateRangePct,
       bindDoubleAction,
+      monolithIcon,
       getState: () => state,
       getToken: () => TOKEN,
     });
