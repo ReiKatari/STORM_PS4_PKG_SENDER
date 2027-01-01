@@ -1670,6 +1670,25 @@ fn test_240_hyper_velvet_normalization_and_window_settings() {
     assert!(roundtrip.window_maximized);
 }
 
+#[test]
+fn test_def038_midnight_default_and_law80_child_bounds() {
+    use storm_ps4_sender_core::models::AppSettings;
+    use storm_ps4_sender_core::storage::{
+        normalize_theme_id, proportional_child_window_bounds, theme_bg_rgba,
+    };
+
+    assert_eq!(AppSettings::default().theme, "midnight");
+    assert_eq!(normalize_theme_id(""), "midnight");
+    assert_eq!(normalize_theme_id("unknown"), "midnight");
+    assert_eq!(theme_bg_rgba("midnight"), (10, 9, 28, 255));
+    assert_eq!(theme_bg_rgba("unknown"), (10, 9, 28, 255));
+    assert_eq!(theme_bg_rgba("day"), (248, 250, 253, 255));
+
+    // Law 80 / DEF-030: exactly 90% width x 90% height centered on parent window
+    assert_eq!(proportional_child_window_bounds(100, 50, 1280, 800), (164, 90, 1152, 720));
+    assert_eq!(proportional_child_window_bounds(0, 0, 1920, 1080), (96, 54, 1728, 972));
+}
+
 #[tokio::test]
 #[ignore = "Maintenance tool: rebuilds assets/rutracker_ps4_index.json.gz from live api.rutracker.cc f=973"]
 async fn tool_rebuild_rutracker_ps4_index() {

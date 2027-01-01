@@ -582,7 +582,7 @@
   // STORM PRISM: All harmonized semantic/primary jewel buttons strictly use #ffffff text (WCAG AA >= 4.5:1)
   const accentFgFor = () => "#ffffff";
   const tempCls = c => c > 80 ? "temp-hot" : c >= 75 ? "temp-warn" : "temp-ok";
-  const themeDef = id => THEMES.find(x => x[0] === id) || THEMES[0];
+  const themeDef = id => THEMES.find(x => x[0] === normalizeTheme(id)) || THEMES[2];
 
   const COMMA_DECIMAL_LANGS = new Set(["ru", "be", "uk", "de", "fr", "es", "it", "pt-BR", "vi"]);
   const fmtNum = (val, digits = 0) => {
@@ -1188,12 +1188,15 @@
       closeDropdownPortal();
       const portal = document.createElement("div");
       portal.className = "ss-portal";
+      portal.setAttribute("role", "dialog");
+      portal.setAttribute("aria-modal", "true");
       const menu = document.createElement("div");
       menu.className = `ss-menu${cols === 3 ? " ss-cols-3" : ""}`;
-      if (resolvedTitle) {
+      const headTitle = resolvedTitle || cur.label || "";
+      if (headTitle) {
         const hd = document.createElement("div");
         hd.className = "ss-head";
-        hd.innerHTML = `<span class="ss-head-title">${ico}<span>${esc(resolvedTitle)}</span></span>`;
+        hd.innerHTML = `<span class="ss-head-title">${ico}<span>${esc(headTitle)}</span></span>`;
         menu.appendChild(hd);
       }
       const list = document.createElement("div");
@@ -1224,6 +1227,18 @@
         list.appendChild(item);
       });
       menu.appendChild(list);
+      const foot = document.createElement("div");
+      foot.className = "ss-foot";
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "btn";
+      closeBtn.textContent = t("close");
+      closeBtn.onclick = ev => {
+        ev.stopPropagation();
+        closeDropdownPortal();
+      };
+      foot.appendChild(closeBtn);
+      menu.appendChild(foot);
       portal.appendChild(menu);
       let downOnPortal = false;
       portal.addEventListener("pointerdown", ev => { downOnPortal = (ev.target === portal); });

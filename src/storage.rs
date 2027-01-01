@@ -451,6 +451,36 @@ pub fn is_light_theme(theme: &str) -> bool {
     matches!(normalize_theme_id(theme).as_str(), "day" | "dream" | "elements" | "city")
 }
 
+/// Exact `--bg` RGBA color for each canonical STORM PRISM theme (`STORM MIDNIGHT` default).
+pub fn theme_bg_rgba(theme: &str) -> (u8, u8, u8, u8) {
+    match normalize_theme_id(theme).as_str() {
+        "day" => (248, 250, 253, 255),
+        "night" => (6, 7, 10, 255),
+        "dream" => (228, 210, 252, 255),
+        "elements" => (239, 237, 228, 255),
+        "gothic" => (16, 11, 20, 255),
+        "energy" => (9, 18, 30, 255),
+        "blade" => (15, 18, 22, 255),
+        "electro" => (6, 21, 34, 255),
+        "fantasy" => (19, 14, 36, 255),
+        "cyberpunk_2077" => (8, 7, 12, 255),
+        "warhammer_40k" => (11, 9, 8, 255),
+        "city" => (185, 195, 209, 255),
+        _ => (10, 9, 28, 255), // midnight (DEF-038 default)
+    }
+}
+
+/// Law 80 / DEF-030: Secondary window bounds strictly 90% width x 90% height centered on parent window.
+pub fn proportional_child_window_bounds(parent_x: i32, parent_y: i32, parent_w: i32, parent_h: i32) -> (i32, i32, i32, i32) {
+    let pw = parent_w.max(480);
+    let ph = parent_h.max(360);
+    let child_w = ((pw as f64) * 0.90).round().max(480.0).min(pw as f64) as i32;
+    let child_h = ((ph as f64) * 0.90).round().max(360.0).min(ph as f64) as i32;
+    let child_x = parent_x + (pw - child_w) / 2;
+    let child_y = parent_y + (ph - child_h) / 2;
+    (child_x, child_y, child_w, child_h)
+}
+
 pub fn normalize_nav_structure(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
         "s1" | "s2" | "s3" | "s4" | "s5" => raw.trim().to_ascii_lowercase(),

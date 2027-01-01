@@ -1011,25 +1011,31 @@ body[data-theme="t13"] { --monolith-ink: #0f172a; }
 .ss-chev { width: 14px; height: 14px; flex-shrink: 0; color: var(--text); }
 .ss-portal {
   position: fixed; inset: 0; z-index: 9700 !important;
-  background: rgba(5, 4, 12, 0.62); backdrop-filter: blur(6px);
-  display: flex; align-items: center; justify-content: center; padding: 18px;
+  padding: 0 !important;
+  background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.40) 0%, rgba(4, 6, 12, 0.72) 100%);
+  backdrop-filter: blur(18px) saturate(150%) brightness(0.90);
+  -webkit-backdrop-filter: blur(18px) saturate(150%) brightness(0.90);
+  display: flex; align-items: center; justify-content: center;
 }
 .ss-menu {
-  width: min(92vw, 400px); max-height: min(80vh, 520px);
+  width: 90%; height: 90%; max-width: 90%; max-height: 90%;
+  min-width: min(320px, 90%); min-height: min(240px, 90%);
   background: var(--surface-solid); color: var(--text); font-family: var(--font-family);
   border: 1.5px solid var(--border-strong); border-radius: 8px; overflow: hidden;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56); display: flex; flex-direction: column;
+  box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(var(--accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  display: flex; flex-direction: column; box-sizing: border-box;
 }
-.ss-menu.ss-cols-3 { width: min(92vw, 560px); max-height: min(82vh, 580px); }
-.ss-head { display: flex; align-items: center; justify-content: center; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 800; }
+.ss-menu.ss-cols-3 { width: 90%; height: 90%; max-width: 90%; max-height: 90%; }
+.ss-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; padding: 14px 18px; border-bottom: 1px solid var(--border); font-size: 15px; font-weight: 800; text-align: center; }
 .ss-head-title { display: inline-flex; align-items: center; gap: 8px; }
-.ss-list { display: flex; flex-direction: column; gap: 4px; padding: 10px; overflow-y: auto; }
-.ss-list.ss-cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 12px; }
+.ss-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; overflow-y: auto; }
+.ss-list.ss-cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 10px; padding: 16px 20px; }
+.ss-foot { flex: 0 0 auto; padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: center; gap: 10px; }
 @media (max-width: 520px) { .ss-list.ss-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ss-item {
-  width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent;
-  color: var(--text); font-family: inherit; font-size: 12.6px; font-weight: 600;
-  display: flex; align-items: center; gap: 10px; padding: 8px 11px; cursor: pointer; text-align: start;
+  width: 100%; border: 1px solid var(--s-border); border-radius: 6px; background: var(--surface-2);
+  color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; text-align: start;
 }
 .ss-item:hover { background: var(--hover); }
 .ss-item.selected {
@@ -2481,41 +2487,166 @@ html[dir="rtl"] input[type="checkbox"].storm-switch:checked::after {
 
 /* Proportional 90% x 90% Modals + Frosted Blur Backdrop (DEF-030 / Law 80) */
 .modal-backdrop,
-.hyp-overlay {
+.hyp-overlay,
+.ss-portal,
+.storm-dialog-backdrop,
+.storm-cmdk-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
   padding: 0 !important;
   align-items: center !important;
   justify-content: center !important;
   background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(10, 13, 24, 0.40) 0%, rgba(4, 6, 12, 0.72) 100%) !important;
-  backdrop-filter: blur(22px) saturate(165%) brightness(0.88) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(165%) brightness(0.88) !important;
+  backdrop-filter: blur(18px) saturate(150%) brightness(0.90) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) brightness(0.90) !important;
 }
 .modal-backdrop {
   z-index: 9600 !important;
 }
+.ss-portal {
+  z-index: 9700 !important;
+}
 .hyp-overlay {
   z-index: 9800 !important;
 }
-:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-backdrop, .hyp-overlay) {
+.storm-dialog-backdrop,
+.storm-cmdk-backdrop {
+  z-index: 9850 !important;
+  display: flex;
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-backdrop, .hyp-overlay, .ss-portal, .storm-dialog-backdrop, .storm-cmdk-backdrop) {
   background: radial-gradient(ellipse 85% 85% at 50% 50%, rgba(236, 243, 252, 0.34) 0%, rgba(15, 23, 42, 0.30) 100%) !important;
-  backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(160%) brightness(0.97) !important;
+  backdrop-filter: blur(18px) saturate(160%) brightness(0.97) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) brightness(0.97) !important;
 }
 .modal-backdrop > .modal-card:not(.is-custom-sized),
 .modal-card.storm-upd-modal:not(.is-custom-sized),
-.hyp-cmd-box:not(.is-custom-sized) {
+.hyp-cmd-box:not(.is-custom-sized),
+.ss-portal > .ss-menu,
+.storm-dialog-backdrop > .storm-dialog-box,
+.storm-cmdk-backdrop > .storm-cmdk {
   width: 90% !important;
   height: 90% !important;
-  max-width: calc(100% - 16px) !important;
-  max-height: calc(100% - 16px) !important;
+  max-width: 90% !important;
+  max-height: 90% !important;
   min-width: min(320px, 90%) !important;
   min-height: min(240px, 90%) !important;
   box-sizing: border-box !important;
 }
 .modal-card,
-.hyp-cmd-box {
+.hyp-cmd-box,
+.ss-menu,
+.storm-dialog-box,
+.storm-cmdk {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface-solid);
+  color: var(--text);
+  font-family: var(--font-family);
+  border: 1.5px solid var(--border-strong);
   box-shadow: 0 32px 96px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(var(--accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
 }
-:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-card, .hyp-cmd-box) {
+.storm-dialog-box {
+  padding: 18px 22px;
+  gap: 12px;
+}
+.storm-dialog-box > h3 {
+  flex: 0 0 auto;
+  text-align: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+  font-weight: 800;
+}
+.storm-dialog-box > p {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  color: var(--text);
+}
+.storm-dialog-actions {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.storm-dialog-actions .st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--s-border-hi);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--f-in-top), 0 3px 10px -4px rgba(0, 0, 0, 0.45);
+}
+.storm-dialog-actions .st-btn:hover {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.storm-dialog-actions .st-btn.st-btn-primary {
+  background: linear-gradient(180deg, var(--s-btn-top), var(--s-btn-bot));
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.storm-cmdk {
+  padding: 12px;
+  gap: 10px;
+}
+.storm-cmdk-input {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+}
+.storm-cmdk-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.storm-cmdk-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--s-border-hi);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+}
+.storm-cmdk-item:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+:is(body.theme-day, body.theme-dream, body.theme-elements, body.theme-city) :is(.modal-card, .hyp-cmd-box, .ss-menu, .storm-dialog-box, .storm-cmdk) {
   box-shadow: 0 28px 84px rgba(15, 23, 42, 0.30), 0 0 0 1px rgba(var(--accent-rgb), 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
 }
 .modal-card > .modal-body {
@@ -2982,7 +3113,10 @@ body.theme-city { --st-specular-rim: rgba(255, 255, 255, 0.72); }
 
 /* Law 88 Eco-Perf: NEVER drop Law 80 modal backdrop blur below 10px! */
 [data-eco-perf="eco"] .modal-backdrop,
-[data-eco-perf="eco"] .hyp-overlay {
+[data-eco-perf="eco"] .hyp-overlay,
+[data-eco-perf="eco"] .ss-portal,
+[data-eco-perf="eco"] .storm-dialog-backdrop,
+[data-eco-perf="eco"] .storm-cmdk-backdrop {
   backdrop-filter: blur(10px) !important;
   -webkit-backdrop-filter: blur(10px) !important;
 }

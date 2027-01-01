@@ -164,7 +164,7 @@ impl TrayHandle {
         let resolved_lang = crate::storage::resolve_effective_lang(&initial_lang);
         let style = Arc::new(Mutex::new(TrayStyle {
             lang: resolved_lang,
-            theme: if initial_theme.is_empty() { "day".into() } else { initial_theme },
+            theme: if initial_theme.is_empty() { "midnight".into() } else { initial_theme },
             accent: if initial_accent.is_empty() { "#8B5CF6".into() } else { initial_accent },
         }));
         let style_bg = style.clone();

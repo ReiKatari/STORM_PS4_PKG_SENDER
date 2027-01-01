@@ -1321,6 +1321,7 @@ fn main() {
 
     // DEF-016: build WebView2 BEFORE calling set_visible(true) / set_maximized(true)
     let webview = WebViewBuilder::new_with_web_context(&mut web_ctx)
+        .with_background_color(storage::theme_bg_rgba(&init_theme))
         .with_url(&url)
         .with_ipc_handler(move |req| {
             let body = req.body();
@@ -1747,17 +1748,37 @@ fn main() {
                     let safe_tag = goldhen::sanitize_tag(&tag);
                     let dl_dir = root_dir_for_kofi.join("GoldHEN").join(&safe_tag);
                     let _ = std::fs::create_dir_all(&dl_dir);
+                    let cur_theme = {
+                        let g = ctrl.inner.lock().unwrap_or_else(|e| e.into_inner());
+                        g.settings.theme.clone()
+                    };
+                    let parent_pos = window.outer_position().unwrap_or(tao::dpi::PhysicalPosition::new(80, 60));
+                    let parent_sz = window.outer_size();
+                    let (px, py, pw, ph) = storage::proportional_child_window_bounds(
+                        parent_pos.x,
+                        parent_pos.y,
+                        parent_sz.width as i32,
+                        parent_sz.height as i32,
+                    );
+                    let (cx, cy, cw, ch) = unsafe { clamp_window_to_monitor(px, py, pw, ph) };
                     if let Ok(pop_win) = WindowBuilder::new()
                         .with_title(&format!("GoldHEN {safe_tag} - SiSTR0 Official Ko-fi"))
-                        .with_inner_size(LogicalSize::new(1040.0, 740.0))
+                        .with_position(tao::dpi::PhysicalPosition::new(cx, cy))
+                        .with_inner_size(tao::dpi::PhysicalSize::new(cw as u32, ch as u32))
                         .with_window_icon(load_icon())
                         .build(target)
                     {
+                        let pop_dark: i32 = if storage::is_light_theme(&cur_theme) { 0 } else { 1 };
+                        unsafe {
+                            let _ = SetWindowPos(pop_win.hwnd() as HWND, ptr::null_mut(), cx, cy, cw, ch, SWP_NOZORDER | SWP_NOACTIVATE);
+                            DwmSetWindowAttribute(pop_win.hwnd() as HWND, DWMWA_USE_IMMERSIVE_DARK_MODE, &pop_dark as *const _ as _, 4);
+                        }
                         let dl_dir_c = dl_dir.clone();
                         let ctrl_done = ctrl.clone();
                         let tag_done = safe_tag.clone();
                         let root_done = root_dir_for_kofi.clone();
                         let pop_res = WebViewBuilder::new_with_web_context(&mut web_ctx)
+                            .with_background_color(storage::theme_bg_rgba(&cur_theme))
                             .with_url(&url)
                             .with_download_started_handler(move |req_url, dest_path| {
                                 if !goldhen::is_official_goldhen_url(&req_url) {

@@ -1003,7 +1003,7 @@
         syncQualityControls();
         renderHud();
         if (streamState === "streaming" && hasCurrFrame) renderGlFrame(1.0);
-      });
+      }, t("rp_hud_res"));
       deps.renderDropdown("ddRpFpsWrap", [
         { value: "144", label: "144 FPS" },
         { value: "120", label: "120 FPS" },
@@ -1020,7 +1020,7 @@
           else stopFramePacer();
         }
         renderHud();
-      });
+      }, "FPS");
     }
     syncBitrateSlider();
   }

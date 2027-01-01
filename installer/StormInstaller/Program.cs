@@ -47,7 +47,7 @@ namespace StormPs4PkgSender.Installer
             if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(10, 9, 28)));
 
             int offset = _pressed ? 2 : (_hover ? -1 : 0);
             Rectangle rect = new Rectangle(1, 2 + Math.Max(0, offset), Width - 3, Height - 5);
@@ -111,7 +111,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class StormCheckBox : CheckBox
     {
         public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
-        public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
+        public Color InputBackColor { get; set; } = Color.FromArgb(24, 22, 62);
         public bool IsDayTheme { get; set; } = false;
         private bool _hover = false;
 
@@ -134,7 +134,7 @@ namespace StormPs4PkgSender.Installer
             if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(10, 9, 28)));
 
             int boxSize = 16;
             int by = (Height - boxSize) / 2;
@@ -185,7 +185,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class StormRadioButton : RadioButton
     {
         public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
-        public Color InputBackColor { get; set; } = Color.FromArgb(24, 20, 44);
+        public Color InputBackColor { get; set; } = Color.FromArgb(24, 22, 62);
         public bool IsDayTheme { get; set; } = false;
         private bool _hover = false;
 
@@ -208,7 +208,7 @@ namespace StormPs4PkgSender.Installer
             if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(10, 9, 28)));
 
             int size = 16;
             int cy = (Height - size) / 2;
@@ -243,7 +243,7 @@ namespace StormPs4PkgSender.Installer
     public sealed class StormTextBox : Control
     {
         private readonly TextBox _inner;
-        private Color _inputBackColor = Color.FromArgb(22, 18, 42);
+        private Color _inputBackColor = Color.FromArgb(24, 22, 62);
         private bool _hover = false;
         private bool _focused = false;
 
@@ -335,7 +335,7 @@ namespace StormPs4PkgSender.Installer
             if (Width <= 2 || Height <= 2) return;
             var g = pevent.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(13, 11, 24)));
+            g.Clear(InstallerForm.ResolveOpaqueBackColor(Parent, IsDayTheme ? Color.FromArgb(241, 245, 249) : Color.FromArgb(10, 9, 28)));
 
             Rectangle rect = new Rectangle(1, 2, Width - 3, Height - 5);
             using var path = InstallerForm.GetRoundedRectPath(rect, 6);
@@ -386,7 +386,7 @@ namespace StormPs4PkgSender.Installer
         private float _phase = 0f;
         private bool _isCompleted = false;
         private Color _accentColor = Color.FromArgb(139, 92, 246);
-        private Color _trackBackColor = Color.FromArgb(24, 20, 44);
+        private Color _trackBackColor = Color.FromArgb(24, 22, 62);
         private bool _isDayTheme = false;
         private readonly System.Windows.Forms.Timer _animTimer;
 
@@ -855,7 +855,7 @@ namespace StormPs4PkgSender.Installer
         private const int LB_GETCURSEL = 0x0188;
         private const int LB_ITEMFROMPOINT = 0x01A9;
 
-        public Color PopupBackColor { get; set; } = Color.FromArgb(28, 24, 48);
+        public Color PopupBackColor { get; set; } = Color.FromArgb(24, 22, 62);
         public Color PopupTextColor { get; set; } = Color.White;
         public Color AccentColor { get; set; } = Color.FromArgb(139, 92, 246);
         public bool IsDayTheme { get; set; } = false;
@@ -1319,6 +1319,21 @@ namespace StormPs4PkgSender.Installer
         string UninstDone,
         string UninstTitle);
 
+    internal sealed class StormBufferedPanel : Panel
+    {
+        public StormBufferedPanel()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.UserPaint
+                | ControlStyles.ResizeRedraw,
+                true);
+            DoubleBuffered = true;
+            UpdateStyles();
+        }
+    }
+
     public sealed class InstallerForm : Form
     {
         private const string AppDisplayName = "STORM PS4 PKG SENDER";
@@ -1333,9 +1348,9 @@ namespace StormPs4PkgSender.Installer
         private static readonly LangPack[] Languages = BuildLanguages();
 
         private bool _headerRtl = false;
-        private Panel headerPanel = null!;
-        private Panel bodyPanel = null!;
-        private Panel bottomPanel = null!;
+        private StormBufferedPanel headerPanel = null!;
+        private StormBufferedPanel bodyPanel = null!;
+        private StormBufferedPanel bottomPanel = null!;
         private Label lblTitle = null!;
         private Label lblSubtitle = null!;
         private Label lblModeTitle = null!;
@@ -1377,6 +1392,11 @@ namespace StormPs4PkgSender.Installer
         private VolumetricButton btnInstall = null!;
 
         private Bitmap? _headerLogoBitmap;
+        private Bitmap? _dotTileBmp;
+        private TextureBrush? _dotTileBrush;
+        private bool _dotTileIsDay = false;
+        private System.Windows.Forms.Timer? _fadeTimer;
+        private Stopwatch? _fadeWatch;
         private bool isInstalling = false;
         private bool isCompleted = false;
         private bool isDayTheme = false;
@@ -1418,6 +1438,10 @@ namespace StormPs4PkgSender.Installer
         [DllImport("shell32.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        [DllImport("shell32.dll", EntryPoint = "SHChangeNotify", CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern void SHChangeNotifyPath(int wEventId, int uFlags, string? dwItem1, IntPtr dwItem2);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -1596,8 +1620,15 @@ namespace StormPs4PkgSender.Installer
         private const uint WM_DROPFILES = 0x0233;
         private const uint WM_COPYDATA = 0x004A;
         private const uint WM_COPYGLOBALDATA = 0x0049;
+        private const int SHCNE_UPDATEITEM = 0x00002000;
         private const int SHCNE_ASSOCCHANGED = 0x08000000;
         private const int SHCNF_IDLIST = 0x0000;
+        private const int SHCNF_PATHW = 0x0005;
+        private const int SHCNF_FLUSHNOWAIT = 0x2000;
+        private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWA_CAPTION_COLOR = 35;
+        private const int DWMWCP_ROUND = 2;
 
         private static LangPack[] BuildLanguages() => new[]
         {
@@ -2038,14 +2069,73 @@ namespace StormPs4PkgSender.Installer
         public InstallerForm()
         {
             try { SetCurrentProcessExplicitAppUserModelID("STORM.PS4_PKG_SENDER.INSTALLER"); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:AppUserModelID] {ex.Message}"); }
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint
+                | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.UserPaint,
+                true);
+            this.DoubleBuffered = true;
+            UpdateStyles();
+            if (!SystemInformation.HighContrast && SystemInformation.DragFullWindows)
+            {
+                this.Opacity = 0.0;
+            }
             detectedInstallLocation = DetectExistingInstall();
             LoadEmbeddedAssets();
+            SuspendLayout();
             InitializeComponent();
-            DetectAndApplyDefaultLanguage();
-            ApplyFont("Century Gothic", isPreview: false);
-            ApplyTheme("STORM MIDNIGHT", isPreview: false);
-            ApplyAccent(0, isPreview: false);
-            ApplyEcosystemProfileDefaults();
+            headerPanel.SuspendLayout();
+            bodyPanel.SuspendLayout();
+            bottomPanel.SuspendLayout();
+            try
+            {
+                DetectAndApplyDefaultLanguage();
+                ApplyFont("Century Gothic", isPreview: false);
+                ApplyTheme("STORM MIDNIGHT", isPreview: false);
+                ApplyAccent(0, isPreview: false);
+                ApplyEcosystemProfileDefaults();
+            }
+            finally
+            {
+                bottomPanel.ResumeLayout(false);
+                bodyPanel.ResumeLayout(false);
+                headerPanel.ResumeLayout(false);
+                ResumeLayout(false);
+                PerformLayout();
+            }
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (this.Opacity >= 0.999) return;
+            this.Update();
+            _fadeTimer?.Stop();
+            _fadeTimer?.Dispose();
+            _fadeWatch = Stopwatch.StartNew();
+            const double fadeDurationMs = 160.0;
+            _fadeTimer = new System.Windows.Forms.Timer { Interval = 10 };
+            _fadeTimer.Tick += (_, _) =>
+            {
+                if (IsDisposed)
+                {
+                    _fadeTimer?.Stop();
+                    _fadeTimer?.Dispose();
+                    _fadeTimer = null;
+                    return;
+                }
+                double t = Math.Clamp((_fadeWatch?.Elapsed.TotalMilliseconds ?? fadeDurationMs) / fadeDurationMs, 0.0, 1.0);
+                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
+                this.Opacity = Math.Clamp(eased, 0.0, 1.0);
+                if (t >= 1.0)
+                {
+                    this.Opacity = 1.0;
+                    _fadeTimer?.Stop();
+                    _fadeTimer?.Dispose();
+                    _fadeTimer = null;
+                }
+            };
+            _fadeTimer.Start();
         }
 
         private static readonly string[] CanonicalAccentHex =
@@ -2165,7 +2255,7 @@ namespace StormPs4PkgSender.Installer
                 var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
                 if (node == null) return;
                 string? cs = node["change_source"]?.GetValue<string>();
-                if (!string.IsNullOrWhiteSpace(cs) && !cs.Equals("user_appearance", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(cs, "user_appearance", StringComparison.OrdinalIgnoreCase))
                     return;
 
                 string? lang = node["language"]?.GetValue<string>();
@@ -2382,6 +2472,13 @@ namespace StormPs4PkgSender.Installer
                 _chromeFonts.Clear();
                 foreach (var f in _dropdownFontCache.Values) f.Dispose();
                 _dropdownFontCache.Clear();
+                _fadeTimer?.Stop();
+                _fadeTimer?.Dispose();
+                _fadeTimer = null;
+                _dotTileBrush?.Dispose();
+                _dotTileBrush = null;
+                _dotTileBmp?.Dispose();
+                _dotTileBmp = null;
                 _headerLogoBitmap?.Dispose();
                 _headerLogoBitmap = null;
                 _installCts?.Dispose();
@@ -2476,21 +2573,34 @@ namespace StormPs4PkgSender.Installer
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:LoadEmbeddedAssets] {ex.Message}"); }
         }
 
+        private static int ColorToColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
+
+        private void ApplyDwmChromeColors(Color captionColor)
+        {
+            if (!IsHandleCreated) return;
+            try
+            {
+                int dark = isDayTheme ? 0 : 1;
+                DwmSetWindowAttribute(this.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+                int corner = DWMWCP_ROUND;
+                DwmSetWindowAttribute(this.Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
+                int capRef = ColorToColorRef(captionColor);
+                DwmSetWindowAttribute(this.Handle, DWMWA_CAPTION_COLOR, ref capRef, sizeof(int));
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:ApplyDwmChromeColors] {ex.Message}"); }
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             try
             {
-                int dark = isDayTheme ? 0 : 1;
-                DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int));
+                ApplyDwmChromeColors(headerPanel?.BackColor ?? Color.FromArgb(18, 16, 48));
                 try { RevokeDragDrop(this.Handle); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:RevokeDragDrop] {ex.Message}"); }
                 DragAcceptFiles(this.Handle, true);
                 ChangeWindowMessageFilterEx(this.Handle, WM_DROPFILES, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYDATA, MSGFLT_ALLOW, IntPtr.Zero);
                 ChangeWindowMessageFilterEx(this.Handle, WM_COPYGLOBALDATA, MSGFLT_ALLOW, IntPtr.Zero);
-                ChangeWindowMessageFilter(WM_DROPFILES, MSGFLT_ALLOW);
-                ChangeWindowMessageFilter(WM_COPYDATA, MSGFLT_ALLOW);
-                ChangeWindowMessageFilter(WM_COPYGLOBALDATA, MSGFLT_ALLOW);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:OnHandleCreated] {ex.Message}"); }
         }
@@ -2563,11 +2673,11 @@ namespace StormPs4PkgSender.Installer
             this.ForeColor = Color.FromArgb(255, 255, 255);
             this.Font = new Font("Century Gothic", 9.3f, FontStyle.Regular);
 
-            headerPanel = new Panel
+            headerPanel = new StormBufferedPanel
             {
                 Location = new Point(0, 0),
                 Size = new Size(840, 92),
-                BackColor = Color.FromArgb(20, 16, 38)
+                BackColor = Color.FromArgb(18, 16, 48)
             };
             headerPanel.Paint += (s, e) =>
             {
@@ -2714,11 +2824,11 @@ namespace StormPs4PkgSender.Installer
             headerPanel.Controls.Add(cmbFont);
             this.Controls.Add(headerPanel);
 
-            bodyPanel = new Panel
+            bodyPanel = new StormBufferedPanel
             {
                 Location = new Point(22, 102),
                 Size = new Size(796, 408 + extraH),
-                BackColor = Color.FromArgb(13, 11, 24)
+                BackColor = Color.FromArgb(10, 9, 28)
             };
             bodyPanel.Paint += (s, e) =>
             {
@@ -2728,11 +2838,11 @@ namespace StormPs4PkgSender.Installer
             lblModeTitle = new Label { Font = new Font("Century Gothic", 9.5f, FontStyle.Bold), BackColor = Color.Transparent, Location = new Point(0, 0), UseMnemonic = false, AutoSize = false, Size = new Size(792, 22) };
             bodyPanel.Controls.Add(lblModeTitle);
 
-            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            rbStandard = new StormRadioButton { Checked = true, Location = new Point(8, 24), Size = new Size(784, 24), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
             rbStandard.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbStandard);
 
-            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(784, 24), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            rbPortable = new StormRadioButton { Checked = false, Location = new Point(8, 50), Size = new Size(784, 24), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
             rbPortable.CheckedChanged += Mode_CheckedChanged;
             bodyPanel.Controls.Add(rbPortable);
 
@@ -2744,14 +2854,14 @@ namespace StormPs4PkgSender.Installer
                 Text = GetDefaultStandardPath(detectedInstallLocation),
                 Location = new Point(4, 103),
                 Size = new Size(656, 32),
-                BackColor = Color.FromArgb(13, 11, 24),
-                InputBackColor = Color.FromArgb(24, 20, 44),
+                BackColor = Color.FromArgb(10, 9, 28),
+                InputBackColor = Color.FromArgb(24, 22, 62),
                 ForeColor = Color.White,
                 Font = new Font("Century Gothic", 9.5f, FontStyle.Regular)
             };
             bodyPanel.Controls.Add(txtInstallPath);
 
-            btnBrowse = new VolumetricButton { Location = new Point(668, 103), Size = new Size(124, 32), BackColor = Color.FromArgb(13, 11, 24), ForeColor = Color.White };
+            btnBrowse = new VolumetricButton { Location = new Point(668, 103), Size = new Size(124, 32), BackColor = Color.FromArgb(10, 9, 28), ForeColor = Color.White };
             btnBrowse.Click += BtnBrowse_Click;
             bodyPanel.Controls.Add(btnBrowse);
 
@@ -2777,7 +2887,7 @@ namespace StormPs4PkgSender.Installer
             {
                 allOptions[i].Location = new Point(8, OptionStartY + i * OptionStepY);
                 allOptions[i].Size = new Size(784, OptionHeight);
-                allOptions[i].BackColor = Color.FromArgb(13, 11, 24);
+                allOptions[i].BackColor = Color.FromArgb(10, 9, 28);
                 bodyPanel.Controls.Add(allOptions[i]);
             }
 
@@ -2785,8 +2895,8 @@ namespace StormPs4PkgSender.Installer
             {
                 Location = new Point(4, 340 + extraH),
                 Size = new Size(788, 16),
-                BackColor = Color.FromArgb(13, 11, 24),
-                TrackBackColor = Color.FromArgb(24, 20, 44),
+                BackColor = Color.FromArgb(10, 9, 28),
+                TrackBackColor = Color.FromArgb(24, 22, 62),
                 AccentColor = currentAccent,
                 Visible = false
             };
@@ -2813,7 +2923,7 @@ namespace StormPs4PkgSender.Installer
             };
             this.Controls.Add(bodyPanel);
 
-            bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(20, 16, 38) };
+            bottomPanel = new StormBufferedPanel { Dock = DockStyle.Bottom, Height = 64, BackColor = Color.FromArgb(18, 16, 48) };
             bottomPanel.Paint += (s, e) =>
             {
                 PaintOpticalDotGrid(e.Graphics, bottomPanel);
@@ -2924,12 +3034,32 @@ namespace StormPs4PkgSender.Installer
                 cb.Invalidate();
         }
 
-        // Law 89 / DEF-043: Phase-aligned 22px STORM PRISM Optical Dot-Field shared across all chrome panels
+        // Law 89 / DEF-043: Cached phase-aligned 22px STORM PRISM Optical Dot-Field shared across all chrome panels
+        private TextureBrush EnsureDotTileBrush()
+        {
+            if (_dotTileBrush != null && _dotTileBmp != null && _dotTileIsDay == isDayTheme)
+                return _dotTileBrush;
+            _dotTileBrush?.Dispose();
+            _dotTileBmp?.Dispose();
+            const int step = OpticalDotGridStepPx;
+            var bmp = new Bitmap(step, step, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(15, 255, 255, 255);
+            using (var tg = Graphics.FromImage(bmp))
+            {
+                tg.Clear(Color.Transparent);
+                using var dotBrush = new SolidBrush(dotCol);
+                tg.FillRectangle(dotBrush, 0, 0, 2, 2);
+            }
+            _dotTileBmp = bmp;
+            _dotTileIsDay = isDayTheme;
+            _dotTileBrush = new TextureBrush(bmp, WrapMode.Tile);
+            return _dotTileBrush;
+        }
+
         private void PaintOpticalDotGrid(Graphics g, Control surface)
         {
             const int step = OpticalDotGridStepPx;
-            Color dotCol = isDayTheme ? Color.FromArgb(18, 15, 23, 42) : Color.FromArgb(15, 255, 255, 255);
-            using var dotBrush = new SolidBrush(dotCol);
+            var brush = EnsureDotTileBrush();
             int ox = 0;
             int oy = 0;
             if (IsHandleCreated && surface.IsHandleCreated)
@@ -2947,14 +3077,15 @@ namespace StormPs4PkgSender.Installer
             }
             int phaseX = (11 - (ox % step) + step) % step;
             int phaseY = (11 - (oy % step) + step) % step;
-            int w = surface.ClientSize.Width;
-            int h = surface.ClientSize.Height;
-            for (int y = phaseY; y < h; y += step)
+            var state = g.Save();
+            try
             {
-                for (int x = phaseX; x < w; x += step)
-                {
-                    g.FillRectangle(dotBrush, x, y, 2, 2);
-                }
+                g.TranslateTransform(phaseX, phaseY);
+                g.FillRectangle(brush, -phaseX, -phaseY, surface.ClientSize.Width + step, surface.ClientSize.Height + step);
+            }
+            finally
+            {
+                g.Restore(state);
             }
         }
 
@@ -2978,7 +3109,7 @@ namespace StormPs4PkgSender.Installer
                 "STORM CYBERPUNK 2077" => (Color.FromArgb(8, 7, 12), Color.FromArgb(20, 8, 14), Color.FromArgb(255, 255, 255), Color.FromArgb(29, 12, 20)),
                 "STORM WARHAMMER 40K" => (Color.FromArgb(11, 9, 8), Color.FromArgb(22, 16, 14), Color.FromArgb(255, 255, 255), Color.FromArgb(31, 22, 19)),
                 "STORM CITY" => (Color.FromArgb(185, 195, 209), Color.FromArgb(168, 180, 197), Color.FromArgb(0, 0, 0), Color.FromArgb(211, 220, 231)),
-                _ => (Color.FromArgb(248, 250, 253), Color.FromArgb(238, 243, 250), Color.FromArgb(0, 0, 0), Color.White)
+                _ => (Color.FromArgb(10, 9, 28), Color.FromArgb(18, 16, 48), Color.FromArgb(255, 255, 255), Color.FromArgb(24, 22, 62))
             };
             this.BackColor = bg;
             headerPanel.BackColor = hdr;
@@ -2987,13 +3118,14 @@ namespace StormPs4PkgSender.Installer
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
             lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
+            if (lblPrismFooter != null) lblPrismFooter.ForeColor = isDayTheme ? Color.FromArgb(51, 65, 85) : Color.FromArgb(165, 180, 212);
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;
             txtInstallPath.AccentColor = currentAccent;
             txtInstallPath.ForeColor = fg;
             txtInstallPath.Invalidate();
-            Color cbBg = isDayTheme ? Color.White : Color.FromArgb(28, 24, 48);
+            Color cbBg = isDayTheme ? Color.White : Color.FromArgb(24, 22, 62);
             foreach (var cmb in new[] { cmbLang, cmbTheme, cmbAccent, cmbFont })
             {
                 cmb.PopupBackColor = cbBg;
@@ -3053,8 +3185,7 @@ namespace StormPs4PkgSender.Installer
             }
             if (IsHandleCreated)
             {
-                int dark = isDayTheme ? 0 : 1;
-                try { DwmSetWindowAttribute(this.Handle, 20, ref dark, sizeof(int)); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:DwmSetWindowAttribute] {ex.Message}"); }
+                ApplyDwmChromeColors(hdr);
             }
             headerPanel.Invalidate();
             bodyPanel.Invalidate();
@@ -3463,18 +3594,33 @@ namespace StormPs4PkgSender.Installer
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:EnableLongPaths] {ex.Message}"); }
             }
 
+            bool assocChanged = false;
             if (!opts.Portable && opts.AssocPkg)
             {
                 try
                 {
+                    string expectedIcon = File.Exists(targetIco) ? $"{targetIco},0" : $"{targetExe},0";
+                    string expectedCmd = $"\"{targetExe}\" \"%1\"";
                     using var extKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\.pkg");
-                    extKey?.SetValue("", "STORM.PS4.PKG");
+                    if (!string.Equals(extKey?.GetValue("") as string, "STORM.PS4.PKG", StringComparison.OrdinalIgnoreCase))
+                    {
+                        extKey?.SetValue("", "STORM.PS4.PKG");
+                        assocChanged = true;
+                    }
                     using var progKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\STORM.PS4.PKG");
                     progKey?.SetValue("", "PlayStation 4 Package (PKG)");
                     using var iconKey = progKey?.CreateSubKey("DefaultIcon");
-                    iconKey?.SetValue("", File.Exists(targetIco) ? $"{targetIco},0" : $"{targetExe},0");
+                    if (!string.Equals(iconKey?.GetValue("") as string, expectedIcon, StringComparison.OrdinalIgnoreCase))
+                    {
+                        iconKey?.SetValue("", expectedIcon);
+                        assocChanged = true;
+                    }
                     using var cmdKey = progKey?.CreateSubKey(@"shell\open\command");
-                    cmdKey?.SetValue("", $"\"{targetExe}\" \"%1\"");
+                    if (!string.Equals(cmdKey?.GetValue("") as string, expectedCmd, StringComparison.OrdinalIgnoreCase))
+                    {
+                        cmdKey?.SetValue("", expectedCmd);
+                        assocChanged = true;
+                    }
                 }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:AssocPkg] Warning: {ex.Message}"); }
             }
@@ -3485,7 +3631,20 @@ namespace StormPs4PkgSender.Installer
                 AddFirewallRules(targetExe, AppDisplayName);
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+            if (assocChanged)
+            {
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, IntPtr.Zero, IntPtr.Zero);
+            }
+            if (opts.DesktopShortcut)
+            {
+                string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppDisplayName}.lnk");
+                SHChangeNotifyPath(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, desktopLnk, IntPtr.Zero);
+            }
+            if (opts.StartMenuShortcut)
+            {
+                string startLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), AppFolderName, $"{AppDisplayName}.lnk");
+                SHChangeNotifyPath(SHCNE_UPDATEITEM, SHCNF_PATHW | SHCNF_FLUSHNOWAIT, startLnk, IntPtr.Zero);
+            }
         }
 
         internal static void PerformUninstall(string installDir, bool silent)
@@ -3522,12 +3681,19 @@ namespace StormPs4PkgSender.Installer
                 UpdateInstalledAppsRegistry(installDir, "", remove: true);
             }
             catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[StormInstaller:UninstallRegistry] {ex.Message}"); }
+            bool assocRemoved = false;
             try
             {
                 using var extKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes\.pkg", writable: true);
                 if (string.Equals(extKey?.GetValue("") as string, "STORM.PS4.PKG", StringComparison.OrdinalIgnoreCase))
                 {
                     extKey?.DeleteValue("", throwOnMissingValue: false);
+                    assocRemoved = true;
+                }
+                using var progCheck = Registry.CurrentUser.OpenSubKey(@"Software\Classes\STORM.PS4.PKG");
+                if (progCheck != null)
+                {
+                    assocRemoved = true;
                 }
                 Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\STORM.PS4.PKG", throwOnMissingSubKey: false);
             }
@@ -3552,7 +3718,10 @@ namespace StormPs4PkgSender.Installer
                 }
             }
 
-            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+            if (assocRemoved)
+            {
+                SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSHNOWAIT, IntPtr.Zero, IntPtr.Zero);
+            }
             if (!silent)
             {
                 MessageBox.Show(lp.UninstDone, lp.UninstTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -3722,6 +3891,8 @@ namespace StormPs4PkgSender.Installer
                     silent = true;
             }
 
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+
             if (uninstall)
             {
                 string dir = "";
@@ -3759,7 +3930,6 @@ namespace StormPs4PkgSender.Installer
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.Run(new InstallerForm());
         }
     }
