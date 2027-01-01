@@ -235,12 +235,12 @@
   ];
 
   const SVG = {
-    play: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><polygon points="6 4 20 12 6 20 6 4" fill="var(--ico-emerald)" fill-opacity="0.32" stroke="var(--ico-emerald)" stroke-width="2" stroke-linejoin="round"/></svg>',
+    play: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><polygon points="7.5 5 18.5 12 7.5 19 7.5 5" fill="var(--ico-emerald)" fill-opacity="0.32" stroke="var(--ico-emerald)" stroke-width="2" stroke-linejoin="round"/></svg>',
     pause: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><rect x="6" y="4" width="4" height="16" rx="1" fill="var(--ico-amber)" fill-opacity="0.32" stroke="var(--ico-amber)" stroke-width="1.9"/><rect x="14" y="4" width="4" height="16" rx="1" fill="var(--ico-orange)" fill-opacity="0.32" stroke="var(--ico-orange)" stroke-width="1.9"/></svg>',
     stop: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><rect x="6" y="6" width="12" height="12" rx="1.8" fill="var(--ico-rose)" fill-opacity="0.30" stroke="var(--ico-rose)" stroke-width="2"/></svg>',
-    info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" fill="var(--ico-sky)" fill-opacity="0.20" stroke="var(--ico-sky)"/><line x1="12" y1="11" x2="12" y2="16" stroke="var(--ico-cyan)"/><circle cx="12" cy="7.5" r="0.9" fill="var(--ico-violet)" stroke="none"/></svg>',
-    edit: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" stroke="var(--ico-sky)"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/></svg>',
-    more: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none"><circle cx="5" cy="12" r="1.8" fill="var(--ico-sky)"/><circle cx="12" cy="12" r="1.8" fill="var(--ico-violet)"/><circle cx="19" cy="12" r="1.8" fill="var(--ico-cyan)"/></svg>',
+    info: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9" fill="var(--ico-sky)" fill-opacity="0.20" stroke="var(--ico-sky)"/><line x1="12" y1="11.5" x2="12" y2="16.5" stroke="var(--ico-cyan)"/><circle cx="12" cy="8" r="1.1" fill="var(--ico-violet)" stroke="none"/></svg>',
+    edit: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="13" y1="19.5" x2="20" y2="19.5" stroke="var(--ico-sky)"/><path d="M16.5 4.5a2.12 2.12 0 0 1 3 3L8.5 18.5l-4 1 1-4L16.5 4.5z" fill="var(--ico-amber)" fill-opacity="0.24" stroke="var(--ico-amber)"/></svg>',
+    more: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="none"><circle cx="5.5" cy="12" r="2" fill="var(--ico-sky)" stroke="none"/><circle cx="12" cy="12" r="2" fill="var(--ico-violet)" stroke="none"/><circle cx="18.5" cy="12" r="2" fill="var(--ico-cyan)" stroke="none"/></svg>',
     x: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18" stroke="var(--ico-rose)"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-pink)"/></svg>',
     chev: '<svg class="storm-ico" viewBox="0 0 24 24" style="width:12px;height:12px" fill="none"><polyline points="9 18 15 12 9 6" stroke="var(--ico-cyan)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     chevUp: '<svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6" stroke="var(--ico-sky)"/></svg>',
@@ -540,7 +540,7 @@
     const pk = normalizeIconPack(iconPack || (state.settings && state.settings.iconPack));
     const key = NAV_PRISM_ICON[item.id];
     if (key && window.StormPrismIcons && typeof window.StormPrismIcons.render === "function") {
-      return `<span class="nav-ico nav-ico-prism">${window.StormPrismIcons.render(key, 21, pk)}</span>`;
+      return `<span class="nav-ico nav-ico-prism">${window.StormPrismIcons.render(key, 24, pk)}</span>`;
     }
     return `<span class="nav-ico nav-ico-multi"><svg class="storm-ico" viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${item.svg}</svg></span>`;
   }

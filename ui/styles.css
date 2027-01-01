@@ -334,7 +334,7 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
   align-items: center; justify-content: center; flex-shrink: 0;
   transition: all .14s ease;
 }
-.tb-icon-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.tb-icon-btn svg { width: 16px; height: 16px; display: block; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
 .tb-icon-btn:hover { border-color: var(--accent); background: var(--hover); }
 .tb-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 13px; letter-spacing: .04em; white-space: nowrap; min-width: 0; overflow: hidden; }
 .brand-storm { color: var(--accent); font-weight: 900; }
@@ -372,7 +372,7 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.12); }
   display: inline-flex; align-items: center; justify-content: center;
   transition: background .12s ease, border-color .12s ease, transform .1s ease;
 }
-.tb-win svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+.tb-win svg { width: 14px; height: 14px; display: block; stroke: currentColor; fill: none; stroke-width: 1.8; }
 .tb-win:hover, .tb-win.snap-hover {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
   border-color: var(--accent);
@@ -430,7 +430,7 @@ body.sidebar-collapsed .sidebar .sidebar-status-row,
 body.sidebar-collapsed .sidebar .sidebar-footer,
 body.sidebar-collapsed .sidebar .btn-lbl { display: none !important; }
 body.sidebar-collapsed .sidebar .nav-item {
-  width: 40px; max-width: 100%; justify-content: center; padding: 0; gap: 0; overflow: hidden;
+  width: 40px; height: 36px; max-width: 100%; display: flex; align-items: center; justify-content: center; padding: 0; gap: 0; overflow: hidden;
 }
 
 /* STORM PRISM 5 Structures: s2 Top Header, s3 Bottom Dock, s4 Dual Rail, s5 Floating Island */
@@ -528,6 +528,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 .nav-ico svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nav-ico.nav-ico-prism {
   width: 24px; height: 24px; border-radius: 0; background: transparent; border: none; box-shadow: none; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .nav-ico.nav-ico-prism svg,
 .mob-nav-btn .nav-ico-prism svg,
@@ -536,8 +537,10 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
   stroke: none !important;
   stroke-width: 0;
   fill: none;
+  display: block;
 }
-.nav-ico.nav-ico-prism svg { width: 22px; height: 22px; }
+.nav-ico.nav-ico-prism > svg.storm-ico,
+.nav-ico.nav-ico-prism svg { width: 24px; height: 24px; display: block; }
 .storm-pack-swatches svg,
 .storm-live-mini-icons svg { width: 18px; height: 18px; }
 .nav-spacer { flex: 1; }
@@ -550,7 +553,8 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
   .nav-item { padding: 4px 7px; font-size: 11.5px; gap: 7px; }
   .nav-ico { width: 22px; height: 22px; }
   .nav-ico.nav-ico-prism { width: 22px; height: 22px; }
-  .nav-ico.nav-ico-prism svg { width: 20px; height: 20px; }
+  .nav-ico.nav-ico-prism > svg.storm-ico,
+  .nav-ico.nav-ico-prism svg { width: 22px; height: 22px; }
   .nav-ico.nav-ico-multi svg { width: 14px; height: 14px; }
   .sidebar-footer { padding-top: 4px; }
   .sidebar-status-card { padding: 6px 8px; gap: 3px; }
@@ -658,7 +662,9 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
   border: 1.5px solid var(--accent);
   color: var(--text);
 }
-.btn svg, .icon-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.btn svg, .icon-btn svg { width: 14px; height: 14px; display: block; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.btn svg:not([stroke="none"]), .icon-btn svg:not([stroke="none"]) { stroke: currentColor; }
+.icon-btn svg[stroke="none"] { stroke: none !important; stroke-width: 0 !important; }
 
 .hv-ripple {
   position: absolute; border-radius: 50%; pointer-events: none;
@@ -869,7 +875,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 .temp-hot { color: var(--err); }
 
 /* STORM PRISM Multi-Color Icons, Appearance Preview, Centered Dropdowns, About & Guide */
-.storm-ico { width: 15px; height: 15px; flex-shrink: 0; }
+.storm-ico { width: 16px; height: 16px; display: block; flex-shrink: 0; }
 .settings-section-card {
   border-radius: 8px; border-style: solid; border-width: var(--f-width);
   border-top-color: var(--f-top); border-left-color: var(--f-left);
@@ -880,7 +886,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
 .settings-section-title { display: inline-flex; align-items: center; gap: 7px; font-size: 12.2px; font-weight: 700; color: var(--text); }
 .set-label, .set-row > span[data-i18n] { font-weight: 700; color: var(--label); font-size: 11.8px; }
 .set-ico-lbl { display: inline-flex; align-items: center; gap: 6px; }
-.set-ico-lbl svg, .sub-tab svg { width: 15px; height: 15px; flex-shrink: 0; }
+.set-ico-lbl svg, .sub-tab svg { width: 16px; height: 16px; display: block; flex-shrink: 0; }
 .sub-tab { display: inline-flex; align-items: center; gap: 6px; }
 .sys-path-line { font-size: 11.2px; color: var(--text); opacity: .82; word-break: break-word; font-family: var(--mono-family); }
 .set-path-group { display: flex; gap: 8px; flex: 1; min-width: 220px; max-width: 65%; }
@@ -1072,7 +1078,7 @@ body.sidebar-collapsed[data-struct="s3"] .nav-item[data-tip]:hover::after {
   background: transparent; color: var(--text); font-size: 11.4px; font-weight: 700;
   display: inline-flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap;
 }
-.vs-btn svg { width: 13px; height: 13px; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vs-btn svg { width: 14px; height: 14px; display: block; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vs-btn:hover { background: var(--hover); }
 .vs-btn.active {
   color: var(--text);
@@ -1593,7 +1599,7 @@ body.theme-day .rp-idle-overlay, body.theme-dream .rp-idle-overlay, body.theme-e
     inset 0 -4px 8px rgba(0, 0, 0, 0.7),
     0 6px 14px rgba(0, 0, 0, 0.58);
 }
-.rp-face-svg { width: 23px; height: 23px; pointer-events: none; filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.25)); }
+.rp-face-svg { width: 22px; height: 22px; display: block; pointer-events: none; filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.25)); }
 .rp-face.tri { top: 0; left: 43px; border-color: rgba(16, 185, 129, 0.72); }
 .rp-face.sq { left: 0; top: 43px; border-color: rgba(236, 72, 153, 0.72); }
 .rp-face.cir { right: 0; top: 43px; border-color: rgba(244, 63, 94, 0.72); }
@@ -1694,7 +1700,9 @@ body.theme-day .rp-idle-overlay, body.theme-dream .rp-idle-overlay, body.theme-e
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
   border: 1.5px solid var(--accent);
 }
-.mob-nav-btn svg { width: 17px; height: 17px; flex-shrink: 0; }
+.mob-nav-btn svg { width: 18px; height: 18px; display: block; flex-shrink: 0; }
+.mob-nav-btn .nav-ico-prism { width: 20px; height: 20px; }
+.mob-nav-btn .nav-ico-prism svg { width: 20px; height: 20px; }
 
 /* Responsive Breakpoints (Zero Horizontal Overflow 390px..4K, DEF-011) */
 @media (max-width: 960px) {
@@ -1820,7 +1828,7 @@ body.theme-day .rp-idle-overlay, body.theme-dream .rp-idle-overlay, body.theme-e
   .rp-pad-svg { width: 14px; height: 14px; }
   .rp-face-diamond { width: 98px; height: 98px; }
   .rp-face { width: 34px; height: 34px; }
-  .rp-face-svg { width: 17px; height: 17px; }
+  .rp-face-svg { width: 16px; height: 16px; }
   .rp-face.tri, .rp-face.crs { left: 32px; }
   .rp-face.sq, .rp-face.cir { top: 32px; }
   .rp-stick-zone { width: 78px; height: 78px; }
@@ -2814,8 +2822,7 @@ body.theme-city { --st-specular-rim: rgba(255, 255, 255, 0.72); }
 .storm-ico .si-lid { transform-origin: right bottom; }
 .storm-ico .si-swing { transform-origin: center top; }
 .storm-ico .si-shackle { transform-origin: left bottom; }
-:is(button, a, .nav-item, .sv-ico-card):hover > .storm-ico,
-:is(button, a, .nav-item, .sv-ico-card):focus-visible > .storm-ico {
+:is(button:not(.tb-icon-btn):not(.icon-btn):not(.vs-btn), a, .nav-item, .sv-ico-card):hover > .storm-ico {
   transform: translateY(-1px) scale(1.06);
 }
 :is(button, a, .nav-item, .sv-ico-card):hover .storm-ico .si-spin { transform: rotate(90deg); }
@@ -3208,18 +3215,6 @@ body.theme-city { --st-specular-rim: rgba(255, 255, 255, 0.72); }
 }
 
 /* STORM PRISM 5.0.0 - Volumetric In-App Icon Slots (8 Approved Packs) */
-.nav-ico-prism {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-.nav-ico-prism > svg.storm-ico {
-  width: 21px;
-  height: 21px;
-}
 .hyp-ip-card {
   display: flex !important;
   flex-direction: column;
