@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/fonts.css"/>
   <link rel="stylesheet" href="/styles.css"/>
 </head>
-<body class="theme-midnight" data-theme="t03" data-struct="s1" data-view="flagship" data-icon-pack="studio_3d">
+<body class="theme-midnight" data-theme="t03" data-struct="s1" data-view="flagship" data-icon-pack="sculpted_toy_hd">
   <a class="storm-skip-link" href="#mainView">Skip to main content</a>
   <div class="resize-grip n" data-resize="resize_n"></div>
   <div class="resize-grip s" data-resize="resize_s"></div>
@@ -37,8 +37,8 @@
       </button>
       <div class="tb-brand">
         <img class="tb-logo" src="/assets/icon_128.png" alt="Logo"/>
-        <span><span class="brand-storm">STORM</span> PS4 PKG SENDER</span>
-        <span class="storm-version-badge tb-ver" id="tbVersion" data-version="2.8.0">2.8.0</span>
+        <span class="storm-brand-title"><span class="brand-storm">STORM</span> PS4 PKG SENDER</span>
+        <span class="storm-version-badge tb-ver" id="tbVersion" data-version="2.8.0" data-app-version="2.8.0">2.8.0</span>
       </div>
     </div>
     <div class="tb-drag" id="tbDrag"></div>
@@ -180,7 +180,7 @@
         <div class="games-grid" id="rtGrid"></div>
         <div class="table-wrap hidden" id="rtTableWrap">
           <table class="data-table">
-            <thead><tr><th class="col-title" data-i18n="col_title"></th><th style="width:102px" data-i18n="col_tid_only"></th><th style="width:68px" data-i18n="col_fw"></th><th style="width:66px" data-i18n="col_lang"></th><th style="width:86px" data-i18n="col_size"></th><th style="width:68px" data-i18n="rt_col_seeds"></th><th style="width:196px" data-i18n="col_actions"></th></tr></thead>
+            <thead><tr><th class="col-title" data-i18n="col_title"></th><th style="width:98px" data-i18n="col_tid_only"></th><th style="width:74px" data-i18n="col_ver"></th><th style="width:66px" data-i18n="col_fw"></th><th style="width:64px" data-i18n="col_lang"></th><th style="width:84px" data-i18n="col_size"></th><th style="width:62px" data-i18n="rt_col_seeds"></th><th style="width:214px" data-i18n="col_actions"></th></tr></thead>
             <tbody id="rtTbody"></tbody>
           </table>
         </div>
@@ -211,10 +211,28 @@
           <button class="btn xs" data-psub="excl" data-i18n="pshome_cat_excl"></button>
           <button class="btn xs" data-psub="two" data-i18n="pshome_cat_two"></button>
         </div>
-        <div class="toolbar-card hidden" id="fpkgiBar">
-          <input class="input grow" id="fpkgiSourceInput" data-i18n-ph="fpkgi_ph"/>
-          <button class="btn" id="btnFpkgiPick" data-i18n="browse"></button>
-          <button class="btn primary" id="btnFpkgiLoad" data-i18n="fpkgi_load_btn"></button>
+        <div class="toolbar-card hidden" id="fpkgiBar" style="flex-direction:column;align-items:stretch;gap:7px">
+          <div class="toolbar" style="padding:0">
+            <input class="input grow" id="fpkgiSourceInput" data-i18n-ph="fpkgi_ph"/>
+            <button class="btn sm" id="btnFpkgiBuiltin" type="button">STORM Homebrew</button>
+            <button class="btn sm" id="btnFpkgiPick" data-i18n="browse"></button>
+            <button class="btn sm primary" id="btnFpkgiLoad" data-i18n="fpkgi_load_btn"></button>
+            <button class="btn sm" id="btnFpkgiRefresh" type="button" data-i18n="refresh"></button>
+          </div>
+          <div class="toolbar" style="padding:0;flex-wrap:wrap;gap:6px">
+            <div class="tb-group" id="fpkgiCatFilters">
+              <button class="btn xs active-toggle" data-fpcat="ALL">Все</button>
+              <button class="btn xs" data-fpcat="HOMEBREW">Homebrew</button>
+              <button class="btn xs" data-fpcat="TOOLS">Утилиты</button>
+              <button class="btn xs" data-fpcat="EMULATOR">Эмуляторы</button>
+              <button class="btn xs" data-fpcat="MEDIA">Медиа</button>
+              <button class="btn xs" data-fpcat="GAME">Игры</button>
+              <button class="btn xs" data-fpcat="UPDATE">Обновления</button>
+              <button class="btn xs" data-fpcat="DLC">DLC</button>
+            </div>
+            <div class="grow"></div>
+            <input class="input" id="fpkgiSearchInput" placeholder="Поиск в ленте..." style="width:210px;height:26px"/>
+          </div>
         </div>
         <div class="games-grid" id="portalGrid"></div>
         <div class="pagination-bar" id="portalPaginationBar"></div>
@@ -698,10 +716,11 @@
       <!-- 7. DUAL-PANEL FTP EXPLORER -->
       <section class="page" id="page-ftp">
         <div class="dual-ftp-grid">
-          <div class="ftp-panel card">
+          <div class="ftp-panel card" id="localFtpPane">
             <div class="ftp-head">
               <span data-i18n="ftp_local_title"></span>
               <div class="tb-group">
+                <span class="badge xs cyan hidden" id="ftpClipBadgeLocal"></span>
                 <div id="ddLocalDriveWrap" style="min-width:80px"></div>
                 <button class="btn xs" id="btnLocalUp" data-i18n-tip="ftp_up">
                   <span class="monolith-ico-slot" data-monolith-icon="up" data-monolith-size="14"></span>
@@ -709,11 +728,22 @@
                 <button class="btn xs ok" id="btnLocalToQueue" data-i18n="ftp_to_queue"></button>
               </div>
             </div>
+            <div class="toolbar ftp-ops-bar">
+              <button class="btn xs" id="btnLocalMkdir" type="button" data-storm-tip="F7">+ Папка</button>
+              <button class="btn xs" id="btnLocalCut" type="button" data-storm-tip="Ctrl+X">Вырезать</button>
+              <button class="btn xs" id="btnLocalCopy" type="button" data-storm-tip="Ctrl+C">Копировать</button>
+              <button class="btn xs" id="btnLocalPaste" type="button" data-storm-tip="Ctrl+V">Вставить</button>
+              <button class="btn xs" id="btnLocalRename" type="button" data-storm-tip="F2">Переименовать</button>
+              <button class="btn xs" id="btnLocalMove" type="button">Переместить</button>
+              <button class="btn xs danger" id="btnLocalDelete" type="button" data-storm-tip="Del">Удалить</button>
+              <button class="btn xs primary" id="btnLocalUploadSel" type="button">-> PS4</button>
+              <button class="btn xs" id="btnLocalRefresh" type="button" data-storm-tip="F5">Обновить</button>
+            </div>
             <div class="toolbar">
               <input class="input grow" id="localPathInput" style="height:27px"/>
               <button class="btn sm primary" id="btnLocalGo" data-i18n="btn_open"></button>
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap" id="localFtpDropWrap">
               <table class="data-table">
                 <thead><tr><th class="col-title" data-i18n="col_name"></th><th style="width:76px" data-i18n="col_size"></th><th style="width:104px" data-i18n="col_actions"></th></tr></thead>
                 <tbody id="localFtpTbody"></tbody>
@@ -721,15 +751,26 @@
             </div>
           </div>
 
-          <div class="ftp-panel card">
+          <div class="ftp-panel card" id="remoteFtpPane">
             <div class="ftp-head">
               <span data-i18n="ftp_remote_title"></span>
               <div class="tb-group">
+                <span class="badge xs cyan hidden" id="ftpClipBadgeRemote"></span>
                 <button class="btn xs" id="btnFtpUp" data-i18n-tip="ftp_up">
                   <span class="monolith-ico-slot" data-monolith-icon="up" data-monolith-size="14"></span>
                 </button>
                 <button class="btn xs" id="btnFtpMkdir" data-i18n="btn_mkdir"></button>
               </div>
+            </div>
+            <div class="toolbar ftp-ops-bar">
+              <button class="btn xs" id="btnFtpCut" type="button" data-storm-tip="Ctrl+X">Вырезать</button>
+              <button class="btn xs" id="btnFtpCopy" type="button" data-storm-tip="Ctrl+C">Копировать</button>
+              <button class="btn xs" id="btnFtpPaste" type="button" data-storm-tip="Ctrl+V">Вставить</button>
+              <button class="btn xs" id="btnFtpRename" type="button" data-storm-tip="F2">Переименовать</button>
+              <button class="btn xs" id="btnFtpMove" type="button">Переместить</button>
+              <button class="btn xs danger" id="btnFtpDelete" type="button" data-storm-tip="Del">Удалить</button>
+              <button class="btn xs primary" id="btnFtpDownloadSel" type="button"><- ПК</button>
+              <button class="btn xs" id="btnFtpRefresh" type="button" data-storm-tip="F5">Обновить</button>
             </div>
             <div class="toolbar">
               <button class="btn xs" data-ftp="/user/app/">/app</button>
@@ -746,7 +787,7 @@
               <input class="input" id="ftpSearchInput" data-i18n-ph="search" style="width:110px;height:27px"/>
               <button class="btn sm" id="btnFtpSearch" data-i18n="search"></button>
             </div>
-            <div class="table-wrap">
+            <div class="table-wrap" id="remoteFtpDropWrap">
               <table class="data-table">
                 <thead><tr><th class="col-title" data-i18n="col_name"></th><th style="width:76px" data-i18n="col_size"></th><th style="width:104px" data-i18n="col_actions"></th></tr></thead>
                 <tbody id="ftpTbody"></tbody>
@@ -756,9 +797,19 @@
         </div>
       </section>
 
-      <!-- 8. BACKPORT, REMARRY, KEYSTONE, USB & SFO -->
+      <!-- 8. BACKPORT, REMARRY, KEYSTONE, EXTRACT/BUILD, USB & SFO -->
       <section class="page" id="page-backport">
         <div class="scroll-area">
+          <!-- Toolchain Status Strip -->
+          <div class="card" style="display:flex;flex-direction:column;gap:7px">
+            <div class="toolbar" style="padding:0;flex-wrap:wrap;gap:6px">
+              <b>Инструменты PS4 PKG / SELF</b>
+              <div class="tb-group" id="bpToolsBar" style="flex-wrap:wrap;gap:5px"></div>
+              <div class="grow"></div>
+              <button class="btn xs" id="btnBpToolsRefresh" type="button" data-i18n="refresh"></button>
+            </div>
+          </div>
+
           <div class="card" style="display:flex;flex-direction:column;gap:9px">
             <div class="toolbar">
               <input class="input grow" id="bpPkgPath" data-i18n-ph="bp_pkg_ph"/>
@@ -795,6 +846,45 @@
             <div id="bpPostActions" class="tb-group hidden"></div>
           </div>
 
+          <!-- PKG Extract / Build / Replace / Unfself Toolkit -->
+          <div class="dual-ftp-grid" style="flex:none">
+            <div class="card" style="display:flex;flex-direction:column;gap:8px">
+              <b>Извлечение и просмотр PKG</b>
+              <div class="toolbar" style="padding:0;flex-wrap:wrap;gap:6px">
+                <button class="btn sm primary" id="btnPkgExtractFull" type="button">Извлечь весь PKG</button>
+                <button class="btn sm" id="btnPkgExtractAssets" type="button">Извлечь SFO / Иконки / Keystone</button>
+                <button class="btn sm" id="btnPkgListEntries" type="button">Содержимое PKG</button>
+                <button class="btn sm" id="btnUnfself" type="button">SELF -&gt; ELF</button>
+              </div>
+              <div id="pkgExtractStatus" class="muted mono" style="font-size:11.2px"></div>
+              <div id="pkgEntriesWrap" class="hidden" style="max-height:190px;overflow:auto;border:1px solid var(--s-border);border-radius:6px;padding:6px"></div>
+            </div>
+
+            <div class="card" style="display:flex;flex-direction:column;gap:8px">
+              <b>Сборка и модификация PKG</b>
+              <div style="display:flex;gap:6px">
+                <input class="input grow" id="pkgBuildSrcDir" placeholder="Папка с исходниками игры (sce_sys/param.sfo)..."/>
+                <button class="btn sm" id="btnPkgBuildPickSrc" type="button" data-i18n="browse"></button>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <input class="input grow" id="pkgBuildCid" placeholder="Content ID (EP9000-CUSA00001_00-...)"/>
+                <select class="input" id="pkgBuildType" style="width:118px;background:var(--bg-2);color:var(--text);color-scheme:dark">
+                  <option value="gd">Игра (GD)</option>
+                  <option value="gp">Патч (GP)</option>
+                  <option value="ac">DLC (AC)</option>
+                </select>
+                <button class="btn sm ok" id="btnPkgBuildRun" type="button">Собрать PKG</button>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--s-border);padding-top:7px">
+                <input class="input grow" id="pkgAssetPath" placeholder="Файл для замены/добавления (icon0.png, pic1.png, param.sfo...)"/>
+                <button class="btn sm" id="btnPkgAssetPick" type="button" data-i18n="browse"></button>
+                <input class="input" id="pkgAssetSlot" value="icon0.png" placeholder="icon0.png / sce_sys/..." style="width:150px"/>
+                <button class="btn sm primary" id="btnPkgAssetReplace" type="button">Внедрить в PKG</button>
+              </div>
+              <div id="pkgBuildStatus" class="muted mono" style="font-size:11.2px"></div>
+            </div>
+          </div>
+
           <div class="dual-ftp-grid" style="flex:none">
             <div class="card" style="display:flex;flex-direction:column;gap:8px">
               <b data-i18n="remarry_title"></b>
@@ -822,9 +912,12 @@
           </div>
 
           <div class="card" id="sfoInspectCard" style="display:flex;flex-direction:column;gap:8px">
-            <div class="toolbar" style="justify-content:space-between">
+            <div class="toolbar" style="justify-content:space-between;flex-wrap:wrap;gap:6px">
               <b data-i18n="sfo_title"></b>
-              <div class="tb-group">
+              <div class="tb-group" style="flex-wrap:wrap;gap:5px">
+                <button class="btn xs" id="btnSfoOpenFile" type="button">Открыть PKG / SFO</button>
+                <button class="btn xs" id="btnSfoAddKey" type="button">+ Добавить ключ</button>
+                <button class="btn xs" id="btnSfoExport" type="button">Экспорт param.sfo</button>
                 <button class="btn xs" id="btnSfoValidate" data-i18n="btn_validate_pkg"></button>
                 <button class="btn xs primary" id="btnSfoSaveInplace" data-i18n="sfo_save_btn"></button>
               </div>
@@ -863,7 +956,7 @@
         </div>
 
         <div class="settings-scroll">
-          <!-- Appearance (STORM PRISM: 13 Themes, 13 Accents, 11 Fonts, 5 Structures, 8 Icon Packs, 4 Views) -->
+          <!-- Appearance (STORM PRISM: 13 Themes, 13 Accents, 11 Fonts, 5 Structures, 10 Icon Packs, 4 Views) -->
           <div class="stab-pane" id="stab-appearance" style="display:flex;flex-direction:column;gap:10px">
             <div class="settings-section-card">
               <div class="settings-grid">
@@ -1187,9 +1280,9 @@
               </strong>
               <p class="about-ack-line" data-i18n="about_credits_body"></p>
             </div>
-            <div class="storm-legal-footer" id="aboutLegalFooter">
-              <span>STORM TEAM - STORM PRISM</span>
-              <span class="storm-checksum-badge">2.8.0</span>
+            <div class="about-meta-row" id="aboutMetaRow">
+              <span>STORM TEAM</span>
+              <span class="storm-checksum-badge" id="aboutVersionBadge">2.8.0</span>
             </div>
           </div>
         </div>
@@ -1208,6 +1301,16 @@
     </div>
     <div class="sb-center" id="sbCenter"></div>
     <div class="sb-right" id="sbRight"></div>
+  </footer>
+
+  <!-- Mandatory Compact Legal Footer (STORM PRISM 5.0.0 - Law 84 / DEF-037 / DEF-049) -->
+  <footer class="storm-legal-footer" id="stormLegalFooter" role="contentinfo" aria-label="Правовая информация STORM TEAM">
+    <span class="storm-legal-copy" id="stormLegalCopy">STORM PS4 PKG SENDER 2.8.0 | Разработано STORM TEAM | <span class="storm-copyright-sign" data-no-emoji-replace="1">&copy;</span> 2027 STORM TEAM. Все права защищены.</span>
+    <div class="storm-legal-links">
+      <button type="button" class="storm-legal-link" data-legal-action="cookies">Cookies</button>
+      <button type="button" class="storm-legal-link" data-legal-action="privacy">Конфиденциальность</button>
+      <button type="button" class="storm-legal-link" data-legal-action="terms">Условия</button>
+    </div>
   </footer>
 
   <!-- Ctrl+K Smart Search / Command Palette (STORM PRISM) -->

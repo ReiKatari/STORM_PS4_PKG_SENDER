@@ -84,6 +84,10 @@ impl AppController {
                 let path = s("path");
                 let is_remote = b("isRemote", false);
                 let ip = self.active_ip(&s("ip"));
+                let ext = Path::new(&path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
+                    return Some(IpcResponse::err("Preview allowed only for image files"));
+                }
                 let bytes_res: Result<Vec<u8>> = if is_remote {
                     let fp = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
                     tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
@@ -94,10 +98,7 @@ impl AppController {
                     }).await.unwrap_or_else(|e| Err(e.into()))
                 } else {
                     let p = PathBuf::from(&path);
-                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
-                        Err(anyhow::anyhow!("Preview allowed only for image files"))
-                    } else if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                    if p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
                         Err(anyhow::anyhow!("Invalid local image path"))
                     } else if fs::metadata(&p).map(|m| m.len() > 16 * 1024 * 1024).unwrap_or(true) {
                         Err(anyhow::anyhow!("Image not found or exceeds 16 MB limit"))
@@ -107,11 +108,26 @@ impl AppController {
                 };
                 match bytes_res {
                     Ok(raw) => {
-                        let mime = if raw.starts_with(b"\xff\xd8") { "image/jpeg" }
-                            else if raw.len() >= 12 && &raw[0..4] == b"RIFF" && &raw[8..12] == b"WEBP" { "image/webp" }
-                            else { "image/png" };
-                        let b64 = base64::engine::general_purpose::STANDARD.encode(&raw);
-                        IpcResponse::ok(json!({ "dataUrl": format!("data:{mime};base64,{b64}") }))
+                        let mime = if raw.starts_with(b"\xff\xd8") {
+                            Some("image/jpeg")
+                        } else if raw.len() >= 8 && &raw[0..8] == b"\x89PNG\r\n\x1a\n" {
+                            Some("image/png")
+                        } else if raw.len() >= 12 && &raw[0..4] == b"RIFF" && &raw[8..12] == b"WEBP" {
+                            Some("image/webp")
+                        } else if raw.len() >= 4 && &raw[0..4] == b"GIF8" {
+                            Some("image/gif")
+                        } else if raw.len() >= 2 && &raw[0..2] == b"BM" {
+                            Some("image/bmp")
+                        } else {
+                            None
+                        };
+                        match mime {
+                            Some(m) => {
+                                let b64 = base64::engine::general_purpose::STANDARD.encode(&raw);
+                                IpcResponse::ok(json!({ "dataUrl": format!("data:{m};base64,{b64}") }))
+                            }
+                            None => IpcResponse::err("File content is not a valid image"),
+                        }
                     }
                     Err(e) => IpcResponse::err(e),
                 }
@@ -271,6 +287,221 @@ impl AppController {
                 }
             }
 
+
+            "local_fs_mkdir" => {
+                let path = s("path");
+                match local_fs_mkdir_impl(Path::new(&path)) {
+                    Ok(()) => IpcResponse::ok(json!({ "ok": true })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "local_fs_delete" => {
+                let paths: Vec<String> = payload
+                    .get("paths")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_else(|| {
+                        let single = s("path");
+                        if single.is_empty() { Vec::new() } else { vec![single] }
+                    });
+                match tokio::task::spawn_blocking(move || local_fs_delete_impl(&paths)).await {
+                    Ok(Ok(n)) => IpcResponse::ok(json!({ "deleted": n })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "local_fs_rename" => {
+                let path = s("path");
+                let new_name = s("newName");
+                match local_fs_rename_impl(Path::new(&path), &new_name) {
+                    Ok(np) => IpcResponse::ok(json!({ "path": np.to_string_lossy() })),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "local_fs_copy" => {
+                let sources: Vec<String> = payload.get("sources").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                let dest_dir = s("destDir");
+                match tokio::task::spawn_blocking(move || local_fs_copy_impl(&sources, Path::new(&dest_dir))).await {
+                    Ok(Ok(n)) => IpcResponse::ok(json!({ "copied": n })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "local_fs_move" => {
+                let sources: Vec<String> = payload.get("sources").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                let dest_dir = s("destDir");
+                match tokio::task::spawn_blocking(move || local_fs_move_impl(&sources, Path::new(&dest_dir))).await {
+                    Ok(Ok(n)) => IpcResponse::ok(json!({ "moved": n })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "ftp_move" => {
+                let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
+                let sources: Vec<String> = payload.get("sources").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                let dest_dir = s("destDir");
+                let res = tokio::task::spawn_blocking(move || -> Result<usize> {
+                    if sources.is_empty() || dest_dir.trim().is_empty() {
+                        return Err(anyhow::anyhow!("Sources and destination directory are required"));
+                    }
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 8)?;
+                    let dst_base = dest_dir.trim_end_matches('/');
+                    let mut moved = 0usize;
+                    for src in sources {
+                        let name = src.trim_end_matches('/').rsplit('/').next().unwrap_or("").trim();
+                        if name.is_empty() || name == "." || name == ".." { continue; }
+                        let target = if dst_base.is_empty() { format!("/{name}") } else { format!("{dst_base}/{name}") };
+                        if target == src { continue; }
+                        ftp.rename(&src, &target)?;
+                        moved += 1;
+                    }
+                    ftp.quit();
+                    Ok(moved)
+                }).await;
+                match res {
+                    Ok(Ok(n)) => IpcResponse::ok(json!({ "moved": n })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "ftp_copy" => {
+                let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
+                let items: Vec<Value> = payload.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let dest_dir = s("destDir");
+                let stage_root = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.root_dir.join("tmp_ftp_copy");
+                let res = tokio::task::spawn_blocking(move || -> Result<usize> {
+                    if items.is_empty() || dest_dir.trim().is_empty() {
+                        return Err(anyhow::anyhow!("Items and destination directory are required"));
+                    }
+                    static FTP_COPY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let seq = FTP_COPY_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let stage = stage_root.join(format!("cp_{}_{}", std::process::id(), seq));
+                    let _ = fs::remove_dir_all(&stage);
+                    fs::create_dir_all(&stage)?;
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 10)?;
+                    let dst_base = dest_dir.trim_end_matches('/');
+                    let mut copied = 0usize;
+                    for it in items {
+                        let src = it.get("path").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let is_dir = it.get("isDir").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let raw_name = src.trim_end_matches('/').rsplit('/').next().unwrap_or("").trim();
+                        let valid_name = !raw_name.is_empty()
+                            && raw_name != "."
+                            && raw_name != ".."
+                            && !raw_name.contains('/')
+                            && !raw_name.contains('\\')
+                            && !raw_name.contains(':')
+                            && Path::new(raw_name).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+                        if src.is_empty() || !valid_name { continue; }
+                        let mut target = if dst_base.is_empty() { format!("/{raw_name}") } else { format!("{dst_base}/{raw_name}") };
+                        if target == src {
+                            target = format!("{target}_copy");
+                        }
+                        let local_tmp = stage.join(raw_name);
+                        if is_dir {
+                            let _ = ftp.download_dir_recursive(src, &local_tmp)?;
+                            let _ = ftp.upload_dir_recursive(&local_tmp, &target)?;
+                            let _ = fs::remove_dir_all(&local_tmp);
+                        } else {
+                            let _ = ftp.download_file(src, &local_tmp)?;
+                            let _ = ftp.upload_file(&local_tmp, &target)?;
+                            let _ = fs::remove_file(&local_tmp);
+                        }
+                        copied += 1;
+                    }
+                    let _ = fs::remove_dir_all(&stage);
+                    ftp.quit();
+                    Ok(copied)
+                }).await;
+                match res {
+                    Ok(Ok(n)) => IpcResponse::ok(json!({ "copied": n })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "ftp_batch_delete" => {
+                let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
+                let items: Vec<Value> = payload.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let res = tokio::task::spawn_blocking(move || -> Result<usize> {
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 8)?;
+                    let mut deleted = 0usize;
+                    for it in items {
+                        let p = it.get("path").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let is_dir = it.get("isDir").and_then(|v| v.as_bool()).unwrap_or(false);
+                        if p.is_empty() || p == "/" { continue; }
+                        if is_dir { ftp.remove_dir_recursive(p)?; } else { ftp.delete_file(p)?; }
+                        deleted += 1;
+                    }
+                    ftp.quit();
+                    Ok(deleted)
+                }).await;
+                match res {
+                    Ok(Ok(n)) => IpcResponse::ok(json!({ "deleted": n })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "ftp_batch_transfer" => {
+                let ip = self.active_ip(&s("ip"));
+                let port = self.resolve_ftp_port(&ip, payload.get("port").and_then(|v| v.as_u64()));
+                let direction = s("direction");
+                let dest_dir = s("destDir");
+                let items: Vec<Value> = payload.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let is_dl = direction.eq_ignore_ascii_case("download");
+                let res = tokio::task::spawn_blocking(move || -> Result<(usize, u64)> {
+                    let mut ftp = ftp_client::FtpClient::connect(&ip, port, 10)?;
+                    let mut count = 0usize;
+                    let mut total_bytes = 0u64;
+                    for it in items {
+                        let src = it.get("path").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        let is_dir = it.get("isDir").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let name = it.get("name").and_then(|v| v.as_str())
+                            .filter(|n| !n.trim().is_empty())
+                            .map(|n| n.trim().to_string())
+                            .unwrap_or_else(|| src.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string());
+                        if src.is_empty() || name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\\') {
+                            continue;
+                        }
+                        if is_dl {
+                            let lp = Path::new(&dest_dir).join(&name);
+                            let b = if is_dir { ftp.download_dir_recursive(src, &lp)?.1 } else { ftp.download_file(src, &lp)? };
+                            total_bytes += b;
+                        } else {
+                            let dst_base = dest_dir.trim_end_matches('/');
+                            let rp = if dst_base.is_empty() { format!("/{name}") } else { format!("{dst_base}/{name}") };
+                            let b = if is_dir { ftp.upload_dir_recursive(Path::new(src), &rp)?.1 } else { ftp.upload_file(Path::new(src), &rp)? };
+                            total_bytes += b;
+                        }
+                        count += 1;
+                    }
+                    ftp.quit();
+                    Ok((count, total_bytes))
+                }).await;
+                match res {
+                    Ok(Ok((c, b))) => IpcResponse::ok(json!({ "count": c, "bytes": b })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
             // ---------- Backport Tool (3.55 - 14.05) ----------
 
             _ => return None,
@@ -293,5 +524,172 @@ impl AppController {
             return g.settings.manual_ftp_port;
         }
         2121
+    }
+}
+
+fn is_drive_root(p: &Path) -> bool {
+    p.parent().is_none() || p.as_os_str().is_empty()
+}
+
+fn local_fs_mkdir_impl(path: &Path) -> Result<()> {
+    if path.as_os_str().is_empty() {
+        return Err(anyhow::anyhow!("Directory path is required"));
+    }
+    fs::create_dir_all(path)?;
+    Ok(())
+}
+
+fn local_fs_delete_impl(paths: &[String]) -> Result<usize> {
+    let mut count = 0usize;
+    for raw in paths {
+        let p = Path::new(raw.trim());
+        if raw.trim().is_empty() || is_drive_root(p) {
+            return Err(anyhow::anyhow!("Refusing to delete empty or root path"));
+        }
+        if !p.exists() { continue; }
+        if p.is_dir() { fs::remove_dir_all(p)?; } else { fs::remove_file(p)?; }
+        count += 1;
+    }
+    Ok(count)
+}
+
+fn local_fs_rename_impl(path: &Path, new_name: &str) -> Result<PathBuf> {
+    let clean = new_name.trim();
+    if clean.is_empty() || clean == "." || clean == ".." || clean.contains('/') || clean.contains('\\') {
+        return Err(anyhow::anyhow!("Invalid target name"));
+    }
+    if !path.exists() || is_drive_root(path) {
+        return Err(anyhow::anyhow!("Source path does not exist or is a root"));
+    }
+    let parent = path.parent().ok_or_else(|| anyhow::anyhow!("Cannot determine parent directory"))?;
+    let dst = parent.join(clean);
+    if dst == path {
+        return Ok(dst);
+    }
+    if dst.exists() {
+        return Err(anyhow::anyhow!("Target name already exists"));
+    }
+    fs::rename(path, &dst)?;
+    Ok(dst)
+}
+
+fn copy_dir_recursive_local(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let e = entry?;
+        let ep = e.path();
+        let tp = dst.join(e.file_name());
+        if ep.is_dir() {
+            copy_dir_recursive_local(&ep, &tp)?;
+        } else {
+            fs::copy(&ep, &tp)?;
+        }
+    }
+    Ok(())
+}
+
+fn resolve_non_colliding_dst(src: &Path, dest_dir: &Path) -> Result<PathBuf> {
+    let name = src.file_name().ok_or_else(|| anyhow::anyhow!("Invalid source filename"))?;
+    let mut dst = dest_dir.join(name);
+    if dst == src || dst.exists() {
+        let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("item");
+        let ext = if src.is_dir() { String::new() } else { src.extension().and_then(|e| e.to_str()).map(|e| format!(".{e}")).unwrap_or_default() };
+        for i in 1..=99 {
+            let suf = if i == 1 { " (copy)".to_string() } else { format!(" (copy {i})") };
+            let cand = dest_dir.join(format!("{stem}{suf}{ext}"));
+            if !cand.exists() {
+                dst = cand;
+                break;
+            }
+        }
+        if dst == src || dst.exists() {
+            let ts = chrono::Utc::now().timestamp_millis();
+            let fallback = dest_dir.join(format!("{stem}_{ts}{ext}"));
+            if fallback.exists() {
+                return Err(anyhow::anyhow!("Cannot find non-colliding destination filename"));
+            }
+            dst = fallback;
+        }
+    }
+    Ok(dst)
+}
+
+fn local_fs_copy_impl(sources: &[String], dest_dir: &Path) -> Result<usize> {
+    if !dest_dir.is_dir() {
+        return Err(anyhow::anyhow!("Destination directory does not exist"));
+    }
+    let mut count = 0usize;
+    for raw in sources {
+        let src = Path::new(raw.trim());
+        if !src.exists() || is_drive_root(src) { continue; }
+        let dst = resolve_non_colliding_dst(src, dest_dir)?;
+        if src.is_dir() {
+            copy_dir_recursive_local(src, &dst)?;
+        } else {
+            fs::copy(src, &dst)?;
+        }
+        count += 1;
+    }
+    Ok(count)
+}
+
+fn local_fs_move_impl(sources: &[String], dest_dir: &Path) -> Result<usize> {
+    if !dest_dir.is_dir() {
+        return Err(anyhow::anyhow!("Destination directory does not exist"));
+    }
+    let dest_canon = fs::canonicalize(dest_dir)?;
+    let mut count = 0usize;
+    for raw in sources {
+        let src = Path::new(raw.trim());
+        if !src.exists() || is_drive_root(src) { continue; }
+        let src_canon = fs::canonicalize(src)?;
+        if src.is_dir() && dest_canon.starts_with(&src_canon) {
+            return Err(anyhow::anyhow!("Cannot move a directory into itself or its descendant"));
+        }
+        let name = src.file_name().ok_or_else(|| anyhow::anyhow!("Invalid source filename"))?;
+        let dst = dest_dir.join(name);
+        if dst == src { continue; }
+        if dst.exists() {
+            return Err(anyhow::anyhow!("Target already exists: {}", dst.display()));
+        }
+        if fs::rename(src, &dst).is_err() {
+            if src.is_dir() {
+                copy_dir_recursive_local(src, &dst)?;
+                fs::remove_dir_all(src)?;
+            } else {
+                fs::copy(src, &dst)?;
+                fs::remove_file(src)?;
+            }
+        }
+        count += 1;
+    }
+    Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_local_fs_crud_roundtrip() {
+        let root = std::env::temp_dir().join(format!("storm_fs_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dir_a = root.join("a");
+        let dir_b = root.join("b");
+        local_fs_mkdir_impl(&dir_a).unwrap();
+        local_fs_mkdir_impl(&dir_b).unwrap();
+        let f1 = dir_a.join("hello.txt");
+        fs::write(&f1, b"storm").unwrap();
+
+        let renamed = local_fs_rename_impl(&f1, "world.txt").unwrap();
+        assert!(renamed.is_file());
+        assert_eq!(local_fs_copy_impl(&[renamed.to_string_lossy().into()], &dir_b).unwrap(), 1);
+        assert!(dir_b.join("world.txt").is_file());
+        assert_eq!(local_fs_copy_impl(&[renamed.to_string_lossy().into()], &dir_a).unwrap(), 1);
+        assert!(dir_a.join("world (copy).txt").is_file());
+        assert_eq!(local_fs_move_impl(&[dir_a.join("world (copy).txt").to_string_lossy().into()], &dir_b).unwrap(), 1);
+        assert!(dir_b.join("world (copy).txt").is_file());
+        assert_eq!(local_fs_delete_impl(&[dir_a.to_string_lossy().into(), dir_b.to_string_lossy().into()]).unwrap(), 2);
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -65,9 +65,11 @@
     "1800p": [3200, 1800],
     "2160p": [3840, 2160],
   };
-  let glState = null; // { gl, prog, texCurr, texPrev, uRes, uSharpen, uBlend, failed }
+  let glState = null; // { gl, prog, texCurr, texPrev, uTexSize, uSharpen, uBlend, texAllocW, texAllocH, failed }
   let hasCurrFrame = false;
   let hasPrevFrame = false;
+  let pendingVideoFrame = null;
+  let pendingScreenshotCallback = null;
   let lastFrameTs = 0;
   let lastPacedDrawTs = 0;
   let prevFrameIntervalMs = 16.67;
@@ -155,7 +157,7 @@
     try {
       gl = canvas.getContext("webgl2", {
         alpha: false, antialias: false, depth: false, stencil: false,
-        desynchronized: true, preserveDrawingBuffer: true, powerPreference: "high-performance",
+        desynchronized: true, preserveDrawingBuffer: false, powerPreference: "high-performance",
       });
     } catch (err) {
       console.debug("[RemotePlay:webgl2Init]", err);
@@ -259,6 +261,7 @@
     gl.uniform1i(gl.getUniformLocation(prog, "uPrev"), 1);
     glState = {
       gl, prog, texCurr, texPrev, failed: false,
+      texAllocW: 0, texAllocH: 0,
       uTexSize: gl.getUniformLocation(prog, "uTexSize"),
       uSharpen: gl.getUniformLocation(prog, "uSharpen"),
       uBlend: gl.getUniformLocation(prog, "uBlend"),
@@ -292,23 +295,109 @@
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
+  function consumePendingScreenshot(canvas) {
+    if (!pendingScreenshotCallback || !canvas) return;
+    const cb = pendingScreenshotCallback;
+    pendingScreenshotCallback = null;
+    try {
+      canvas.toBlob(cb, "image/png");
+    } catch (err) {
+      console.debug("[RemotePlay:screenshot]", err);
+    }
+  }
+
   function startFramePacer() {
     if (framePaceRaf !== null) return;
     const tick = now => {
       framePaceRaf = requestAnimationFrame(tick);
-      if (streamState !== "streaming" || rpFps <= 60 || !glState || !glState.gl || !hasCurrFrame || !lastFrameTs) return;
-      const targetInterval = 1000 / rpFps;
-      if (now - lastPacedDrawTs < targetInterval * 0.92) return;
-      lastPacedDrawTs = now;
-      // Keep uCurr at 1.0 to avoid backward-blending ghosting or uninitialized texPrev flashes
-      renderGlFrame(1.0);
-      pacedFramesDrawn++;
-      if (!pacedFpsTs) pacedFpsTs = now;
-      if (now - pacedFpsTs >= 1000) {
-        pacedMeasuredFps = Math.round((pacedFramesDrawn * 10000) / (now - pacedFpsTs)) / 10;
-        pacedFramesDrawn = 0;
-        pacedFpsTs = now;
-        renderHud();
+      if (streamState !== "streaming") return;
+      if (pendingVideoFrame) {
+        const frame = pendingVideoFrame;
+        pendingVideoFrame = null;
+        try {
+          latestTelemetry.nativeWidth = frame.displayWidth;
+          latestTelemetry.nativeHeight = frame.displayHeight;
+          const [targetW, targetH] = RES_DIMS[rpQuality] || [frame.displayWidth, frame.displayHeight];
+          latestTelemetry.width = targetW;
+          latestTelemetry.height = targetH;
+          latestTelemetry.upscaled = targetW > frame.displayWidth || targetH > frame.displayHeight;
+
+          const gls = ensureGlRenderer();
+          const canvas = $("rpVideoCanvas");
+          if (gls && gls.gl) {
+            const { gl } = gls;
+            if (lastFrameTs > 0) {
+              const dt = now - lastFrameTs;
+              if (dt >= 4 && dt <= 100) prevFrameIntervalMs = prevFrameIntervalMs * 0.7 + dt * 0.3;
+            }
+            lastFrameTs = now;
+            lastPacedDrawTs = now;
+            const fw = frame.displayWidth;
+            const fh = frame.displayHeight;
+            if (gls.texAllocW !== fw || gls.texAllocH !== fh) {
+              gl.bindTexture(gl.TEXTURE_2D, gls.texPrev);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, fw, fh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+              gl.bindTexture(gl.TEXTURE_2D, gls.texCurr);
+              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+              gls.texAllocW = fw;
+              gls.texAllocH = fh;
+              hasPrevFrame = false;
+            } else {
+              if (hasCurrFrame) {
+                const tmp = gls.texPrev;
+                gls.texPrev = gls.texCurr;
+                gls.texCurr = tmp;
+                hasPrevFrame = true;
+              }
+              gl.bindTexture(gl.TEXTURE_2D, gls.texCurr);
+              gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+            }
+            hasCurrFrame = true;
+            renderGlFrame(1.0);
+            consumePendingScreenshot(canvas);
+          } else if (canvas) {
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+              canvas.width = targetW;
+              canvas.height = targetH;
+            }
+            const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+            if (ctx) {
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = "high";
+              ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
+              consumePendingScreenshot(canvas);
+            }
+          }
+          localFramesDrawn++;
+          if (!localFpsTs) localFpsTs = now;
+          if (now - localFpsTs >= 1000) {
+            localMeasuredFps = Math.round((localFramesDrawn * 10000) / (now - localFpsTs)) / 10;
+            localFramesDrawn = 0;
+            localFpsTs = now;
+            renderHud();
+          }
+        } finally {
+          frame.close();
+        }
+        return;
+      }
+      if (pendingScreenshotCallback && glState && glState.gl && hasCurrFrame) {
+        renderGlFrame(1.0);
+        consumePendingScreenshot($("rpVideoCanvas"));
+      }
+      if (rpFps > 60 && glState && glState.gl && hasCurrFrame && lastFrameTs) {
+        const targetInterval = 1000 / rpFps;
+        if (now - lastPacedDrawTs < targetInterval * 0.92) return;
+        lastPacedDrawTs = now;
+        renderGlFrame(1.0);
+        pacedFramesDrawn++;
+        if (!pacedFpsTs) pacedFpsTs = now;
+        if (now - pacedFpsTs >= 1000) {
+          pacedMeasuredFps = Math.round((pacedFramesDrawn * 10000) / (now - pacedFpsTs)) / 10;
+          pacedFramesDrawn = 0;
+          pacedFpsTs = now;
+          renderHud();
+        }
       }
     };
     framePaceRaf = requestAnimationFrame(tick);
@@ -319,6 +408,11 @@
       cancelAnimationFrame(framePaceRaf);
       framePaceRaf = null;
     }
+    if (pendingVideoFrame) {
+      try { pendingVideoFrame.close(); } catch (err) { console.debug("[RemotePlay:closePendingFrame]", err); }
+      pendingVideoFrame = null;
+    }
+    pendingScreenshotCallback = null;
     pacedFramesDrawn = 0;
     pacedFpsTs = 0;
     pacedMeasuredFps = 0;
@@ -341,61 +435,11 @@
     try {
       videoDecoder = new VideoDecoder({
         output: frame => {
-          try {
-            const now = performance.now();
-            latestTelemetry.nativeWidth = frame.displayWidth;
-            latestTelemetry.nativeHeight = frame.displayHeight;
-            const [targetW, targetH] = RES_DIMS[rpQuality] || [frame.displayWidth, frame.displayHeight];
-            latestTelemetry.width = targetW;
-            latestTelemetry.height = targetH;
-            latestTelemetry.upscaled = targetW > frame.displayWidth || targetH > frame.displayHeight;
-
-            const gls = ensureGlRenderer();
-            if (gls && gls.gl) {
-              const { gl } = gls;
-              if (lastFrameTs > 0) {
-                const dt = now - lastFrameTs;
-                if (dt >= 4 && dt <= 100) prevFrameIntervalMs = prevFrameIntervalMs * 0.7 + dt * 0.3;
-              }
-              lastFrameTs = now;
-              lastPacedDrawTs = now;
-              // Only swap into texPrev after at least one real frame has populated texCurr
-              if (hasCurrFrame) {
-                const tmp = gls.texPrev;
-                gls.texPrev = gls.texCurr;
-                gls.texCurr = tmp;
-                hasPrevFrame = true;
-              }
-              gl.bindTexture(gl.TEXTURE_2D, gls.texCurr);
-              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
-              hasCurrFrame = true;
-              renderGlFrame(1.0);
-            } else {
-              const canvas = $("rpVideoCanvas");
-              if (canvas) {
-                if (canvas.width !== targetW || canvas.height !== targetH) {
-                  canvas.width = targetW;
-                  canvas.height = targetH;
-                }
-                const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
-                if (ctx) {
-                  ctx.imageSmoothingEnabled = true;
-                  ctx.imageSmoothingQuality = "high";
-                  ctx.drawImage(frame, 0, 0, canvas.width, canvas.height);
-                }
-              }
-            }
-            localFramesDrawn++;
-            if (!localFpsTs) localFpsTs = now;
-            if (now - localFpsTs >= 1000) {
-              localMeasuredFps = Math.round((localFramesDrawn * 10000) / (now - localFpsTs)) / 10;
-              localFramesDrawn = 0;
-              localFpsTs = now;
-              renderHud();
-            }
-          } finally {
-            frame.close();
+          // Newest-frame-wins VSync slot: never let decoded frames stall or accumulate latency
+          if (pendingVideoFrame) {
+            try { pendingVideoFrame.close(); } catch (err) { console.debug("[RemotePlay:dropPendingFrame]", err); }
           }
+          pendingVideoFrame = frame;
         },
         error: err => {
           console.debug("[RemotePlay:videoDecoder]", err);
@@ -538,8 +582,12 @@
           waitingForKey = false;
         }
         if (waitingForKey || !videoDecoder || videoDecoder.state !== "configured") return;
-        // Drop backlog if decoder queue builds up to preserve minimal latency
-        if (!isKey && videoDecoder.decodeQueueSize > 3) return;
+        // Never drop isolated delta frames (that corrupts H.264 reference chain); instead cleanly resync on IDR.
+        if (!isKey && videoDecoder.decodeQueueSize > 8) {
+          waitingForKey = true;
+          sendWsControl({ cmd: "requestIdr" });
+          return;
+        }
         try {
           videoDecoder.decode(new EncodedVideoChunk({
             type: isKey ? "key" : "delta",
@@ -989,7 +1037,9 @@
         { value: "540p", label: "540p" },
         { value: "360p", label: "360p" },
       ], rpQuality, v => {
+        const prevNativeHigh = ["1080p", "1440p", "1600p", "1800p", "2160p"].includes(rpQuality);
         rpQuality = v;
+        const nextNativeHigh = ["1080p", "1440p", "1600p", "1800p", "2160p"].includes(rpQuality);
         if (v === "2160p" && rpBitrate < 35000) rpBitrate = 40000;
         else if (v === "1800p" && rpBitrate < 28000) rpBitrate = 32000;
         else if (v === "1600p" && rpBitrate < 24000) rpBitrate = 28000;
@@ -1002,7 +1052,13 @@
         } catch (err) { console.debug("[RemotePlay:saveQuality]", err); }
         syncQualityControls();
         renderHud();
-        if (streamState === "streaming" && hasCurrFrame) renderGlFrame(1.0);
+        if (streamState === "streaming") {
+          if (prevNativeHigh !== nextNativeHigh) {
+            doConnectOrDisconnect().then(() => setTimeout(doConnectOrDisconnect, 520));
+          } else if (hasCurrFrame) {
+            renderGlFrame(1.0);
+          }
+        }
       }, t("rp_hud_res"));
       deps.renderDropdown("ddRpFpsWrap", [
         { value: "144", label: "144 FPS" },
@@ -1474,8 +1530,7 @@
   function saveScreenshot() {
     const canvas = $("rpVideoCanvas");
     if (!canvas || streamState !== "streaming") return;
-    if (glState && glState.gl && hasPrevFrame) renderGlFrame(1.0);
-    canvas.toBlob(blob => {
+    pendingScreenshotCallback = blob => {
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1484,7 +1539,7 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast("ok", t("rp_screenshot_saved"));
-    }, "image/png");
+    };
   }
 
   function init(appDeps) {
@@ -1578,16 +1633,19 @@
       }
       pressedKeys.add(e.code);
       recomputeKeyboardState();
+      mergeAndSendDs4();
     });
     window.addEventListener("keyup", e => {
       if (!pressedKeys.size) return;
       pressedKeys.delete(e.code);
       recomputeKeyboardState();
+      mergeAndSendDs4();
     });
     window.addEventListener("blur", () => {
       if (pressedKeys.size) {
         pressedKeys.clear();
         recomputeKeyboardState();
+        mergeAndSendDs4();
       }
     });
 

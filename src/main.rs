@@ -1027,6 +1027,14 @@ impl HostBridge for WinHost {
                     dlg = dlg.add_filter("Uncompressed ZIP PKGs", &["zip"]);
                 } else if m == "goldhen" {
                     dlg = dlg.add_filter("GoldHEN Archive / Payload", &["7z", "zip", "bin"]);
+                } else if m == "keystone" {
+                    dlg = dlg.add_filter("Keystone", &["keystone", "bin", "*"]);
+                } else if m == "sfo" || m == "sfoOrPkg" {
+                    dlg = dlg.add_filter("PS4 PKG / PARAM.SFO", &["pkg", "sfo"]);
+                } else if m == "elf" {
+                    dlg = dlg.add_filter("PS4 SELF / ELF / PRX", &["bin", "elf", "self", "prx", "sprx"]);
+                } else if m == "asset" {
+                    dlg = dlg.add_filter("PKG Assets", &["png", "sfo", "at9", "xml", "json", "bin", "keystone", "*"]);
                 } else {
                     dlg = dlg.add_filter("PS4 Packages", &["pkg", "zip"]);
                 }
@@ -1065,7 +1073,7 @@ impl HostBridge for WinHost {
                     "downloads" => g.settings.download_dir = s,
                     "extract" => g.settings.extract_dir = s,
                     "saves" => g.settings.save_backup_dir = s,
-                    "backportOut" | "dumpOut" | "dbRestore" => {
+                    "backportOut" | "dumpOut" | "dbRestore" | "pkgExtractOut" | "pkgBuildSrc" | "pkgBuildOut" => {
                         drop(g);
                         ctrl.host.emit_event(UserEvent::ExternalArg(format!("picked:{target}:{s}")));
                         return;

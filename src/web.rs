@@ -66,9 +66,14 @@ struct TokenQuery {
 
 #[derive(Deserialize)]
 struct ImgProxyQuery {
+    #[serde(default)]
     url: String,
     #[serde(default)]
     site: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    tid: String,
     #[serde(default)]
     token: String,
 }
@@ -85,6 +90,7 @@ struct TitleCoverQuery {
 
 static IMG_FAIL_CACHE: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
 static IMG_PROXY_SEM: OnceLock<Semaphore> = OnceLock::new();
+static CF_IMG_SEM: OnceLock<Semaphore> = OnceLock::new();
 
 fn img_fail_cache() -> &'static RwLock<HashMap<String, Instant>> {
     IMG_FAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
@@ -94,10 +100,14 @@ fn img_proxy_sem() -> &'static Semaphore {
     IMG_PROXY_SEM.get_or_init(|| Semaphore::new(16))
 }
 
+fn cf_img_sem() -> &'static Semaphore {
+    CF_IMG_SEM.get_or_init(|| Semaphore::new(6))
+}
+
 fn is_img_failed_cached(key: &str) -> bool {
     if let Ok(g) = img_fail_cache().read() {
         if let Some(ts) = g.get(key) {
-            return ts.elapsed() < Duration::from_secs(60);
+            return ts.elapsed() < Duration::from_secs(30);
         }
     }
     false
@@ -106,7 +116,7 @@ fn is_img_failed_cached(key: &str) -> bool {
 fn mark_img_failed(key: String) {
     if let Ok(mut w) = img_fail_cache().write() {
         if w.len() > 2000 {
-            w.retain(|_, ts| ts.elapsed() < Duration::from_secs(60));
+            w.retain(|_, ts| ts.elapsed() < Duration::from_secs(30));
             if w.len() > 2000 {
                 let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(k, _)| k.clone());
                 if let Some(k) = oldest { w.remove(&k); }
@@ -530,7 +540,13 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
     if is_img_failed_cached(u) {
         return None;
     }
-    let _permit = img_proxy_sem().acquire().await.ok()?;
+    let parsed_host = url::Url::parse(u).ok().and_then(|p| p.host_str().map(|h| h.to_ascii_lowercase())).unwrap_or_default();
+    let is_cf_host = !parsed_host.is_empty() && cf_bypass::is_cf_edge_preferred_host(&parsed_host);
+    let _permit = if is_cf_host {
+        cf_img_sem().acquire().await.ok()?
+    } else {
+        img_proxy_sem().acquire().await.ok()?
+    };
     if is_img_failed_cached(u) {
         return None;
     }
@@ -563,24 +579,22 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
     };
 
     // Cloudflare-hosted cover images > 16-24 KB stall on single-stream GET under ISP TSPU;
-    // Range-stitched 10 KB chunks complete in ~0.2-0.4s.
-    if let Ok(parsed) = url::Url::parse(u) {
-        if parsed.scheme() == "https" {
-            if let Some(host) = parsed.host_str() {
-                if cf_bypass::is_cf_edge_preferred_host(host) {
-                    let mut path_q = parsed.path().to_string();
-                    if path_q.is_empty() { path_q.push('/'); }
-                    if let Some(q) = parsed.query() {
-                        path_q.push('?');
-                        path_q.push_str(q);
-                    }
-                    if let Ok(Ok(bytes)) = tokio::time::timeout(
-                        Duration::from_millis(6000),
-                        cf_bypass::cf_https_get_range_stitched_with_headers(host, &path_q, &extra, 10_240),
-                    ).await {
-                        if let Some(res) = save_and_return(bytes) {
-                            return Some(res);
-                        }
+    // Range-stitched 12 KB chunks with dedicated CF semaphore prevent socket exhaustion.
+    if is_cf_host {
+        if let Ok(parsed) = url::Url::parse(u) {
+            if parsed.scheme() == "https" {
+                let mut path_q = parsed.path().to_string();
+                if path_q.is_empty() { path_q.push('/'); }
+                if let Some(q) = parsed.query() {
+                    path_q.push('?');
+                    path_q.push_str(q);
+                }
+                if let Ok(Ok(bytes)) = tokio::time::timeout(
+                    Duration::from_millis(4500),
+                    cf_bypass::cf_https_get_range_stitched_with_headers(&parsed_host, &path_q, &extra, 12_288),
+                ).await {
+                    if let Some(res) = save_and_return(bytes) {
+                        return Some(res);
                     }
                 }
             }
@@ -588,8 +602,8 @@ async fn fetch_and_cache_portal_img(u: &str, site: &str, cookie: &str, cache_fil
     }
 
     if let Ok(Ok((200, bytes))) = tokio::time::timeout(
-        Duration::from_millis(8000),
-        cf_bypass::smart_fetch_bytes(u, &extra, "", true, 6),
+        Duration::from_millis(4500),
+        cf_bypass::smart_fetch_bytes(u, &extra, "", true, 4),
     ).await {
         if let Some(res) = save_and_return(bytes) {
             return Some(res);
@@ -604,30 +618,91 @@ async fn handle_img_proxy(State(st): State<WebState>, hdrs: HeaderMap, Query(q):
         return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
     let u = q.url.trim();
-    if !(u.starts_with("https://") || u.starts_with("http://")) || is_ssrf_blocked_async(u).await {
-        return bytes_resp("image/png", ICON_128_PNG.to_vec());
-    }
+    let tid = q.tid.trim().to_ascii_uppercase();
+    let title = q.title.trim();
     let (cookie, cache_dir) = {
         let g = st.ctrl.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = g.as_ref() {
-            let ck = if site_matches_host(&q.site, u) { c.get_site_cookie(&q.site) } else { String::new() };
+            let ck = if !u.is_empty() && site_matches_host(&q.site, u) { c.get_site_cookie(&q.site) } else { String::new() };
             (ck, Some(c.icons_cache_dir()))
         } else {
             (String::new(), None)
         }
     };
-    let hash = format!("{:x}", Sha1::digest(u.as_bytes()));
-    let cache_file = cache_dir.as_ref().map(|d| d.join(format!("portal_{hash}.img")));
-    if let Some(ref cf) = cache_file {
-        let cf_c = cf.clone();
-        if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&cf_c)).await {
-            if let Some(ct) = detect_image_mime(&cached) {
-                return img_cached_resp(ct, cached);
+    if (u.starts_with("https://") || u.starts_with("http://")) && !is_ssrf_blocked_async(u).await {
+        let hash = format!("{:x}", Sha1::digest(u.as_bytes()));
+        let cache_file = cache_dir.as_ref().map(|d| d.join(format!("portal_{hash}.img")));
+        if let Some(ref cf) = cache_file {
+            let cf_c = cf.clone();
+            if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&cf_c)).await {
+                if let Some(ct) = detect_image_mime(&cached) {
+                    return img_cached_resp(ct, cached);
+                }
             }
         }
+        if let Some((ct, bytes)) = fetch_and_cache_portal_img(u, &q.site, &cookie, cache_file.as_deref()).await {
+            return img_cached_resp(ct, bytes);
+        }
     }
-    if let Some((ct, bytes)) = fetch_and_cache_portal_img(u, &q.site, &cookie, cache_file.as_deref()).await {
-        return img_cached_resp(ct, bytes);
+    // Fallback chain: CUSA disk cache -> Sony Orbis TMDB/OrbisPatches -> PS Store Chihiro -> Steam Store
+    if let Some(ref cdir) = cache_dir {
+        let valid_tid = tid.len() == 9 && tid.starts_with("CUSA") && tid[4..].chars().all(|c| c.is_ascii_digit());
+        if valid_tid {
+            let p = cdir.join(format!("{tid}.png"));
+            if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&p)).await {
+                if let Some(ct) = detect_image_mime(&cached) {
+                    return img_cached_resp(ct, cached);
+                }
+            }
+            if let Ok(_permit) = img_proxy_sem().acquire().await {
+                if let Ok(Some(bytes)) = tokio::time::timeout(
+                    Duration::from_millis(4500),
+                    pkg::fetch_online_cover_png(&tid, cdir),
+                ).await {
+                    if let Some(ct) = detect_image_mime(&bytes) {
+                        return img_cached_resp(ct, bytes);
+                    }
+                }
+            }
+        }
+        if !title.is_empty() {
+            let norm_t = portals::clean_game_title(title);
+            let hash_src = if norm_t.len() >= 3 { norm_t.as_str() } else { title };
+            let rt_hash = format!("{:x}", Sha1::digest(hash_src.to_ascii_lowercase().as_bytes()));
+            let rt_cache = cdir.join(format!("rt_{rt_hash}.img"));
+            let rt_cache_read = rt_cache.clone();
+            if let Ok(Ok(cached)) = tokio::task::spawn_blocking(move || std::fs::read(&rt_cache_read)).await {
+                if let Some(ct) = detect_image_mime(&cached) {
+                    return img_cached_resp(ct, cached);
+                }
+            }
+            let fail_key = format!("rt:{rt_hash}");
+            if !is_img_failed_cached(&fail_key) {
+                let pss_hit = if let Ok(_permit) = img_proxy_sem().acquire().await {
+                    tokio::time::timeout(
+                        Duration::from_millis(4500),
+                        pkg::fetch_psstore_cover_by_title(title, &rt_cache),
+                    ).await.ok().flatten()
+                } else { None };
+                if let Some(bytes) = pss_hit {
+                    if let Some(ct) = detect_image_mime(&bytes) {
+                        return img_cached_resp(ct, bytes);
+                    }
+                }
+                let steam_hit = if let Ok(_permit) = img_proxy_sem().acquire().await {
+                    tokio::time::timeout(
+                        Duration::from_millis(4000),
+                        pkg::fetch_steam_cover_by_title(title, &rt_cache),
+                    ).await.ok().flatten()
+                } else { None };
+                if let Some(bytes) = steam_hit {
+                    if let Some(ct) = detect_image_mime(&bytes) {
+                        return img_cached_resp(ct, bytes);
+                    }
+                }
+                mark_img_failed(fail_key);
+            }
+        }
     }
     bytes_resp("image/png", ICON_128_PNG.to_vec())
 }
@@ -654,7 +729,8 @@ async fn handle_title_cover(State(st): State<WebState>, hdrs: HeaderMap, Query(q
             }
         }
     }
-    let key_src = if valid_tid { tid.as_str() } else { title };
+    let norm_t = portals::clean_game_title(title);
+    let key_src = if valid_tid { tid.as_str() } else if norm_t.len() >= 3 { norm_t.as_str() } else { title };
     if key_src.is_empty() {
         return bytes_resp("image/png", ICON_128_PNG.to_vec());
     }
@@ -689,26 +765,39 @@ async fn handle_title_cover(State(st): State<WebState>, hdrs: HeaderMap, Query(q
         }
     }
     if valid_tid {
-        if let Ok(_permit) = img_proxy_sem().acquire().await {
-            if let Ok(Some(bytes)) = tokio::time::timeout(
+        let tid_hit = if let Ok(_permit) = img_proxy_sem().acquire().await {
+            tokio::time::timeout(
                 Duration::from_millis(7000),
                 pkg::fetch_online_cover_png(&tid, &cdir),
-            ).await {
-                if let Some(ct) = detect_image_mime(&bytes) {
-                    return img_cached_resp(ct, bytes);
-                }
+            ).await.ok().flatten()
+        } else { None };
+        if let Some(bytes) = tid_hit {
+            if let Some(ct) = detect_image_mime(&bytes) {
+                return img_cached_resp(ct, bytes);
             }
         }
     }
     if !title.is_empty() {
-        if let Ok(_permit) = img_proxy_sem().acquire().await {
-            if let Ok(Some(bytes)) = tokio::time::timeout(
+        let pss_hit = if let Ok(_permit) = img_proxy_sem().acquire().await {
+            tokio::time::timeout(
+                Duration::from_millis(5000),
+                pkg::fetch_psstore_cover_by_title(title, &rt_cache),
+            ).await.ok().flatten()
+        } else { None };
+        if let Some(bytes) = pss_hit {
+            if let Some(ct) = detect_image_mime(&bytes) {
+                return img_cached_resp(ct, bytes);
+            }
+        }
+        let steam_hit = if let Ok(_permit) = img_proxy_sem().acquire().await {
+            tokio::time::timeout(
                 Duration::from_millis(5000),
                 pkg::fetch_steam_cover_by_title(title, &rt_cache),
-            ).await {
-                if let Some(ct) = detect_image_mime(&bytes) {
-                    return img_cached_resp(ct, bytes);
-                }
+            ).await.ok().flatten()
+        } else { None };
+        if let Some(bytes) = steam_hit {
+            if let Some(ct) = detect_image_mime(&bytes) {
+                return img_cached_resp(ct, bytes);
             }
         }
     }

@@ -145,7 +145,7 @@ fn default_theme() -> String { "midnight".to_string() }
 fn default_accent() -> String { "#8B5CF6".to_string() }
 fn default_font() -> String { "Century Gothic".to_string() }
 fn default_nav_structure() -> String { "s1".to_string() }
-fn default_icon_pack() -> String { "studio_3d".to_string() }
+fn default_icon_pack() -> String { "sculpted_toy_hd".to_string() }
 fn default_layout_view() -> String { "flagship".to_string() }
 fn default_glass_blur() -> u8 { 18 }
 fn deserialize_glass_blur<'de, D>(deserializer: D) -> std::result::Result<u8, D::Error>
@@ -190,7 +190,7 @@ pub struct AppSettings {
     #[serde(default = "default_nav_structure")]
     pub nav_structure: String, // "s1", "s2", "s3", "s4", "s5"
     #[serde(default = "default_icon_pack")]
-    pub icon_pack: String, // "minimal", "studio_3d", "neo_enamel", "vector_ink", "duotone_pro"
+    pub icon_pack: String, // 10 crisp unboxed STORM PRISM packs ("sculpted_toy_hd" default)
     #[serde(default = "default_layout_view")]
     pub layout_view: String, // "flagship", "compact", "minimal", "cybergrid"
     #[serde(default)]
@@ -587,8 +587,25 @@ pub struct PortalGame {
     pub firmware: String,
     pub title_id: String,
     pub region: String,
+    #[serde(default)]
+    pub version: String,
     pub has_rus: bool,
     pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalBrowseResult {
+    pub games: Vec<PortalGame>,
+    pub page: u32,
+    pub total_pages: u32,
+    pub total_items: usize,
+    pub per_page: usize,
+    pub has_more: bool,
+    pub needs_auth: bool,
+    pub cached_total: usize,
+    pub updated_at: i64,
+    pub from_cache: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -607,7 +624,7 @@ pub struct PortalLink {
     pub size_hint: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PortalDetail {
     pub site: String,
@@ -618,6 +635,28 @@ pub struct PortalDetail {
     pub title_id: String,
     pub region: String,
     pub firmware: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub backport_fw: String,
+    #[serde(default)]
+    pub screenshots: Vec<String>,
+    #[serde(default)]
+    pub release_date: String,
+    #[serde(default)]
+    pub genre: String,
+    #[serde(default)]
+    pub developer: String,
+    #[serde(default)]
+    pub voice_lang: String,
+    #[serde(default)]
+    pub sub_lang: String,
+    #[serde(default)]
+    pub seeds: u32,
+    #[serde(default)]
+    pub topic_id: String,
+    #[serde(default)]
+    pub info_hash: String,
     pub languages: String,
     pub size_text: String,
     pub links: Vec<PortalLink>,

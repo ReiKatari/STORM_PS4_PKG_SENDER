@@ -313,6 +313,15 @@ pub fn parse_fpkgi_json(raw: &str) -> Result<Vec<FpkgiEntry>> {
         for entry in arr {
             push_entry("", entry, &mut out);
         }
+    } else if let Some(arr) = val
+        .get("games")
+        .or_else(|| val.get("items"))
+        .or_else(|| val.get("packages"))
+        .and_then(|v| v.as_array())
+    {
+        for entry in arr {
+            push_entry("", entry, &mut out);
+        }
     } else if let Some(obj) = val
         .get("DATA")
         .and_then(|v| v.as_object())
@@ -324,6 +333,150 @@ pub fn parse_fpkgi_json(raw: &str) -> Result<Vec<FpkgiEntry>> {
         }
     }
     Ok(out)
+}
+
+/// Built-in verified PS4 Homebrew & Essential Tools FPKGi catalog (offline-ready + enriched via GitHub Releases API).
+pub fn builtin_fpkgi_catalog() -> Vec<FpkgiEntry> {
+    let e = |title: &str, tid: &str, ver: &str, fw: &str, sz_mb: u64, cat: &str, cover: &str, url: &str| FpkgiEntry {
+        title: title.into(),
+        title_id: tid.into(),
+        region: "ALL".into(),
+        version: ver.into(),
+        min_fw: fw.into(),
+        size_bytes: sz_mb * 1024 * 1024,
+        category: cat.into(),
+        cover_url: cover.into(),
+        pkg_url: url.into(),
+    };
+    vec![
+        e("STORM PS4 PKG INSTALLER", "STRM00001", "2.3.0", "5.05", 12, "TOOLS", "", "https://github.com/ReiKatari/STORM-PS4-PKG-INSTALLER/releases/latest"),
+        e("Itemzflow Game Manager", "ITEM00001", "1.09", "5.05", 38, "HOMEBREW", "https://raw.githubusercontent.com/LightningMods/Itemzflow/main/itemzflow/icon0.png", "https://github.com/LightningMods/Itemzflow/releases/latest"),
+        e("Apollo Save Tool", "APOL00004", "2.2.0", "5.05", 16, "TOOLS", "https://raw.githubusercontent.com/bucanero/apollo-ps4/main/sce_sys/icon0.png", "https://github.com/bucanero/apollo-ps4/releases/latest"),
+        e("FPKGi", "FPKI00001", "0.87.2", "5.05", 14, "HOMEBREW", "https://raw.githubusercontent.com/ItsJokerZz/FPKGi/main/sce_sys/icon0.png", "https://github.com/ItsJokerZz/FPKGi/releases/latest"),
+        e("PS4 Homebrew Store (HB-Store)", "NPXS39041", "2.0.0", "5.05", 22, "HOMEBREW", "https://raw.githubusercontent.com/LightningMods/PS4-Store/main/store/sce_sys/icon0.png", "https://github.com/LightningMods/PS4-Store/releases/latest"),
+        e("GoldHEN Cheats Manager", "CHTM00777", "1.2.4", "5.05", 18, "TOOLS", "https://raw.githubusercontent.com/GoldHEN/GoldHEN_Cheat_Manager/main/sce_sys/icon0.png", "https://github.com/GoldHEN/GoldHEN_Cheat_Manager/releases/latest"),
+        e("PS4-Xplorer 2.0", "LAPY20009", "2.05", "5.05", 24, "TOOLS", "", "https://github.com/GoldHEN/GoldHEN/releases/latest"),
+        e("Orbis Toolbox", "ORBS00001", "1.1.9", "5.05", 8, "TOOLS", "", "https://github.com/OSM-Made/Orbis-Toolbox/releases/latest"),
+        e("RetroArch PS4", "SSNE10001", "1.19.1", "5.05", 245, "EMULATOR", "", "https://buildbot.libretro.com/stable/1.19.1/playstation/ps4/"),
+        e("Chiaki PS4 Remote Play", "CHKI00001", "2.2.0", "5.05", 32, "TOOLS", "", "https://github.com/thestr4ng3r/chiaki/releases/latest"),
+        e("PKGi PS4", "PKGI00001", "1.0.3", "5.05", 11, "HOMEBREW", "", "https://github.com/bucanero/pkgi-ps4/releases/latest"),
+        e("PS4 Temperature", "LAPY20006", "1.08", "5.05", 7, "TOOLS", "", "https://pkg-zone.com/"),
+        e("PS4 Media Player (Lapy)", "LAPY20001", "2.04", "5.05", 28, "MEDIA", "", "https://pkg-zone.com/"),
+        e("Simple File Manager", "SFMN00001", "1.0.0", "5.05", 9, "TOOLS", "", "https://pkg-zone.com/"),
+        e("PS4 Patch Installer", "PTCH00001", "1.0.0", "5.05", 10, "TOOLS", "", "https://github.com/0x199/ps4-patch-installer/releases/latest"),
+        e("PS4 Save Mounter", "SVMN00001", "1.9.0", "5.05", 6, "TOOLS", "", "https://github.com/ChendoChap/Playstation-4-Save-Mounter/releases/latest"),
+    ]
+}
+
+async fn enrich_builtin_from_github(entries: &mut [FpkgiEntry]) {
+    let repos = [
+        ("ITEM00001", "LightningMods/Itemzflow"),
+        ("APOL00004", "bucanero/apollo-ps4"),
+        ("FPKI00001", "ItsJokerZz/FPKGi"),
+        ("NPXS39041", "LightningMods/PS4-Store"),
+        ("CHTM00777", "GoldHEN/GoldHEN_Cheat_Manager"),
+        ("STRM00001", "ReiKatari/STORM-PS4-PKG-INSTALLER"),
+    ];
+    let client = reqwest::Client::builder()
+        .user_agent("STORM-PS4-PKG-SENDER/2.8.0")
+        .connect_timeout(std::time::Duration::from_secs(2))
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
+        .ok();
+    let Some(client) = client else { return; };
+    let mut futs = Vec::new();
+    for (tid, repo) in repos {
+        let c = client.clone();
+        futs.push(async move {
+            let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+            let resp = c.get(&url).send().await.ok()?;
+            if !resp.status().is_success() { return None; }
+            let val: Value = resp.json().await.ok()?;
+            let tag = val.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").trim_start_matches(['v', 'V']).to_string();
+            let assets = val.get("assets").and_then(|v| v.as_array())?;
+            let pkg_asset = assets.iter().find(|a| {
+                a.get("name").and_then(|n| n.as_str()).map(|s| s.to_ascii_lowercase().ends_with(".pkg")).unwrap_or(false)
+            })?;
+            let dl_url = pkg_asset.get("browser_download_url").and_then(|v| v.as_str())?.to_string();
+            let sz = pkg_asset.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+            Some((tid, tag, dl_url, sz))
+        });
+    }
+    for res in futures_util::future::join_all(futs).await.into_iter().flatten() {
+        let (tid, tag, dl_url, sz) = res;
+        if let Some(entry) = entries.iter_mut().find(|x| x.title_id == tid) {
+            if !tag.is_empty() { entry.version = tag; }
+            entry.pkg_url = dl_url;
+            if sz > 0 { entry.size_bytes = sz; }
+        }
+    }
+}
+
+pub async fn load_fpkgi_feed_cached(source: &str, cache_dir: &Path, force_refresh: bool) -> Result<Vec<FpkgiEntry>> {
+    let trimmed = source.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("builtin://storm-ps4-homebrew") {
+        let cache_file = cache_dir.join("fpkgi_builtin_cache.json");
+        if !force_refresh {
+            if let Ok(meta) = fs::metadata(&cache_file) {
+                if let Ok(age) = meta.modified().and_then(|m| m.elapsed().map_err(|_| std::io::Error::other("time"))) {
+                    if age < std::time::Duration::from_secs(6 * 3600) {
+                        if let Ok(raw) = fs::read_to_string(&cache_file) {
+                            if let Ok(items) = serde_json::from_str::<Vec<FpkgiEntry>>(&raw) {
+                                if !items.is_empty() {
+                                    return Ok(items);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut catalog = builtin_fpkgi_catalog();
+        enrich_builtin_from_github(&mut catalog).await;
+        // Cache ONLY if at least one live direct .pkg URL was resolved from GitHub (avoid locking in offline fallbacks for 6h)
+        let enriched_direct = catalog.iter().any(|x| x.pkg_url.to_ascii_lowercase().ends_with(".pkg"));
+        if enriched_direct {
+            if let Ok(raw) = serde_json::to_vec(&catalog) {
+                let _ = fs::create_dir_all(cache_dir);
+                let _ = crate::storage::atomic_write(&cache_file, &raw);
+            }
+        }
+        return Ok(catalog);
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        use sha1::{Digest, Sha1};
+        let hash = format!("{:x}", Sha1::digest(trimmed.as_bytes()));
+        let cache_file = cache_dir.join(format!("fpkgi_url_{hash}.json"));
+        if !force_refresh {
+            if let Ok(meta) = fs::metadata(&cache_file) {
+                if let Ok(age) = meta.modified().and_then(|m| m.elapsed().map_err(|_| std::io::Error::other("time"))) {
+                    if age < std::time::Duration::from_secs(6 * 3600) {
+                        if let Ok(raw) = fs::read_to_string(&cache_file) {
+                            if let Ok(items) = parse_fpkgi_json(&raw) {
+                                if !items.is_empty() {
+                                    return Ok(items);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if crate::web::is_ssrf_blocked_async(trimmed).await {
+            return Err(anyhow!("Blocked private/loopback FPKGi URL"));
+        }
+        let (st, txt) = crate::services::cf_bypass::smart_fetch_text(trimmed, &[], "", true, 12).await?;
+        if st >= 400 {
+            return Err(anyhow!("FPKGi HTTP {st} while loading feed"));
+        }
+        let items = parse_fpkgi_json(&txt)?;
+        if !items.is_empty() {
+            let _ = fs::create_dir_all(cache_dir);
+            let _ = crate::storage::atomic_write(&cache_file, txt.as_bytes());
+        }
+        return Ok(items);
+    }
+    load_fpkgi_feed(trimmed).await
 }
 
 pub async fn load_fpkgi_feed(source: &str) -> Result<Vec<FpkgiEntry>> {

@@ -592,10 +592,22 @@ impl AppController {
                 }
             }
             "rutracker" => {
-                if cookie.contains("cf_clearance=") {
-                    g.settings.rutracker_cf_clearance = storage::protect_secret(cookie);
-                } else {
-                    g.settings.rutracker_cookie = storage::protect_secret(cookie);
+                let mut cf_parts = Vec::new();
+                let mut sess_parts = Vec::new();
+                for part in cookie.split(';') {
+                    let t = part.trim();
+                    if t.is_empty() { continue; }
+                    if t.to_ascii_lowercase().starts_with("cf_clearance=") {
+                        cf_parts.push(t);
+                    } else {
+                        sess_parts.push(t);
+                    }
+                }
+                if !cf_parts.is_empty() {
+                    g.settings.rutracker_cf_clearance = storage::protect_secret(&cf_parts.join("; "));
+                }
+                if !sess_parts.is_empty() {
+                    g.settings.rutracker_cookie = storage::protect_secret(&sess_parts.join("; "));
                 }
                 if !user_agent.is_empty() {
                     g.settings.rutracker_user_agent = user_agent.to_string();
@@ -610,6 +622,47 @@ impl AppController {
         drop(g);
         self.toast("ok", &format!("Сессия {site} сохранена"));
         self.push_state();
+        if site == "rutracker" {
+            static RT_CRAWL_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if RT_CRAWL_RUNNING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                return;
+            }
+            let ctrl_bg = self.clone();
+            self.rt.spawn(async move {
+                struct CrawlReset;
+                impl Drop for CrawlReset {
+                    fn drop(&mut self) {
+                        RT_CRAWL_RUNNING.store(false, std::sync::atomic::Ordering::Release);
+                    }
+                }
+                let _guard = CrawlReset;
+                let (cache_dir, mirror, ck, cf, ua, proxy, use_doh) = {
+                    let g = ctrl_bg.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.paths.icons_cache_dir.clone(),
+                        g.settings.rutracker_mirror.clone(),
+                        storage::unprotect_secret(&g.settings.rutracker_cookie),
+                        storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
+                        g.settings.rutracker_user_agent.clone(),
+                        g.settings.rutracker_proxy.clone(),
+                        g.settings.rutracker_use_doh,
+                    )
+                };
+                if !ck.is_empty() || !cf.is_empty() {
+                    if let Ok((added, total)) = rutracker::crawl_forum_f973_all_pages(&mirror, &ck, &cf, &ua, &proxy, use_doh, &cache_dir).await {
+                        if added > 0 {
+                            ctrl_bg.host.emit_event(UserEvent::CatalogSynced {
+                                site: "rutracker".into(),
+                                added,
+                                total,
+                                updated_at: chrono::Utc::now().timestamp(),
+                            });
+                            ctrl_bg.toast("ok", &format!("RuTracker PS4: +{added} тем (всего {total})"));
+                        }
+                    }
+                }
+            });
+        }
     }
 
 

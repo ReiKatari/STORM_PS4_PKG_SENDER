@@ -1012,7 +1012,7 @@ pub async fn cf_https_get_range_stitched_with_headers(
     }
 
     let mut join_set = tokio::task::JoinSet::new();
-    let sem = Arc::new(tokio::sync::Semaphore::new(6));
+    let sem = Arc::new(tokio::sync::Semaphore::new(2));
     for (idx, (start, end)) in ranges.into_iter().enumerate() {
         let sem_c = sem.clone();
         let host_c = host.to_string();
@@ -1028,7 +1028,7 @@ pub async fn cf_https_get_range_stitched_with_headers(
             if !ch_hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
                 ch_hdrs.push(("Accept", "*/*"));
             }
-            for attempt in 0..4 {
+            for attempt in 0..2 {
                 let ip = &edges_c[(idx + attempt) % edges_c.len().min(4)];
                 if let Ok(r) = cf_https_request_on_ip(
                     ip,
@@ -1038,7 +1038,7 @@ pub async fn cf_https_get_range_stitched_with_headers(
                     &ch_hdrs,
                     &[],
                     TlsSplitMode::TlsRecordSniSplit,
-                    8,
+                    4,
                     false,
                 )
                 .await
@@ -1047,7 +1047,7 @@ pub async fn cf_https_get_range_stitched_with_headers(
                         return Ok::<(usize, Vec<u8>), anyhow::Error>((start, r.body));
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(120 * (attempt as u64 + 1))).await;
+                tokio::time::sleep(Duration::from_millis(80 * (attempt as u64 + 1))).await;
             }
             Err(anyhow!("Range chunk {start}-{end} failed for {host_c}{path_c}"))
         });
@@ -1291,4 +1291,67 @@ pub async fn smart_fetch_text(
 ) -> Result<(u16, String)> {
     let (st, bytes) = smart_fetch_bytes(url_str, extra_headers, proxy, use_bypass, timeout_secs).await?;
     Ok((st, String::from_utf8_lossy(&bytes).into_owned()))
+}
+
+pub async fn smart_fetch_text_with_headers(
+    url_str: &str,
+    extra_headers: &[(&str, &str)],
+    timeout_secs: u64,
+) -> Result<(u16, HashMap<String, String>, String)> {
+    let mut hdr_map = reqwest::header::HeaderMap::new();
+    for (k, v) in extra_headers {
+        if let (Ok(hn), Ok(hv)) = (
+            reqwest::header::HeaderName::from_bytes(k.as_bytes()),
+            reqwest::header::HeaderValue::from_str(v),
+        ) {
+            hdr_map.insert(hn, hv);
+        }
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(DEFAULT_UA)
+        .default_headers(hdr_map)
+        .redirect(crate::web::ssrf_redirect_policy())
+        .dns_resolver(Arc::new(SsrfSafeSystemResolver))
+        .connect_timeout(Duration::from_secs(3))
+        .timeout(Duration::from_secs(timeout_secs.clamp(3, 15)))
+        .build()?;
+    if let Ok(resp) = client.get(url_str).send().await {
+        let st = resp.status().as_u16();
+        let mut hmap = HashMap::new();
+        for (k, v) in resp.headers() {
+            if let Ok(vs) = v.to_str() {
+                hmap.insert(k.as_str().to_ascii_lowercase(), vs.to_string());
+            }
+        }
+        if let Ok(bytes) = resp.bytes().await {
+            if st == 200 && !is_cf_challenge_body(&bytes) {
+                return Ok((st, hmap, String::from_utf8_lossy(&bytes).into_owned()));
+            }
+        }
+    }
+    // Fallback to CF Edge TLS split for Cloudflare-gated hosts
+    if let Ok(parsed) = url::Url::parse(url_str) {
+        if parsed.scheme() == "https" {
+            if let Some(host) = parsed.host_str() {
+                let mut path_q = parsed.path().to_string();
+                if path_q.is_empty() { path_q.push('/'); }
+                if let Some(q) = parsed.query() {
+                    path_q.push('?');
+                    path_q.push_str(q);
+                }
+                let mut cf_hdrs: Vec<(&str, &str)> = extra_headers.to_vec();
+                if !cf_hdrs.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
+                    cf_hdrs.push(("Accept", "application/json,text/html,*/*"));
+                }
+                for mode in [TlsSplitMode::Tcp2Byte, TlsSplitMode::TlsRecordSniSplit] {
+                    if let Ok(r) = cf_https_request("GET", host, &path_q, &cf_hdrs, &[], mode, timeout_secs.min(8), true).await {
+                        if r.status == 200 && !r.body.is_empty() && !is_cf_challenge_body(&r.body) {
+                            return Ok((r.status, r.headers, String::from_utf8_lossy(&r.body).into_owned()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Err(anyhow!("smart_fetch_text_with_headers failed for {url_str}"))
 }

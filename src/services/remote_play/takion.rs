@@ -736,41 +736,271 @@ pub fn h264_is_keyframe(data: &[u8]) -> bool {
     false
 }
 
+struct Gf256 {
+    exp: [u8; 512],
+    log: [u8; 256],
+}
+
+fn gf256() -> &'static Gf256 {
+    static TBL: std::sync::OnceLock<Gf256> = std::sync::OnceLock::new();
+    TBL.get_or_init(|| {
+        let mut exp = [0u8; 512];
+        let mut log = [0u8; 256];
+        let mut x: u16 = 1;
+        for i in 0..255 {
+            exp[i] = x as u8;
+            exp[i + 255] = x as u8;
+            log[x as usize] = i as u8;
+            x <<= 1;
+            if x & 0x100 != 0 {
+                x ^= 0x11d;
+            }
+        }
+        exp[510] = exp[0];
+        exp[511] = exp[1];
+        Gf256 { exp, log }
+    })
+}
+
+#[inline]
+fn gf_mul(a: u8, b: u8) -> u8 {
+    if a == 0 || b == 0 {
+        return 0;
+    }
+    let t = gf256();
+    t.exp[t.log[a as usize] as usize + t.log[b as usize] as usize]
+}
+
+#[inline]
+fn gf_inv(a: u8) -> u8 {
+    debug_assert_ne!(a, 0);
+    let t = gf256();
+    t.exp[255 - t.log[a as usize] as usize]
+}
+
+/// Invert a square matrix over GF(2^8) in place via Gauss-Jordan elimination.
+fn gf_invert_matrix(mut a: Vec<Vec<u8>>) -> Option<Vec<Vec<u8>>> {
+    let n = a.len();
+    let mut inv = vec![vec![0u8; n]; n];
+    for i in 0..n {
+        inv[i][i] = 1;
+    }
+    for col in 0..n {
+        let mut pivot = col;
+        while pivot < n && a[pivot][col] == 0 {
+            pivot += 1;
+        }
+        if pivot == n {
+            return None;
+        }
+        if pivot != col {
+            a.swap(pivot, col);
+            inv.swap(pivot, col);
+        }
+        let inv_p = gf_inv(a[col][col]);
+        for j in 0..n {
+            a[col][j] = gf_mul(a[col][j], inv_p);
+            inv[col][j] = gf_mul(inv[col][j], inv_p);
+        }
+        for row in 0..n {
+            if row == col || a[row][col] == 0 {
+                continue;
+            }
+            let f = a[row][col];
+            for j in 0..n {
+                a[row][j] ^= gf_mul(f, a[col][j]);
+                inv[row][j] ^= gf_mul(f, inv[col][j]);
+            }
+        }
+    }
+    Some(inv)
+}
+
+#[inline]
+fn fec_cauchy_coeff(parity_row: usize, src_col: usize, src_count: usize) -> u8 {
+    if parity_row == 0 {
+        return 1; // First parity shard is pure XOR parity (standard PS4 Takion / Chiaki layout)
+    }
+    let denom = ((src_count + parity_row) ^ src_col) & 0xff;
+    if denom == 0 { 1 } else { gf_inv(denom as u8) }
+}
+
+/// Tune UDP socket buffers to 4 MB recv / 1 MB send for jitter-free 1080p60 Takion bursts.
+fn tune_udp_socket_buffers(sock: &UdpSocket) {
+    const RCV_BYTES: i32 = 4 * 1024 * 1024;
+    const SND_BYTES: i32 = 1 * 1024 * 1024;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::io::AsRawSocket;
+        extern "system" {
+            fn setsockopt(s: usize, level: i32, optname: i32, optval: *const u8, optlen: i32) -> i32;
+        }
+        const SOL_SOCKET: i32 = 0xffff;
+        const SO_SNDBUF: i32 = 0x1001;
+        const SO_RCVBUF: i32 = 0x1002;
+        let raw = sock.as_raw_socket() as usize;
+        unsafe {
+            let rc1 = setsockopt(raw, SOL_SOCKET, SO_RCVBUF, &RCV_BYTES as *const i32 as *const u8, 4);
+            let rc2 = setsockopt(raw, SOL_SOCKET, SO_SNDBUF, &SND_BYTES as *const i32 as *const u8, 4);
+            if rc1 != 0 || rc2 != 0 {
+                eprintln!("[RemotePlay] setsockopt buffer tune failed (rcv={rc1}, snd={rc2})");
+            }
+        }
+    }
+    #[cfg(all(unix, not(target_os = "windows")))]
+    {
+        use std::os::unix::io::AsRawFd;
+        extern "C" {
+            fn setsockopt(fd: i32, level: i32, optname: i32, optval: *const u8, optlen: u32) -> i32;
+        }
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const SOL_SOCKET: i32 = 1;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const SO_SNDBUF: i32 = 7;
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        const SO_RCVBUF: i32 = 8;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        const SOL_SOCKET: i32 = 0xffff;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        const SO_SNDBUF: i32 = 0x1001;
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        const SO_RCVBUF: i32 = 0x1002;
+        let fd = sock.as_raw_fd();
+        unsafe {
+            let rc1 = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &RCV_BYTES as *const i32 as *const u8, 4);
+            let rc2 = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &SND_BYTES as *const i32 as *const u8, 4);
+            if rc1 != 0 || rc2 != 0 {
+                eprintln!("[RemotePlay] setsockopt buffer tune failed (rcv={rc1}, snd={rc2})");
+            }
+        }
+    }
+}
+
 struct FrameAssembly {
     frame_index: u16,
     source_units: usize,
+    total_units: usize,
     adaptive_idx: usize,
     units: Vec<Option<Vec<u8>>>,
     received_source: usize,
+    received_total: usize,
+    max_unit_len: usize,
 }
 
 impl FrameAssembly {
     fn new(frame_index: u16, total_units: usize, fec_units: usize, adaptive_idx: usize) -> Self {
         let src = total_units.saturating_sub(fec_units).max(1);
+        let total = total_units.max(src);
         Self {
             frame_index,
             source_units: src,
+            total_units: total,
             adaptive_idx,
-            units: vec![None; src],
+            units: vec![None; total],
             received_source: 0,
+            received_total: 0,
+            max_unit_len: 0,
         }
     }
 
     fn put(&mut self, unit_index: usize, data: &[u8]) -> bool {
-        if unit_index < self.source_units && self.units[unit_index].is_none() {
+        if unit_index < self.total_units && self.units[unit_index].is_none() {
+            if data.len() > self.max_unit_len {
+                self.max_unit_len = data.len();
+            }
             self.units[unit_index] = Some(data.to_vec());
-            self.received_source += 1;
+            self.received_total += 1;
+            if unit_index < self.source_units {
+                self.received_source += 1;
+            }
         }
-        self.received_source >= self.source_units
+        self.received_source >= self.source_units || self.received_total >= self.source_units
     }
 
-    fn assemble(&self) -> Option<Vec<u8>> {
-        if self.received_source < self.source_units {
+    fn recover_missing_source_units(&mut self) -> bool {
+        if self.received_source >= self.source_units {
+            return true;
+        }
+        if self.received_total < self.source_units || self.max_unit_len == 0 {
+            return false;
+        }
+        let missing: Vec<usize> = (0..self.source_units).filter(|&i| self.units[i].is_none()).collect();
+        let avail_parity: Vec<usize> = (self.source_units..self.total_units).filter(|&i| self.units[i].is_some()).collect();
+        if missing.len() > avail_parity.len() {
+            return false;
+        }
+        let ulen = self.max_unit_len;
+        // Fast-path: single missing source packet with parity row 0 (pure XOR recovery)
+        if missing.len() == 1 && self.units[self.source_units].is_some() {
+            let m = missing[0];
+            let mut rec = self.units[self.source_units].as_ref().unwrap().clone();
+            rec.resize(ulen, 0);
+            for i in 0..self.source_units {
+                if i == m { continue; }
+                if let Some(ref s) = self.units[i] {
+                    for (b, &sb) in rec.iter_mut().zip(s.iter()) {
+                        *b ^= sb;
+                    }
+                }
+            }
+            self.units[m] = Some(rec);
+            self.received_source += 1;
+            return true;
+        }
+        // General GF(2^8) Cauchy Reed-Solomon recovery for 1..=fec_units missing shards
+        if self.total_units > 255 {
+            return false; // Prevent GF(2^8) Cauchy index wraparound on oversized IDR frames
+        }
+        let k = missing.len();
+        let chosen_parity = &avail_parity[..k];
+        let mut mat = vec![vec![0u8; k]; k];
+        let mut rhs: Vec<Vec<u8>> = Vec::with_capacity(k);
+        for (r, &p_idx) in chosen_parity.iter().enumerate() {
+            let prow = p_idx - self.source_units;
+            let mut syn = self.units[p_idx].as_ref().unwrap().clone();
+            syn.resize(ulen, 0);
+            for i in 0..self.source_units {
+                if self.units[i].is_none() { continue; }
+                let coeff = fec_cauchy_coeff(prow, i, self.source_units);
+                let s = self.units[i].as_ref().unwrap();
+                for (b, &sb) in syn.iter_mut().zip(s.iter()) {
+                    *b ^= gf_mul(coeff, sb);
+                }
+            }
+            for (c, &m_idx) in missing.iter().enumerate() {
+                mat[r][c] = fec_cauchy_coeff(prow, m_idx, self.source_units);
+            }
+            rhs.push(syn);
+        }
+        let Some(inv) = gf_invert_matrix(mat) else {
+            return false;
+        };
+        for (c, &m_idx) in missing.iter().enumerate() {
+            let mut rec = vec![0u8; ulen];
+            for r in 0..k {
+                let w = inv[c][r];
+                if w == 0 { continue; }
+                let syn = &rhs[r];
+                for (b, &sb) in rec.iter_mut().zip(syn.iter()) {
+                    *b ^= gf_mul(w, sb);
+                }
+            }
+            self.units[m_idx] = Some(rec);
+            self.received_source += 1;
+        }
+        true
+    }
+
+    fn assemble(mut self) -> Option<Vec<u8>> {
+        if !self.recover_missing_source_units() {
             return None;
         }
-        let total_len: usize = self.units.iter().filter_map(|u| u.as_ref().map(|v| v.len())).sum();
+        let total_len: usize = self.units[..self.source_units]
+            .iter()
+            .filter_map(|u| u.as_ref().map(|v| v.len()))
+            .sum();
         let mut out = Vec::with_capacity(total_len);
-        for u in &self.units {
+        for u in &self.units[..self.source_units] {
             out.extend_from_slice(u.as_ref()?);
         }
         Some(out)
@@ -786,6 +1016,21 @@ struct TakionTransport {
     gkcrypt_local: Option<GkCrypt>,
     gkcrypt_remote: Option<GkCrypt>,
     key_state_remote: KeyPosState,
+}
+
+fn build_congestion_packet(received: u16, lost: u16, crypt: &GkCrypt, kp: u64) -> [u8; 15] {
+    let mut pkt = [0u8; 15];
+    pkt[0] = PKT_CONGESTION;
+    pkt[1..3].copy_from_slice(&0u16.to_be_bytes());
+    pkt[3..5].copy_from_slice(&received.to_be_bytes());
+    pkt[5..7].copy_from_slice(&lost.to_be_bytes());
+    // mac_off = 7, kp_off = 11 (0x0b), zero_kp = true (matches verify_remote_mac)
+    pkt[7..11].fill(0);
+    pkt[11..15].fill(0);
+    let mac = crypt.gmac(kp, &pkt);
+    pkt[7..11].copy_from_slice(&mac);
+    pkt[11..15].copy_from_slice(&(kp as u32).to_be_bytes());
+    pkt
 }
 
 impl TakionTransport {
@@ -855,6 +1100,17 @@ impl TakionTransport {
         let mac = crypt.gmac(kp, &pkt);
         pkt[8..12].copy_from_slice(&mac);
         self.sock.send(&pkt).await?;
+        Ok(())
+    }
+
+    async fn send_congestion(&mut self, received: u16, lost: u16) -> Result<()> {
+        if self.gkcrypt_local.is_none() {
+            return Ok(());
+        }
+        let kp = self.advance_key_pos(GKCRYPT_BLOCK_SIZE);
+        let Some(ref crypt) = self.gkcrypt_local else { return Ok(()); };
+        let pkt = build_congestion_packet(received, lost, crypt, kp);
+        let _ = self.sock.send(&pkt).await;
         Ok(())
     }
 
@@ -928,11 +1184,13 @@ pub async fn run_takion_stream(
     server_type: u8,
     stop: Arc<AtomicBool>,
     ds4_shared: Arc<Mutex<Ds4State>>,
+    input_notify: Arc<tokio::sync::Notify>,
     mut cmd_rx: mpsc::UnboundedReceiver<TakionCommand>,
     ws_tx: broadcast::Sender<Arc<Vec<u8>>>,
     cached_video_header: Arc<Mutex<Option<(u32, u32, Vec<u8>)>>>,
 ) -> Result<()> {
     let sock = UdpSocket::bind(SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))).await?;
+    tune_udp_socket_buffers(&sock);
     sock.connect(SocketAddr::V4(SocketAddrV4::new(host_ip, TAKION_PORT))).await?;
 
     let tag_local = rand::random::<u32>().max(1);
@@ -1131,7 +1389,8 @@ pub async fn run_takion_stream(
     // 5. High-frequency main loop: UDP AV recv + 120 Hz DS4 input + 1 Hz Heartbeat + 2 Hz Telemetry
     let start_instant = Instant::now();
     let mut hb_interval = tokio::time::interval(Duration::from_millis(1000));
-    let mut input_interval = tokio::time::interval(Duration::from_millis(8)); // ~125 Hz ultra-responsive DS4
+    let mut input_interval = tokio::time::interval(Duration::from_millis(8)); // ~125 Hz baseline + instant notify
+    let mut congestion_interval = tokio::time::interval(Duration::from_millis(200));
     let mut telem_interval = tokio::time::interval(Duration::from_millis(500));
 
     let mut last_ds4 = Ds4State::default();
@@ -1140,178 +1399,220 @@ pub async fn run_takion_stream(
     let mut hist_ring: VecDeque<Vec<u8>> = VecDeque::with_capacity(16);
     let mut idle_ticks: u32 = 0;
 
-    let mut frames_window: VecDeque<FrameAssembly> = VecDeque::with_capacity(4);
+    let mut frames_window: VecDeque<FrameAssembly> = VecDeque::with_capacity(6);
     let mut last_complete_frame: Option<u16> = None;
     let mut seen_audio_frames: HashMap<u16, ()> = HashMap::new();
     let mut audio_ring: VecDeque<u16> = VecDeque::with_capacity(64);
     let mut frames_in_window: u32 = 0;
     let mut bytes_in_window: u64 = 0;
     let mut frames_dropped_window: u32 = 0;
+    let mut cong_rx_units: u16 = 0;
+    let mut cong_lost_units: u16 = 0;
     let mut frames_total: u64 = 0;
     let mut last_idr_req = Instant::now() - Duration::from_secs(2);
 
     while !stop.load(Ordering::Relaxed) {
         tokio::select! {
-            biased;
             recv = tr.sock.recv(&mut rbuf) => {
-                let n = match recv {
+                let first_n = match recv {
                     Ok(n) if n > 0 => n,
                     Ok(_) => continue,
                     Err(_) => break,
                 };
-                bytes_in_window += n as u64;
-                let pkt = &mut rbuf[..n];
-                let Some(ref gc_r) = tr.gkcrypt_remote else { continue; };
-                if verify_remote_mac(pkt, gc_r, &mut tr.key_state_remote).is_err() {
-                    continue;
-                }
-                let base_type = pkt[0] & 0x0f;
-                match base_type {
-                    PKT_CONTROL => {
-                        if n < 1 + TAKION_HEADER_SIZE { continue; }
-                        let chunk_type = pkt[13];
-                        if chunk_type == CHUNK_DATA && n >= 1 + TAKION_HEADER_SIZE + 9 {
-                            let seq_remote = u32::from_be_bytes([pkt[17], pkt[18], pkt[19], pkt[20]]);
-                            let data_type = pkt[25];
-                            let payload = pkt[26..n].to_vec();
-                            let _ = tr.send_data_ack(seq_remote).await;
-                            if data_type == DATA_TYPE_RUMBLE && payload.len() >= 3 {
-                                let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
-                                    "type": "rumble",
-                                    "left": payload[1],
-                                    "right": payload[2],
-                                }))));
-                            } else if data_type == DATA_TYPE_PROTOBUF {
-                                if let Some(reason) = pb_decode_disconnect_reason(&payload) {
-                                    let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
-                                        "type": "disconnected",
-                                        "reason": reason,
-                                    }))));
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    PKT_VIDEO => {
-                        let uses_nalu = ((pkt[0] >> 4) & 1) != 0;
-                        let hdr_min = 1 + 0x11 + 3 + if uses_nalu { 3 } else { 0 };
-                        if n <= hdr_min { continue; }
-                        let av = &pkt[1..];
-                        let frame_idx = u16::from_be_bytes([av[2], av[3]]);
-                        let d2 = u32::from_be_bytes([av[4], av[5], av[6], av[7]]);
-                        let unit_idx = ((d2 >> 0x15) & 0x7ff) as usize;
-                        let units_total = (((d2 >> 0x0a) & 0x7ff) + 1) as usize;
-                        let units_fec = (d2 & 0x3ff) as usize;
-                        let kp_low = u32::from_be_bytes([av[0x0d], av[0x0e], av[0x0f], av[0x10]]);
-                        let key_pos = tr.key_state_remote.request_pos(kp_low, true);
-                        let adaptive_idx = (av[0x11 + 2] >> 5) as usize;
-
-                        let data_off = hdr_min;
-                        let mut data = pkt[data_off..n].to_vec();
-                        gc_r.crypt_in_place(key_pos + GKCRYPT_BLOCK_SIZE as u64, &mut data);
-
-                        // Ignore stale frames older than last completed frame
-                        if let Some(lcf) = last_complete_frame {
-                            if (frame_idx.wrapping_sub(lcf) as i16) <= 0 {
-                                continue;
-                            }
-                        }
-                        // Maintain a 3-slot sliding assembly window so out-of-order UDP packets
-                        // between adjacent frames do not abort incomplete frames prematurely.
-                        let pos = match frames_window.iter().position(|f| f.frame_index == frame_idx) {
-                            Some(idx) => idx,
-                            None => {
-                                if frames_window.len() >= 3 {
-                                    let evicted = frames_window.pop_front().unwrap();
-                                    frames_dropped_window += 1;
-                                    let bad_start = last_complete_frame.map(|f| f.wrapping_add(1)).unwrap_or(evicted.frame_index);
-                                    let _ = tr.send_data(1, 2, &pb_encode_corrupt_frame(bad_start, evicted.frame_index), false).await;
-                                    if last_idr_req.elapsed() > Duration::from_millis(650) {
-                                        last_idr_req = Instant::now();
-                                        let _ = tr.send_data(1, 2, &pb_encode_idr_request(), false).await;
-                                    }
-                                }
-                                frames_window.push_back(FrameAssembly::new(frame_idx, units_total, units_fec, adaptive_idx));
-                                frames_window.len() - 1
-                            }
-                        };
-                        let completed = frames_window[pos].put(unit_idx, &data);
-                        if completed {
-                            let cf = frames_window.remove(pos).unwrap();
-                            // Drop any older frames still waiting behind this completed frame
-                            frames_window.retain(|f| (f.frame_index.wrapping_sub(cf.frame_index) as i16) > 0);
-                            if let Some(raw_h264) = cf.assemble() {
-                                let prof_changed = active_profile_idx != Some(cf.adaptive_idx);
-                                let is_key = h264_is_keyframe(&raw_h264);
-                                let mut payload_out = Vec::with_capacity(raw_h264.len() + 128);
-                                if let Some(res) = si.resolutions.get(cf.adaptive_idx).or_else(|| si.resolutions.first()) {
-                                    if prof_changed {
-                                        active_profile_idx = Some(cf.adaptive_idx);
-                                        cur_w = res.width;
-                                        cur_h = res.height;
-                                        if let Ok(mut g) = cached_video_header.lock() {
-                                            *g = Some((res.width, res.height, res.video_header.clone()));
+                // Burst drain up to 8 queued UDP packets so input_notify & timers are never starved
+                let mut pkt_idx = 0usize;
+                let mut cur_n = first_n;
+                loop {
+                    let n = cur_n;
+                    bytes_in_window += n as u64;
+                    let pkt = &mut rbuf[..n];
+                    if let Some(gc_r) = tr.gkcrypt_remote.clone() {
+                        if verify_remote_mac(pkt, &gc_r, &mut tr.key_state_remote).is_ok() {
+                            let base_type = pkt[0] & 0x0f;
+                            match base_type {
+                                PKT_CONTROL => {
+                                    if n >= 1 + TAKION_HEADER_SIZE {
+                                        let chunk_type = pkt[13];
+                                        if chunk_type == CHUNK_DATA && n >= 1 + TAKION_HEADER_SIZE + 9 {
+                                            let seq_remote = u32::from_be_bytes([pkt[17], pkt[18], pkt[19], pkt[20]]);
+                                            let data_type = pkt[25];
+                                            let payload = pkt[26..n].to_vec();
+                                            let _ = tr.send_data_ack(seq_remote).await;
+                                            if data_type == DATA_TYPE_RUMBLE && payload.len() >= 3 {
+                                                let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
+                                                    "type": "rumble",
+                                                    "left": payload[1],
+                                                    "right": payload[2],
+                                                }))));
+                                            } else if data_type == DATA_TYPE_PROTOBUF {
+                                                if let Some(reason) = pb_decode_disconnect_reason(&payload) {
+                                                    let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
+                                                        "type": "disconnected",
+                                                        "reason": reason,
+                                                    }))));
+                                                    stop.store(true, Ordering::SeqCst);
+                                                    break;
+                                                }
+                                            }
                                         }
-                                        let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
-                                            "type": "resize",
-                                            "width": cur_w,
-                                            "height": cur_h,
-                                        }))));
-                                    }
-                                    if is_key || prof_changed {
-                                        payload_out.extend_from_slice(&res.video_header);
                                     }
                                 }
-                                payload_out.extend_from_slice(&raw_h264);
-                                let pts_us = start_instant.elapsed().as_micros() as u32;
-                                let _ = ws_tx.send(Arc::new(make_ws_video_frame(is_key || prof_changed, pts_us, &payload_out)));
-                                last_complete_frame = Some(cf.frame_index);
-                                frames_in_window += 1;
-                                frames_total += 1;
-                            }
-                        }
-                    }
-                    PKT_AUDIO => {
-                        let uses_nalu = ((pkt[0] >> 4) & 1) != 0;
-                        let hdr_min = 1 + 0x11 + 1 + if uses_nalu { 3 } else { 0 };
-                        if n <= hdr_min { continue; }
-                        let av = &pkt[1..];
-                        let codec = av[8];
-                        if codec != 5 { continue; } // Opus only
-                        let frame_idx = u16::from_be_bytes([av[2], av[3]]);
-                        let d2 = u32::from_be_bytes([av[4], av[5], av[6], av[7]]);
-                        let units_total = (((d2 >> 0x10) & 0xff) + 1) as usize;
-                        let fec_word = (d2 & 0xffff) as u16;
-                        let unit_size = (fec_word >> 8) as usize;
-                        let src_units = (fec_word & 0x0f) as usize;
-                        let fec_units = ((fec_word >> 4) & 0x0f) as usize;
-                        let kp_low = u32::from_be_bytes([av[0x0d], av[0x0e], av[0x0f], av[0x10]]);
-                        let key_pos = tr.key_state_remote.request_pos(kp_low, true);
+                                PKT_VIDEO => {
+                                    let uses_nalu = ((pkt[0] >> 4) & 1) != 0;
+                                    let hdr_min = 1 + 0x11 + 3 + if uses_nalu { 3 } else { 0 };
+                                    if n > hdr_min {
+                                        let av = &pkt[1..];
+                                        let frame_idx = u16::from_be_bytes([av[2], av[3]]);
+                                        let d2 = u32::from_be_bytes([av[4], av[5], av[6], av[7]]);
+                                        let unit_idx = ((d2 >> 0x15) & 0x7ff) as usize;
+                                        let units_total = (((d2 >> 0x0a) & 0x7ff) + 1) as usize;
+                                        let units_fec = (d2 & 0x3ff) as usize;
+                                        let kp_low = u32::from_be_bytes([av[0x0d], av[0x0e], av[0x0f], av[0x10]]);
+                                        let key_pos = tr.key_state_remote.request_pos(kp_low, true);
+                                        let adaptive_idx = (av[0x11 + 2] >> 5) as usize;
 
-                        let mut data = pkt[hdr_min..n].to_vec();
-                        gc_r.crypt_in_place(key_pos + GKCRYPT_BLOCK_SIZE as u64, &mut data);
-                        if unit_size == 0 || src_units + fec_units != units_total || data.len() != unit_size * units_total {
-                            continue;
-                        }
-                        let pts_us = start_instant.elapsed().as_micros() as u32;
-                        for i in 0..src_units {
-                            let fidx = frame_idx.wrapping_add(i as u16);
-                            if seen_audio_frames.contains_key(&fidx) {
-                                continue;
-                            }
-                            seen_audio_frames.insert(fidx, ());
-                            audio_ring.push_back(fidx);
-                            if audio_ring.len() > 48 {
-                                if let Some(old) = audio_ring.pop_front() {
-                                    seen_audio_frames.remove(&old);
+                                        let mut data = pkt[hdr_min..n].to_vec();
+                                        gc_r.crypt_in_place(key_pos + GKCRYPT_BLOCK_SIZE as u64, &mut data);
+                                        cong_rx_units = cong_rx_units.saturating_add(1);
+
+                                        let is_stale = last_complete_frame
+                                            .map(|lcf| (frame_idx.wrapping_sub(lcf) as i16) <= 0)
+                                            .unwrap_or(false);
+                                        if !is_stale {
+                                            let pos = match frames_window.iter().position(|f| f.frame_index == frame_idx) {
+                                                Some(idx) => idx,
+                                                None => {
+                                                    if frames_window.len() >= 6 {
+                                                        let evicted = frames_window.pop_front().unwrap();
+                                                        let miss_u = evicted.source_units.saturating_sub(evicted.received_source) as u16;
+                                                        cong_lost_units = cong_lost_units.saturating_add(miss_u.max(1));
+                                                        frames_dropped_window += 1;
+                                                        let bad_start = last_complete_frame.map(|f| f.wrapping_add(1)).unwrap_or(evicted.frame_index);
+                                                        let _ = tr.send_data(1, 2, &pb_encode_corrupt_frame(bad_start, evicted.frame_index), false).await;
+                                                        if last_idr_req.elapsed() > Duration::from_millis(500) {
+                                                            last_idr_req = Instant::now();
+                                                            let _ = tr.send_data(1, 2, &pb_encode_idr_request(), false).await;
+                                                        }
+                                                    }
+                                                    frames_window.push_back(FrameAssembly::new(frame_idx, units_total, units_fec, adaptive_idx));
+                                                    frames_window.len() - 1
+                                                }
+                                            };
+                                            let completed = frames_window[pos].put(unit_idx, &data);
+                                            if completed {
+                                                let cf = frames_window.remove(pos).unwrap();
+                                                let cf_idx = cf.frame_index;
+                                                let cf_adap = cf.adaptive_idx;
+                                                frames_window.retain(|f| (f.frame_index.wrapping_sub(cf_idx) as i16) > 0);
+                                                if let Some(raw_h264) = cf.assemble() {
+                                                    let prof_changed = active_profile_idx != Some(cf_adap);
+                                                    let is_key = h264_is_keyframe(&raw_h264);
+                                                    let mut payload_out = Vec::with_capacity(raw_h264.len() + 128);
+                                                    if let Some(res) = si.resolutions.get(cf_adap).or_else(|| si.resolutions.first()) {
+                                                        if prof_changed {
+                                                            active_profile_idx = Some(cf_adap);
+                                                            cur_w = res.width;
+                                                            cur_h = res.height;
+                                                            if let Ok(mut g) = cached_video_header.lock() {
+                                                                *g = Some((res.width, res.height, res.video_header.clone()));
+                                                            }
+                                                            let _ = ws_tx.send(Arc::new(make_ws_json_frame(&json!({
+                                                                "type": "resize",
+                                                                "width": cur_w,
+                                                                "height": cur_h,
+                                                            }))));
+                                                        }
+                                                        if is_key || prof_changed {
+                                                            payload_out.extend_from_slice(&res.video_header);
+                                                        }
+                                                    }
+                                                    payload_out.extend_from_slice(&raw_h264);
+                                                    let pts_us = start_instant.elapsed().as_micros() as u32;
+                                                    let _ = ws_tx.send(Arc::new(make_ws_video_frame(is_key || prof_changed, pts_us, &payload_out)));
+                                                    last_complete_frame = Some(cf_idx);
+                                                    frames_in_window += 1;
+                                                    frames_total += 1;
+                                                } else {
+                                                    frames_dropped_window += 1;
+                                                    cong_lost_units = cong_lost_units.saturating_add(1);
+                                                    let bad_start = last_complete_frame.map(|f| f.wrapping_add(1)).unwrap_or(cf_idx);
+                                                    let _ = tr.send_data(1, 2, &pb_encode_corrupt_frame(bad_start, cf_idx), false).await;
+                                                    if last_idr_req.elapsed() > Duration::from_millis(500) {
+                                                        last_idr_req = Instant::now();
+                                                        let _ = tr.send_data(1, 2, &pb_encode_idr_request(), false).await;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
+                                PKT_AUDIO => {
+                                    let uses_nalu = ((pkt[0] >> 4) & 1) != 0;
+                                    let hdr_min = 1 + 0x11 + 1 + if uses_nalu { 3 } else { 0 };
+                                    if n > hdr_min {
+                                        let av = &pkt[1..];
+                                        let codec = av[8];
+                                        if codec == 5 {
+                                            let frame_idx = u16::from_be_bytes([av[2], av[3]]);
+                                            let d2 = u32::from_be_bytes([av[4], av[5], av[6], av[7]]);
+                                            let units_total = (((d2 >> 0x10) & 0xff) + 1) as usize;
+                                            let fec_word = (d2 & 0xffff) as u16;
+                                            let unit_size = (fec_word >> 8) as usize;
+                                            let src_units = (fec_word & 0x0f) as usize;
+                                            let fec_units = ((fec_word >> 4) & 0x0f) as usize;
+                                            let kp_low = u32::from_be_bytes([av[0x0d], av[0x0e], av[0x0f], av[0x10]]);
+                                            let key_pos = tr.key_state_remote.request_pos(kp_low, true);
+                                            let mut data = pkt[hdr_min..n].to_vec();
+                                            gc_r.crypt_in_place(key_pos + GKCRYPT_BLOCK_SIZE as u64, &mut data);
+                                            if unit_size > 0 && src_units + fec_units == units_total && data.len() == unit_size * units_total {
+                                                let pts_us = start_instant.elapsed().as_micros() as u32;
+                                                for i in 0..src_units {
+                                                    let fidx = frame_idx.wrapping_add(i as u16);
+                                                    if seen_audio_frames.contains_key(&fidx) { continue; }
+                                                    seen_audio_frames.insert(fidx, ());
+                                                    audio_ring.push_back(fidx);
+                                                    if audio_ring.len() > 48 {
+                                                        if let Some(old) = audio_ring.pop_front() {
+                                                            seen_audio_frames.remove(&old);
+                                                        }
+                                                    }
+                                                    let slice = &data[i * unit_size..(i + 1) * unit_size];
+                                                    let _ = ws_tx.send(Arc::new(make_ws_audio_frame(pts_us, slice)));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                _ => {}
                             }
-                            let slice = &data[i * unit_size..(i + 1) * unit_size];
-                            let _ = ws_tx.send(Arc::new(make_ws_audio_frame(pts_us, slice)));
                         }
                     }
-                    _ => {}
+                    pkt_idx += 1;
+                    if pkt_idx >= 8 || stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    match tr.sock.try_recv(&mut rbuf) {
+                        Ok(next_n) if next_n > 0 => cur_n = next_n,
+                        _ => break,
+                    }
                 }
+            }
+            _ = input_notify.notified() => {
+                let now_state = ds4_shared.lock().map(|g| *g).unwrap_or_default();
+                let evs = diff_ds4_history_events(&last_ds4, &now_state);
+                if !evs.is_empty() {
+                    for ev in evs {
+                        hist_ring.push_front(ev);
+                        if hist_ring.len() > 8 { hist_ring.pop_back(); }
+                    }
+                    let mut hist_buf = Vec::with_capacity(64);
+                    for ev in &hist_ring { hist_buf.extend_from_slice(ev); }
+                    fb_hist_seq = fb_hist_seq.wrapping_add(1);
+                    let _ = tr.send_feedback_history(fb_hist_seq, hist_ring.len() as u8, &hist_buf).await;
+                }
+                fb_state_seq = fb_state_seq.wrapping_add(1);
+                let _ = tr.send_feedback_state(fb_state_seq, &now_state).await;
+                last_ds4 = now_state;
             }
             _ = input_interval.tick() => {
                 let now_state = ds4_shared.lock().map(|g| *g).unwrap_or_default();
@@ -1340,6 +1641,13 @@ pub async fn run_takion_stream(
                     let _ = tr.send_feedback_state(fb_state_seq, &now_state).await;
                 }
                 last_ds4 = now_state;
+            }
+            _ = congestion_interval.tick() => {
+                if cong_rx_units > 0 || cong_lost_units > 0 {
+                    let _ = tr.send_congestion(cong_rx_units, cong_lost_units).await;
+                    cong_rx_units = 0;
+                    cong_lost_units = 0;
+                }
             }
             _ = hb_interval.tick() => {
                 let _ = tr.send_data(1, 1, &pb_encode_heartbeat(), false).await;
@@ -1380,7 +1688,7 @@ pub async fn run_takion_stream(
 
 #[cfg(test)]
 mod tests {
-    use super::StreamVideoProfile;
+    use super::*;
 
     #[test]
     fn test_stream_video_profile_presets_and_cas_targets() {
@@ -1405,5 +1713,53 @@ mod tests {
         assert_eq!((p30.width, p30.height, p30.fps, p30.bitrate_kbps), (1920, 1080, 30, 50000));
         let p720 = StreamVideoProfile::from_preset("720p", 60, 0);
         assert_eq!((p720.width, p720.height, p720.fps, p720.bitrate_kbps), (1280, 720, 60, 12000));
+    }
+
+    #[test]
+    fn test_frame_assembly_xor_and_rs_fec_recovery() {
+        let s0 = vec![0x11, 0x22, 0x33, 0x44];
+        let s1 = vec![0x55, 0x66, 0x77, 0x88];
+        let s2 = vec![0xAA, 0xBB, 0xCC, 0xDD];
+        let s3 = vec![0x01, 0x02, 0x03, 0x04];
+        let srcs = [&s0, &s1, &s2, &s3];
+        let mut p0 = vec![0u8; 4];
+        let mut p1 = vec![0u8; 4];
+        for (i, s) in srcs.iter().enumerate() {
+            for b in 0..4 {
+                p0[b] ^= gf_mul(fec_cauchy_coeff(0, i, 4), s[b]);
+                p1[b] ^= gf_mul(fec_cauchy_coeff(1, i, 4), s[b]);
+            }
+        }
+        // Single-packet loss (XOR fast path)
+        let mut fa1 = FrameAssembly::new(10, 6, 2, 0);
+        assert!(!fa1.put(0, &s0));
+        assert!(!fa1.put(2, &s2));
+        assert!(!fa1.put(3, &s3));
+        assert!(fa1.put(4, &p0));
+        let out1 = fa1.assemble().expect("xor recovery must succeed");
+        assert_eq!(out1, [&s0[..], &s1[..], &s2[..], &s3[..]].concat());
+
+        // Double-packet loss (GF(2^8) Cauchy RS recovery)
+        let mut fa2 = FrameAssembly::new(11, 6, 2, 0);
+        assert!(!fa2.put(0, &s0));
+        assert!(!fa2.put(3, &s3));
+        assert!(!fa2.put(4, &p0));
+        assert!(fa2.put(5, &p1));
+        let out2 = fa2.assemble().expect("cauchy rs 2-loss recovery must succeed");
+        assert_eq!(out2, [&s0[..], &s1[..], &s2[..], &s3[..]].concat());
+    }
+
+    #[test]
+    fn test_congestion_packet_gmac_roundtrip() {
+        let hs = [0x42u8; 16];
+        let ecdh = [0x77u8; 32];
+        let crypt = GkCrypt::new(2, &hs, &ecdh);
+        let mut pkt = build_congestion_packet(120, 3, &crypt, 0x100);
+        let mut ks = KeyPosState::default();
+        let verified_kp = verify_remote_mac(&mut pkt, &crypt, &mut ks)
+            .expect("congestion packet must satisfy verify_remote_mac");
+        assert_eq!(verified_kp, 0x100);
+        assert_eq!(u16::from_be_bytes([pkt[3], pkt[4]]), 120);
+        assert_eq!(u16::from_be_bytes([pkt[5], pkt[6]]), 3);
     }
 }

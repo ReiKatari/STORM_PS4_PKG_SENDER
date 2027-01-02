@@ -490,10 +490,17 @@ pub fn normalize_nav_structure(raw: &str) -> String {
 
 pub fn normalize_icon_pack(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
-        "minimal" | "studio_3d" | "neo_enamel" | "vector_ink" | "duotone_pro" => {
-            raw.trim().to_ascii_lowercase()
-        }
-        _ => "studio_3d".to_string(),
+        "sculpted_toy_hd"
+        | "ultra_gloss_3d"
+        | "jewel_enamel_chrome"
+        | "hyper_vector_25d"
+        | "studio_cel_vivid"
+        | "anodized_neon_precision"
+        | "crisp_optical_glass"
+        | "vivid_porcelain_3d"
+        | "premium_ink_vivid"
+        | "luxe_electro_3d" => raw.trim().to_ascii_lowercase(),
+        _ => "sculpted_toy_hd".to_string(),
     }
 }
 
@@ -862,6 +869,9 @@ pub fn load_settings(paths: &StoragePaths, fallback_lang: Option<&str>) -> AppSe
                 s.language = normalize_setting_lang(&s.language);
                 s.theme = normalize_theme_id(&s.theme);
                 s.accent = normalize_accent_hex(&s.accent);
+                s.icon_pack = normalize_icon_pack(&s.icon_pack);
+                s.nav_structure = normalize_nav_structure(&s.nav_structure);
+                s.layout_view = normalize_layout_view(&s.layout_view);
                 s.glass_blur = s.glass_blur.min(28);
                 let is_legacy_ver = prev_ver.is_empty()
                     || prev_ver.starts_with("1.")

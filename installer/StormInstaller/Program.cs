@@ -1376,6 +1376,7 @@ namespace StormPs4PkgSender.Installer
         private StormComboBox cmbFont = null!;
         private readonly List<Font> _contentFonts = new();
         private readonly List<Font> _chromeFonts = new();
+        private readonly List<Font> _footerFonts = new();
         private readonly Dictionary<int, Font> _dropdownFontCache = new();
         private int _committedLangIndex = 1;
         private const int OpticalDotGridStepPx = 22;
@@ -2470,6 +2471,8 @@ namespace StormPs4PkgSender.Installer
                 _contentFonts.Clear();
                 foreach (var f in _chromeFonts) f.Dispose();
                 _chromeFonts.Clear();
+                foreach (var f in _footerFonts) f.Dispose();
+                _footerFonts.Clear();
                 foreach (var f in _dropdownFontCache.Values) f.Dispose();
                 _dropdownFontCache.Clear();
                 _fadeTimer?.Stop();
@@ -2932,12 +2935,15 @@ namespace StormPs4PkgSender.Installer
             };
             lblPrismFooter = new Label
             {
-                Text = $"STORM SOFT - {AppVersion}",
-                Location = new Point(22, 24),
-                AutoSize = true,
+                Text = FormatPrismFooter("ru"),
+                Location = new Point(22, 18),
+                Size = new Size(478, 28),
+                AutoSize = false,
+                AutoEllipsis = true,
+                TextAlign = ContentAlignment.MiddleLeft,
                 BackColor = Color.Transparent,
-                ForeColor = Color.FromArgb(165, 180, 212),
-                Font = new Font("Century Gothic", 8.2f, FontStyle.Regular),
+                ForeColor = Color.White,
+                Font = CreateOwnedFont(_footerFonts, ResolveFontSpec("Century Gothic"), 8.5f, FontStyle.Bold),
                 UseMnemonic = false
             };
             bottomPanel.Controls.Add(lblPrismFooter);
@@ -2968,6 +2974,62 @@ namespace StormPs4PkgSender.Installer
             _committedLangIndex = idx;
             cmbLang.SetCommittedIndex(idx);
             ApplyLanguage(Languages[idx], isPreview: false);
+        }
+
+        private static string FormatPrismFooter(string langCode)
+        {
+            string dev = (langCode ?? "en").ToLowerInvariant() switch
+            {
+                "ru" => "Разработано STORM TEAM",
+                "uk" => "Розроблено STORM TEAM",
+                "be" => "Распрацавана STORM TEAM",
+                "de" => "Entwickelt von STORM TEAM",
+                "es" => "Desarrollado por STORM TEAM",
+                "fr" => "Développé par STORM TEAM",
+                "it" => "Sviluppato da STORM TEAM",
+                "pt" or "pt-br" => "Desenvolvido por STORM TEAM",
+                "vi" => "Phát triển bởi STORM TEAM",
+                "ar" => "تطوير STORM TEAM",
+                "ur" => "تیاری: STORM TEAM",
+                "hi" => "STORM TEAM द्वारा विकसित",
+                "bn" => "STORM TEAM দ্বারা তৈরি",
+                "ja" => "開発: STORM TEAM",
+                "zh" => "由 STORM TEAM 开发",
+                _ => "Developed by STORM TEAM",
+            };
+            return $"STORM PS4 PKG SENDER {AppVersion} | {dev} | \u00A9 {DateTime.Now.Year} STORM TEAM";
+        }
+
+        private void LayoutPrismFooter((FontFamily? EmbeddedFamily, string SystemName) spec, string langCode, bool rtl)
+        {
+            if (lblPrismFooter == null || bottomPanel == null) return;
+            lblPrismFooter.Text = FormatPrismFooter(langCode);
+            var r = rtl ? RightToLeft.Yes : RightToLeft.No;
+            if (lblPrismFooter.RightToLeft != r) lblPrismFooter.RightToLeft = r;
+
+            int maxW = Math.Max(320, bottomPanel.Width - 362);
+            var nextFooter = new List<Font>();
+            Font? chosen = null;
+            float[] sizes = { 8.5f, 8.3f, 8.1f, 7.9f, 7.7f, 7.5f, 7.3f, 7.1f, 6.9f, 6.8f };
+            foreach (float sz in sizes)
+            {
+                var cand = CreateOwnedFont(nextFooter, spec, sz, FontStyle.Bold);
+                var measured = TextRenderer.MeasureText(lblPrismFooter.Text, cand, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine);
+                chosen = cand;
+                if (measured.Width <= maxW) break;
+            }
+            if (chosen != null)
+            {
+                lblPrismFooter.Font = chosen;
+            }
+            RetainLiveFontsAndDisposeUnused(_footerFonts, nextFooter);
+
+            lblPrismFooter.Width = maxW;
+            lblPrismFooter.Height = 28;
+            lblPrismFooter.Top = Math.Max(0, (bottomPanel.Height - lblPrismFooter.Height) / 2);
+            // Keep MiddleLeft: WinForms Control.RtlTranslateContent mirrors it to MiddleRight when RightToLeft == Yes
+            lblPrismFooter.TextAlign = ContentAlignment.MiddleLeft;
+            lblPrismFooter.Left = rtl ? bottomPanel.Width - 22 - maxW : 22;
         }
 
         private void ApplyLanguage(LangPack lp, bool isPreview = false)
@@ -3008,11 +3070,7 @@ namespace StormPs4PkgSender.Installer
             lblStatus.Left = lp.Rtl ? 84 : 4;
             lblPercent.Left = lp.Rtl ? 4 : 712;
             lblPercent.TextAlign = lp.Rtl ? ContentAlignment.TopLeft : ContentAlignment.TopRight;
-            if (lblPrismFooter != null)
-            {
-                if (lblPrismFooter.RightToLeft != rtl) lblPrismFooter.RightToLeft = rtl;
-                lblPrismFooter.Left = lp.Rtl ? Math.Max(340, bottomPanel.Width - 22 - lblPrismFooter.PreferredWidth) : 22;
-            }
+            LayoutPrismFooter(ResolveFontSpec(_committedFont), lp.Code, lp.Rtl);
             progressBar.Invalidate();
             if (lblSubtitle.RightToLeft != rtl) lblSubtitle.RightToLeft = rtl;
             _headerRtl = lp.Rtl;
@@ -3118,7 +3176,7 @@ namespace StormPs4PkgSender.Installer
             lblTitle.ForeColor = fg; lblModeTitle.ForeColor = fg; lblPathTitle.ForeColor = fg; lblOptionsTitle.ForeColor = fg;
             lblDropHint.ForeColor = isDayTheme ? Color.FromArgb(3, 105, 161) : Color.FromArgb(56, 189, 248);
             lblSubtitle.ForeColor = isDayTheme ? Color.FromArgb(71, 85, 105) : currentAccent;
-            if (lblPrismFooter != null) lblPrismFooter.ForeColor = isDayTheme ? Color.FromArgb(51, 65, 85) : Color.FromArgb(165, 180, 212);
+            if (lblPrismFooter != null) lblPrismFooter.ForeColor = fg;
             txtInstallPath.BackColor = bg;
             txtInstallPath.InputBackColor = inputBg;
             txtInstallPath.IsDayTheme = isDayTheme;
@@ -3242,6 +3300,7 @@ namespace StormPs4PkgSender.Installer
             lblDropHint.Font = CreateOwnedFont(nextContent, spec, 8.4f, FontStyle.Italic);
             lblStatus.Font = CreateOwnedFont(nextContent, spec, 9.0f, FontStyle.Bold);
             lblPercent.Font = lblStatus.Font;
+            LayoutPrismFooter(spec, currentPack.Code, currentPack.Rtl);
             btnCancel.Font = CreateOwnedFont(nextContent, spec, 9.5f, FontStyle.Regular);
             btnInstall.Font = CreateOwnedFont(nextContent, spec, 9.8f, FontStyle.Bold);
             var renderF = CreateOwnedFont(nextContent, spec, 8.5f, FontStyle.Regular);

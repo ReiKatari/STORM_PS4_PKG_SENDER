@@ -759,3 +759,147 @@ pub fn backport_pkg_multi(
 ) -> Result<Vec<(String, PathBuf, usize)>> {
     backport_pkg_multi_with_progress(pkg_path, target_fws, out_dir, passcode, optional_new_title, cleanup_temp, |_, _| {})
 }
+
+/// Checks availability and resolved path of every bundled PS4 PKG / SELF tool in `tools/`.
+pub fn check_toolchain_status() -> Vec<serde_json::Value> {
+    let tools = [
+        ("orbis-pub-cmd.exe", "PKG Extract / Build"),
+        ("orbis-pub-chk.exe", "PKG Integrity Check"),
+        ("orbis-pub-sfo.exe", "PARAM.SFO Tool"),
+        ("orbis-pub-trp.exe", "Trophy TRP Tool"),
+        ("gengp4_app.exe", "GP4 App Generator"),
+        ("gengp4_patch.exe", "GP4 Patch Generator"),
+        ("unfself.exe", "SELF to ELF Unwrapper"),
+        ("orbis-pub-prx.dll", "Orbis Core Library"),
+    ];
+    tools
+        .into_iter()
+        .map(|(name, role)| {
+            let found = find_tool_exe(name);
+            serde_json::json!({
+                "name": name,
+                "role": role,
+                "available": found.is_some(),
+                "path": found.map(|p| p.to_string_lossy().to_string()).unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Extracts an entire PS4 PKG (Image0 + Sc0 merged into `sce_sys/`) to `out_dir`.
+pub fn extract_pkg_full(pkg_path: &Path, out_dir: &Path, passcode: &str) -> Result<(PathBuf, usize)> {
+    if !pkg_path.is_file() {
+        return Err(anyhow!("PKG file not found: {}", pkg_path.display()));
+    }
+    let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
+        .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
+    let stem = pkg_path.file_stem().and_then(|s| s.to_str()).unwrap_or("extracted_pkg");
+    let target_dir = out_dir.join(stem);
+    fs::create_dir_all(&target_dir)?;
+    let pass = if passcode.trim().len() == 32 { passcode.trim() } else { "00000000000000000000000000000000" };
+    let mut cmd = Command::new(&cmd_exe);
+    hide_win(&mut cmd);
+    cmd.args(["img_extract", "--passcode", pass]).arg(pkg_path).arg(&target_dir);
+    let out = cmd.output()?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(anyhow!("img_extract failed: {} {}", stderr.trim(), stdout.trim()));
+    }
+    merge_extracted_pkg_dirs(&target_dir)?;
+    let file_count = walkdir::WalkDir::new(&target_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .count();
+    Ok((target_dir, file_count))
+}
+
+/// Builds a PS4 FPKG (`.pkg`) from a prepared game/patch/DLC folder containing `sce_sys/param.sfo`.
+pub fn build_pkg_from_dir(
+    src_dir: &Path,
+    out_dir: &Path,
+    content_id: &str,
+    pkg_type: &str,
+    passcode: &str,
+) -> Result<PathBuf> {
+    if !src_dir.is_dir() {
+        return Err(anyhow!("Source directory not found: {}", src_dir.display()));
+    }
+    let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
+        .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
+    let sfo_path = src_dir.join("sce_sys").join("param.sfo");
+    let mut cid = content_id.trim().to_string();
+    let mut cat = match pkg_type.trim().to_ascii_lowercase().as_str() {
+        "patch" | "gp" | "update" => "gp".to_string(),
+        "dlc" | "ac" => "ac".to_string(),
+        _ => "gd".to_string(),
+    };
+    if sfo_path.is_file() {
+        if let Ok(raw) = fs::read(&sfo_path) {
+            if let Ok(mut doc) = SfoDocument::parse(&raw) {
+                if cid.is_empty() {
+                    cid = doc.get_str("CONTENT_ID");
+                }
+                let sfo_cat = doc.get_str("CATEGORY");
+                if pkg_type.trim().is_empty() && !sfo_cat.is_empty() {
+                    cat = sfo_cat;
+                }
+                doc.normalize_for_orbis_build();
+                if let Ok(norm) = doc.serialize(None) {
+                    let _ = fs::write(&sfo_path, norm);
+                }
+            }
+        }
+    }
+    if cid.is_empty() {
+        cid = "EP9000-CUSA00001_00-STORMPACKAGE0001".to_string();
+    }
+    fs::create_dir_all(out_dir)?;
+    static GP4_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = GP4_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let gp4_path = out_dir.join(format!("_storm_build_{}_{}.gp4", std::process::id(), seq));
+    generate_gp4(src_dir, &gp4_path, &cid, &cat)?;
+    let pass = if passcode.trim().len() == 32 { passcode.trim() } else { "00000000000000000000000000000000" };
+    apply_passcode_to_gp4(&gp4_path, pass);
+
+    let safe_cid = cid.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect::<String>();
+    let out_pkg = out_dir.join(format!("{}_{}.pkg", if safe_cid.is_empty() { "PACKAGE" } else { &safe_cid }, cat.to_ascii_uppercase()));
+    let mut cmd = Command::new(&cmd_exe);
+    hide_win(&mut cmd);
+    cmd.args(["img_create", "--no_progress_bar"]).arg(&gp4_path).arg(&out_pkg);
+    let out = cmd.output()?;
+    let _ = fs::remove_file(&gp4_path);
+    if !out.status.success() || !out_pkg.is_file() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        return Err(anyhow!("img_create failed: {} {}", stderr.trim(), stdout.trim()));
+    }
+    Ok(out_pkg)
+}
+
+/// Unwraps a PS4 SELF/FSELF (`eboot.bin`, `.prx`, `.sprx`) to a plain ELF via `tools/unfself.exe`,
+/// optionally downgrading SDK/PROCPARAM/MODULE_PARAM firmware requirements.
+pub fn unwrap_self_to_elf(self_path: &Path, out_elf: &Path, patch_fw: Option<&str>) -> Result<(PathBuf, usize)> {
+    if !self_path.is_file() {
+        return Err(anyhow!("SELF file not found: {}", self_path.display()));
+    }
+    let unfself_exe = find_tool_exe("unfself.exe")
+        .ok_or_else(|| anyhow!("tools/unfself.exe not found"))?;
+    if let Some(par) = out_elf.parent() {
+        fs::create_dir_all(par)?;
+    }
+    let mut cmd = Command::new(&unfself_exe);
+    hide_win(&mut cmd);
+    cmd.arg(self_path).arg(out_elf);
+    let out = cmd.output()?;
+    if !out.status.success() || !out_elf.is_file() {
+        return Err(anyhow!("unfself failed: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    let patches = if let Some(fw) = patch_fw.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        patch_elf_firmware(out_elf, fw)?
+    } else {
+        0
+    };
+    Ok((out_elf.to_path_buf(), patches))
+}

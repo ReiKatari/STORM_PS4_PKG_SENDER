@@ -131,6 +131,37 @@ impl SfoDocument {
         self.entries.sort_by(|a, b| a.key.cmp(&b.key));
     }
 
+    pub fn upsert_int(&mut self, key: &str, val: u32) {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.key == key) {
+            e.fmt = 0x0404;
+            e.max_len = 4;
+            e.value_int = val;
+            e.value_str = format!("0x{val:08X}");
+            return;
+        }
+        self.entries.push(SfoEntry {
+            key: key.to_string(),
+            fmt: 0x0404,
+            max_len: 4,
+            value_str: format!("0x{val:08X}"),
+            value_int: val,
+        });
+        self.entries.sort_by(|a, b| a.key.cmp(&b.key));
+    }
+
+    pub fn remove_key(&mut self, key: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.key != key);
+        self.entries.len() != before
+    }
+
+    pub fn list_entries(&self) -> Vec<(String, String, bool)> {
+        self.entries
+            .iter()
+            .map(|e| (e.key.clone(), e.value_str.clone(), e.fmt == 0x0404))
+            .collect()
+    }
+
     /// Normalize SFO fields required by `orbis-pub-cmd.exe img_create` (adds FORMAT=obs if missing
     /// and converts homebrew `X.Y.Z` APP_VER/VERSION strings into Sony `DD.DD` format).
     pub fn normalize_for_orbis_build(&mut self) {
@@ -1149,6 +1180,113 @@ fn is_allowed_steam_image_url(u: &str) -> bool {
         || h == "akamaihd.net" || h.ends_with(".akamaihd.net")
 }
 
+fn is_allowed_psstore_image_url(u: &str) -> bool {
+    let Ok(p) = url::Url::parse(u) else { return false; };
+    if p.scheme() != "https" { return false; }
+    let Some(h) = p.host_str().map(|s| s.to_ascii_lowercase()) else { return false; };
+    h == "playstation.net" || h.ends_with(".playstation.net")
+        || h == "playstation.com" || h.ends_with(".playstation.com")
+}
+
+/// Computes normalized token overlap score in [0.0, 1.0] between query and candidate game title,
+/// penalizing unmatched extra sequel/numeral tokens so "God of War" does not match "God of War II".
+pub fn title_token_overlap_score(query: &str, candidate: &str) -> f32 {
+    let norm = |s: &str| -> Vec<String> {
+        s.to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .filter(|w| !matches!(*w, "the" | "of" | "and" | "for" | "in" | "a" | "an" | "tm" | "edition" | "ps4" | "ps5" | "remastered" | "game" | "year"))
+            .map(|w| w.to_string())
+            .collect()
+    };
+    let q_toks = norm(query);
+    let c_toks = norm(candidate);
+    if q_toks.is_empty() || c_toks.is_empty() {
+        return 0.0;
+    }
+    let matched_q = q_toks.iter().filter(|qt| c_toks.iter().any(|ct| ct == *qt)).count();
+    if matched_q == 0 {
+        return 0.0;
+    }
+    let recall = matched_q as f32 / q_toks.len() as f32;
+    let precision = matched_q as f32 / c_toks.len() as f32;
+    let mut score = recall * 0.56 + precision * 0.44;
+    let extra_c = c_toks.len().saturating_sub(matched_q);
+    let has_extra_seq = c_toks.iter().any(|t| {
+        !q_toks.contains(t)
+            && (t.chars().all(|c| c.is_ascii_digit())
+                || matches!(t.as_str(), "ii" | "iii" | "iv" | "vi" | "vii" | "viii" | "ix" | "xi" | "xii" | "ragnarok" | "part"))
+    });
+    if has_extra_seq && extra_c > 0 {
+        score *= 0.45;
+    }
+    score
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CoverLookupEntry {
+    url: String,
+    ts: i64,
+}
+
+fn cover_lookup_cache() -> &'static std::sync::RwLock<std::collections::HashMap<String, CoverLookupEntry>> {
+    use std::sync::{OnceLock, RwLock};
+    static CACHE: OnceLock<RwLock<std::collections::HashMap<String, CoverLookupEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(std::collections::HashMap::new()))
+}
+
+fn ensure_cover_lookup_loaded(cache_dir: &Path) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LOADED: AtomicBool = AtomicBool::new(false);
+    if LOADED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let p = cache_dir.join("cover_lookup_cache.json");
+    if let Ok(raw) = std::fs::read_to_string(&p) {
+        if let Ok(map) = serde_json::from_str::<std::collections::HashMap<String, CoverLookupEntry>>(&raw) {
+            if let Ok(mut w) = cover_lookup_cache().write() {
+                let now = chrono::Utc::now().timestamp();
+                for (k, v) in map {
+                    if now - v.ts < 7 * 86400 {
+                        w.insert(k, v);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn get_cached_cover_lookup_url(cache_dir: &Path, key: &str) -> Option<String> {
+    ensure_cover_lookup_loaded(cache_dir);
+    let now = chrono::Utc::now().timestamp();
+    let g = cover_lookup_cache().read().ok()?;
+    let entry = g.get(key)?;
+    if now - entry.ts < 7 * 86400 { Some(entry.url.clone()) } else { None }
+}
+
+fn put_cached_cover_lookup_url(cache_dir: &Path, key: String, url: String) {
+    ensure_cover_lookup_loaded(cache_dir);
+    let now = chrono::Utc::now().timestamp();
+    let snap = {
+        let Ok(mut w) = cover_lookup_cache().write() else { return; };
+        if w.len() >= 2000 {
+            w.retain(|_, v| now - v.ts < 7 * 86400);
+            if w.len() >= 2000 {
+                let oldest = w.iter().min_by_key(|(_, v)| v.ts).map(|(k, _)| k.clone());
+                if let Some(k) = oldest { w.remove(&k); }
+            }
+        }
+        w.insert(key, CoverLookupEntry { url, ts: now });
+        w.clone()
+    };
+    let p = cache_dir.join("cover_lookup_cache.json");
+    if let Ok(json_bytes) = serde_json::to_vec(&snap) {
+        let _ = crate::storage::atomic_write(&p, &json_bytes);
+    }
+}
+
 /// Fetch official Sony PS4 TMDB2 game title and 512x512 icon URL for a `CUSAxxxxx` Title ID.
 /// Cached in memory and under `{cache_dir}/tmdb_meta/{TID}.json`.
 pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> Option<SonyTmdbInfo> {
@@ -1172,7 +1310,10 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
         if let Ok(raw) = std::fs::read_to_string(dp) {
             if let Ok(info) = serde_json::from_str::<SonyTmdbInfo>(&raw) {
                 if !info.name.is_empty() {
-                    if let Ok(mut w) = mem.write() { w.insert(tid.clone(), Some(info.clone())); }
+                    if let Ok(mut w) = mem.write() {
+                        if w.len() > 1000 { w.clear(); }
+                        w.insert(tid.clone(), Some(info.clone()));
+                    }
                     return Some(info);
                 }
             }
@@ -1192,7 +1333,10 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
     });
     let resp = client.get(&url).send().await.ok()?;
     if !resp.status().is_success() {
-        if let Ok(mut w) = mem.write() { w.insert(tid, None); }
+        if let Ok(mut w) = mem.write() {
+            if w.len() > 1000 { w.clear(); }
+            w.insert(tid, None);
+        }
         return None;
     }
     let raw_json = read_body_capped(resp, 512 * 1024).await?;
@@ -1217,7 +1361,10 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
         .trim()
         .to_string();
     if name.is_empty() && icon_url.is_empty() {
-        if let Ok(mut w) = mem.write() { w.insert(tid, None); }
+        if let Ok(mut w) = mem.write() {
+            if w.len() > 1000 { w.clear(); }
+            w.insert(tid, None);
+        }
         return None;
     }
     let info = SonyTmdbInfo { title_id: tid.clone(), name, icon_url };
@@ -1225,7 +1372,10 @@ pub async fn fetch_sony_tmdb_info(title_id: &str, cache_dir: Option<&Path>) -> O
         if let Some(par) = dp.parent() { let _ = std::fs::create_dir_all(par); }
         if let Ok(s) = serde_json::to_string(&info) { let _ = crate::storage::atomic_write(dp, s.as_bytes()); }
     }
-    if let Ok(mut w) = mem.write() { w.insert(tid, Some(info.clone())); }
+    if let Ok(mut w) = mem.write() {
+        if w.len() > 1000 { w.clear(); }
+        w.insert(tid, Some(info.clone()));
+    }
     Some(info)
 }
 
@@ -1353,6 +1503,126 @@ pub async fn fetch_online_cover_png(title_id: &str, cache_dir: &Path) -> Option<
     Some(bytes)
 }
 
+/// Fast PlayStation Store Chihiro cover search for PS4 exclusives (Bloodborne, TLOU, Days Gone, etc.).
+pub async fn fetch_psstore_cover_by_title(title: &str, cache_path: &Path) -> Option<Vec<u8>> {
+    use std::collections::HashMap;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::{Duration, Instant};
+
+    static PSS_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static PSS_FAIL_CACHE: OnceLock<RwLock<HashMap<String, Instant>>> = OnceLock::new();
+
+    let clean = crate::services::portals::clean_game_title(title);
+    if clean.len() < 3 {
+        return None;
+    }
+    let key = format!("pss:{}", clean.to_ascii_lowercase());
+    let fail_cache = PSS_FAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(g) = fail_cache.read() {
+        if let Some(ts) = g.get(&key) {
+            if ts.elapsed() < Duration::from_secs(60) {
+                return None;
+            }
+        }
+    }
+    let client = PSS_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            .redirect(crate::web::ssrf_redirect_policy())
+            .dns_resolver(std::sync::Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(2))
+            .timeout(Duration::from_millis(3500))
+            .build()
+            .unwrap_or_default()
+    });
+    let cache_dir = cache_path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(cached_url) = get_cached_cover_lookup_url(cache_dir, &key) {
+        if is_allowed_psstore_image_url(&cached_url) && !crate::web::is_ssrf_blocked_async(&cached_url).await {
+            if let Ok(r) = client.get(&cached_url).send().await {
+                if r.status().is_success() {
+                    if let Some(bytes) = read_body_capped(r, 4 * 1024 * 1024).await {
+                        let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+                        if bytes.len() >= 1024 && (is_valid_img_magic(&bytes) || is_webp) {
+                            let _ = std::fs::create_dir_all(cache_dir);
+                            let _ = crate::storage::atomic_write(cache_path, &bytes);
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let enc: String = url::form_urlencoded::byte_serialize(clean.as_bytes()).collect();
+    let endpoints = [
+        format!("https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/US/en/999/{enc}?suggested_size=10&mode=game"),
+        format!("https://store.playstation.com/store/api/chihiro/00_09_000/tumbler/RU/ru/999/{enc}?suggested_size=10&mode=game"),
+    ];
+    let mut best_url: Option<(f32, String)> = None;
+    for search_url in endpoints {
+        let Ok(resp) = client.get(&search_url).send().await else { continue; };
+        if !resp.status().is_success() { continue; }
+        let Some(raw_json) = read_body_capped(resp, 512 * 1024).await else { continue; };
+        let Ok(val) = serde_json::from_slice::<serde_json::Value>(&raw_json) else { continue; };
+        let Some(links) = val.get("links").and_then(|v| v.as_array()) else { continue; };
+        for link in links {
+            let name = link.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if name.is_empty() { continue; }
+            let mut score = title_token_overlap_score(&clean, name);
+            if score < 0.55 { continue; }
+            let has_ps4 = link
+                .get("playable_platform")
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().any(|p| p.as_str().unwrap_or("").to_ascii_uppercase().contains("PS4")))
+                .unwrap_or(false);
+            if has_ps4 { score += 0.12; }
+            let img_url = link
+                .get("images")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|i| i.get("url"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if img_url.is_empty() || !is_allowed_psstore_image_url(img_url) { continue; }
+            if best_url.as_ref().map(|(bs, _)| score > *bs).unwrap_or(true) {
+                best_url = Some((score, img_url.to_string()));
+            }
+        }
+        if best_url.is_some() { break; }
+    }
+    if let Some((_, img_url)) = best_url {
+        if !crate::web::is_ssrf_blocked_async(&img_url).await {
+            if let Ok(r) = client.get(&img_url).send().await {
+                if r.status().is_success() {
+                    if let Some(bytes) = read_body_capped(r, 4 * 1024 * 1024).await {
+                        let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+                        if bytes.len() >= 1024 && (is_valid_img_magic(&bytes) || is_webp) {
+                            let _ = std::fs::create_dir_all(cache_dir);
+                            let _ = crate::storage::atomic_write(cache_path, &bytes);
+                            put_cached_cover_lookup_url(cache_dir, key, img_url);
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(mut w) = fail_cache.write() {
+        if w.len() >= 1500 {
+            w.retain(|_, ts| ts.elapsed() < Duration::from_secs(60));
+            if w.len() >= 1500 {
+                if let Some(oldest) = w.iter().min_by_key(|(_, ts)| **ts).map(|(x, _)| x.clone()) {
+                    w.remove(&oldest);
+                }
+            }
+        }
+        w.insert(key, Instant::now());
+    }
+    None
+}
+
 /// Fast non-Cloudflare cover fallback for RuTracker titles without a CUSA ID via Steam Store Search API.
 pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Option<Vec<u8>> {
     use std::collections::HashMap;
@@ -1366,11 +1636,11 @@ pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Optio
     if clean.len() < 3 {
         return None;
     }
-    let key = clean.to_ascii_lowercase();
+    let key = format!("steam:{}", clean.to_ascii_lowercase());
     let fail_cache = STEAM_FAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
     if let Ok(g) = fail_cache.read() {
         if let Some(ts) = g.get(&key) {
-            if ts.elapsed() < Duration::from_secs(120) {
+            if ts.elapsed() < Duration::from_secs(60) {
                 return None;
             }
         }
@@ -1378,7 +1648,7 @@ pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Optio
     let record_fail = |k: String| {
         if let Ok(mut w) = fail_cache.write() {
             if w.len() >= 1500 {
-                w.retain(|_, ts| ts.elapsed() < Duration::from_secs(120));
+                w.retain(|_, ts| ts.elapsed() < Duration::from_secs(60));
                 if w.len() >= 1500 {
                     let oldest = w.iter().min_by_key(|(_, ts)| **ts).map(|(x, _)| x.clone());
                     if let Some(x) = oldest { w.remove(&x); }
@@ -1401,6 +1671,23 @@ pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Optio
             .build()
             .unwrap_or_default()
     });
+    let cache_dir = cache_path.parent().unwrap_or_else(|| Path::new("."));
+    if let Some(cached_url) = get_cached_cover_lookup_url(cache_dir, &key) {
+        if is_allowed_steam_image_url(&cached_url) && !crate::web::is_ssrf_blocked_async(&cached_url).await {
+            if let Ok(r) = client.get(&cached_url).send().await {
+                if r.status().is_success() {
+                    if let Some(bytes) = read_body_capped(r, 4 * 1024 * 1024).await {
+                        let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
+                        if bytes.len() >= 1024 && (is_valid_img_magic(&bytes) || is_webp) {
+                            let _ = std::fs::create_dir_all(cache_dir);
+                            let _ = crate::storage::atomic_write(cache_path, &bytes);
+                            return Some(bytes);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let enc: String = url::form_urlencoded::byte_serialize(clean.as_bytes()).collect();
     let search_url = format!("https://store.steampowered.com/api/storesearch/?term={enc}&l=english&cc=US");
     let resp = match client.get(&search_url).send().await {
@@ -1424,7 +1711,19 @@ pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Optio
             return None;
         }
     };
-    let Some(first) = val.get("items").and_then(|v| v.as_array()).and_then(|a| a.first()) else {
+    let Some(items) = val.get("items").and_then(|v| v.as_array()) else {
+        record_fail(key);
+        return None;
+    };
+    let mut best_item: Option<(f32, &serde_json::Value)> = None;
+    for item in items.iter().take(5) {
+        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        let score = title_token_overlap_score(&clean, name);
+        if score >= 0.55 && best_item.as_ref().map(|(bs, _)| score > *bs).unwrap_or(true) {
+            best_item = Some((score, item));
+        }
+    }
+    let Some((_, first)) = best_item else {
         record_fail(key);
         return None;
     };
@@ -1444,10 +1743,9 @@ pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Optio
                 if let Some(bytes) = read_body_capped(r, 4 * 1024 * 1024).await {
                     let is_webp = bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP";
                     if bytes.len() >= 1024 && (is_valid_img_magic(&bytes) || is_webp) {
-                        if let Some(par) = cache_path.parent() {
-                            let _ = std::fs::create_dir_all(par);
-                        }
+                        let _ = std::fs::create_dir_all(cache_dir);
                         let _ = crate::storage::atomic_write(cache_path, &bytes);
+                        put_cached_cover_lookup_url(cache_dir, key, img_url);
                         return Some(bytes);
                     }
                 }
@@ -1456,6 +1754,142 @@ pub async fn fetch_steam_cover_by_title(title: &str, cache_path: &Path) -> Optio
     }
     record_fail(key);
     None
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SteamGameMedia {
+    pub cover_url: String,
+    pub screenshots: Vec<String>,
+    pub description: String,
+    pub release_date: String,
+    pub genre: String,
+    pub developer: String,
+}
+
+/// Fetches Russian game description, genres, developer, release date, and HD screenshots
+/// from Steam Store API with 30-min positive / 2-min negative in-memory caching.
+pub async fn fetch_steam_game_media(title: &str) -> Option<SteamGameMedia> {
+    use std::collections::HashMap;
+    use std::sync::{OnceLock, RwLock};
+    use std::time::{Duration, Instant};
+
+    static MEDIA_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    static MEDIA_CACHE: OnceLock<RwLock<HashMap<String, (Instant, Option<SteamGameMedia>)>>> = OnceLock::new();
+
+    let clean = crate::services::portals::clean_game_title(title);
+    if clean.len() < 3 {
+        return None;
+    }
+    let key = clean.to_ascii_lowercase();
+    let cache = MEDIA_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(g) = cache.read() {
+        if let Some((ts, cached)) = g.get(&key) {
+            let ttl = if cached.is_some() { Duration::from_secs(1800) } else { Duration::from_secs(120) };
+            if ts.elapsed() < ttl {
+                return cached.clone();
+            }
+        }
+    }
+    let store = |k: String, v: Option<SteamGameMedia>| {
+        if let Ok(mut w) = cache.write() {
+            if w.len() >= 500 {
+                w.retain(|_, (ts, val)| ts.elapsed() < if val.is_some() { Duration::from_secs(1800) } else { Duration::from_secs(120) });
+                if w.len() >= 500 {
+                    if let Some(oldest) = w.iter().min_by_key(|(_, (ts, _))| *ts).map(|(x, _)| x.clone()) {
+                        w.remove(&oldest);
+                    }
+                }
+            }
+            w.insert(k, (Instant::now(), v));
+        }
+    };
+
+    let client = MEDIA_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            .redirect(crate::web::ssrf_redirect_policy())
+            .dns_resolver(std::sync::Arc::new(crate::services::cf_bypass::SsrfSafeSystemResolver))
+            .pool_max_idle_per_host(6)
+            .connect_timeout(Duration::from_secs(2))
+            .timeout(Duration::from_millis(4000))
+            .build()
+            .unwrap_or_default()
+    });
+    let enc: String = url::form_urlencoded::byte_serialize(clean.as_bytes()).collect();
+    let search_url = format!("https://store.steampowered.com/api/storesearch/?term={enc}&l=russian&cc=US");
+    let resp = match client.get(&search_url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        _ => { store(key, None); return None; }
+    };
+    let raw_s = match read_body_capped(resp, 512 * 1024).await {
+        Some(b) => b,
+        None => { store(key, None); return None; }
+    };
+    let val_s: serde_json::Value = match serde_json::from_slice(&raw_s) {
+        Ok(v) => v,
+        Err(_) => { store(key, None); return None; }
+    };
+    let Some(app_id) = val_s.pointer("/items/0/id").and_then(|v| v.as_u64()) else {
+        store(key, None);
+        return None;
+    };
+    let detail_url = format!("https://store.steampowered.com/api/appdetails?appids={app_id}&cc=US&l=russian");
+    let resp_d = match client.get(&detail_url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        _ => { store(key, None); return None; }
+    };
+    let raw_d = match read_body_capped(resp_d, 1024 * 1024).await {
+        Some(b) => b,
+        None => { store(key, None); return None; }
+    };
+    let val_d: serde_json::Value = match serde_json::from_slice(&raw_d) {
+        Ok(v) => v,
+        Err(_) => { store(key, None); return None; }
+    };
+    let aid_s = app_id.to_string();
+    let Some(data) = val_d.get(&aid_s).and_then(|v| v.get("data")) else {
+        store(key, None);
+        return None;
+    };
+    let cover_url = format!("https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{app_id}/library_600x900.jpg");
+    let screenshots: Vec<String> = data
+        .get("screenshots")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| s.get("path_full").and_then(|x| x.as_str()))
+                .filter(|u| is_allowed_steam_image_url(u))
+                .take(8)
+                .map(|s| s.to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let raw_desc = data.get("short_description").and_then(|v| v.as_str()).unwrap_or("");
+    let tag_re = regex::Regex::new(r"<[^>]+>").ok();
+    let description = tag_re
+        .as_ref()
+        .map(|re| re.replace_all(raw_desc, " ").replace("&quot;", "\"").replace("&amp;", "&").trim().to_string())
+        .unwrap_or_else(|| raw_desc.trim().to_string());
+    let release_date = data.pointer("/release_date/date").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let genre = data
+        .get("genres")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| g.get("description").and_then(|x| x.as_str()))
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    let developer = data
+        .get("developers")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|d| d.as_str()).take(2).collect::<Vec<_>>().join(", "))
+        .unwrap_or_default();
+    let media = SteamGameMedia { cover_url, screenshots, description, release_date, genre, developer };
+    store(key, Some(media.clone()));
+    Some(media)
 }
 
 /// Mode 1: Fast In-Place FPKG internal name patch (< 50 ms!).
@@ -1601,16 +2035,20 @@ pub fn patch_pkg_sfo_inplace(pkg_path: &Path, updates: &[(String, String)]) -> R
         if is_int {
             let trimmed = raw_v.trim();
             let parsed = if let Some(hx) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
-                u32::from_str_radix(hx, 16).ok()
+                u32::from_str_radix(hx, 16)
+                    .map_err(|_| anyhow!("Invalid hex integer for SFO key '{key}': '{trimmed}'"))?
             } else {
-                trimmed.parse::<u32>().ok()
+                trimmed
+                    .parse::<u32>()
+                    .map_err(|_| anyhow!("Invalid integer for SFO key '{key}': '{trimmed}'"))?
             };
-            if let Some(val) = parsed {
-                if doc.set_int(key, val) {
-                    changed += 1;
-                }
+            if doc.set_int(key, parsed) {
+                changed += 1;
             }
         } else if doc.set_str(key, raw_v, true) {
+            changed += 1;
+        } else {
+            doc.upsert_str(key, raw_v, 0);
             changed += 1;
         }
     }
@@ -1848,6 +2286,314 @@ pub fn validate_pkg_batch(items: &[PkgMetadata]) -> Vec<String> {
         }
     }
     warnings
+}
+
+pub fn parse_sfo_file(path: &Path) -> Result<Vec<(String, String, bool)>> {
+    let raw = fs::read(path)?;
+    let doc = SfoDocument::parse(&raw)?;
+    Ok(doc.list_entries())
+}
+
+pub fn save_sfo_file(path: &Path, entries: &[(String, String, bool)]) -> Result<()> {
+    let mut doc = if path.is_file() {
+        fs::read(path).ok().and_then(|b| SfoDocument::parse(&b).ok()).unwrap_or(SfoDocument { entries: Vec::new() })
+    } else {
+        SfoDocument { entries: Vec::new() }
+    };
+    let incoming_keys: std::collections::HashSet<&str> = entries.iter().map(|(k, _, _)| k.trim()).collect();
+    doc.entries.retain(|e| incoming_keys.contains(e.key.as_str()));
+    for (k, v, is_int) in entries {
+        let key = k.trim();
+        if key.is_empty() { continue; }
+        if *is_int {
+            let trimmed = v.trim();
+            let parsed = if let Some(hx) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+                u32::from_str_radix(hx, 16)
+                    .map_err(|_| anyhow!("Invalid hex integer for SFO key '{key}': '{trimmed}'"))?
+            } else {
+                trimmed
+                    .parse::<u32>()
+                    .map_err(|_| anyhow!("Invalid integer for SFO key '{key}': '{trimmed}'"))?
+            };
+            doc.upsert_int(key, parsed);
+        } else {
+            doc.upsert_str(key, v, 0);
+        }
+    }
+    doc.entries.sort_by(|a, b| a.key.cmp(&b.key));
+    let out = doc.serialize(None)?;
+    if let Some(par) = path.parent() {
+        fs::create_dir_all(par)?;
+    }
+    crate::storage::atomic_write(path, &out)?;
+    Ok(())
+}
+
+pub fn extract_pkg_sfo_bytes(pkg_path: &Path) -> Result<Vec<u8>> {
+    let mut f = File::open(pkg_path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x40];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; table_len];
+    f.read_exact(&mut table)?;
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        if id == 0x1000 && sz > 0 && sz <= 512 * 1024 && off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false) {
+            if (flags1 & 0x8000_0000) != 0 {
+                return Err(anyhow!("param.sfo is encrypted in this PKG"));
+            }
+            let mut buf = vec![0u8; sz];
+            f.seek(SeekFrom::Start(off))?;
+            f.read_exact(&mut buf)?;
+            return Ok(buf);
+        }
+    }
+    Err(anyhow!("param.sfo entry (0x1000) not found in PKG"))
+}
+
+fn pkg_entry_display_name(id: u32) -> String {
+    match id {
+        0x0001 => "digests.bin".into(),
+        0x0010 => "keystone".into(),
+        0x0020 => "entry_keys".into(),
+        0x0080 => "image_key".into(),
+        0x0100 => "general_digests".into(),
+        0x0200 => "metas".into(),
+        0x0400 => "entry_names".into(),
+        0x0401 => "license.dat".into(),
+        0x0402 => "license.info".into(),
+        0x0403 => "nptitle.dat".into(),
+        0x0404 => "npbind.dat".into(),
+        0x0405 => "selfinfo.dat".into(),
+        0x0406 => "imageinfo.dat".into(),
+        0x0407 => "target-deltainfo.dat".into(),
+        0x0408 => "origin-deltainfo.dat".into(),
+        0x0409 => "psreserved.dat".into(),
+        0x1000 => "param.sfo".into(),
+        0x1001 => "playgo-chunk.dat".into(),
+        0x1002 => "playgo-chunk.sha".into(),
+        0x1003 => "playgo-manifest.xml".into(),
+        0x1004 => "pronunciation.xml".into(),
+        0x1005 => "pronunciation.sig".into(),
+        0x1006 => "pic1.png".into(),
+        0x1007 => "pubtoolinfo.dat".into(),
+        0x1008 => "app/playgo-chunk.dat".into(),
+        0x1009 => "app/playgo-chunk.sha".into(),
+        0x100A => "app/playgo-manifest.xml".into(),
+        0x100B => "shareparam.json".into(),
+        0x100C => "shareoverlayimage.png".into(),
+        0x100D => "save_data.png".into(),
+        0x100E => "shareprivacyguardimage.png".into(),
+        0x1200 => "icon0.png".into(),
+        0x1220 => "pic0.png".into(),
+        0x1240 => "snd0.at9".into(),
+        0x1260 => "changeinfo/changeinfo.xml".into(),
+        0x1400 => "trophy/trophy00.trp".into(),
+        _ => format!("entry_0x{id:04X}.bin"),
+    }
+}
+
+/// Extract unencrypted Sc0 metadata/media assets natively from a PKG (instant, no passcode required).
+pub fn extract_pkg_assets(pkg_path: &Path, out_dir: &Path) -> Result<Vec<String>> {
+    let mut f = File::open(pkg_path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x40];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; table_len];
+    f.read_exact(&mut table)?;
+    fs::create_dir_all(out_dir)?;
+    let want_ids = [0x0010u32, 0x1000, 0x1006, 0x1200, 0x1220, 0x1240, 0x1260, 0x100B, 0x1400];
+    let mut saved = Vec::new();
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as usize;
+        if !want_ids.contains(&id) || (flags1 & 0x8000_0000) != 0 || sz == 0 || sz > 32 * 1024 * 1024 {
+            continue;
+        }
+        if !off.checked_add(sz as u64).map(|e| e <= size_bytes).unwrap_or(false) {
+            continue;
+        }
+        let mut buf = vec![0u8; sz];
+        f.seek(SeekFrom::Start(off))?;
+        if f.read_exact(&mut buf).is_ok() {
+            let rel = pkg_entry_display_name(id);
+            let dst = out_dir.join(&rel);
+            if let Some(par) = dst.parent() {
+                let _ = fs::create_dir_all(par);
+            }
+            if fs::write(&dst, &buf).is_ok() {
+                saved.push(rel);
+            }
+        }
+    }
+    if saved.is_empty() {
+        return Err(anyhow!("No unencrypted Sc0 assets found (try full extract with passcode)"));
+    }
+    Ok(saved)
+}
+
+/// Lists native PKG entry table rows and augments with `orbis-pub-cmd.exe img_file_list` when available.
+pub fn list_pkg_entries(pkg_path: &Path, passcode: &str) -> Result<Vec<serde_json::Value>> {
+    let mut f = File::open(pkg_path)?;
+    let size_bytes = f.metadata()?.len();
+    let mut hdr = [0u8; 0x40];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != PKG_MAGIC {
+        return Err(anyhow!("Invalid PKG magic"));
+    }
+    let entry_count = u32::from_be_bytes(hdr[0x10..0x14].try_into()?) as usize;
+    let table_offset = u32::from_be_bytes(hdr[0x18..0x1C].try_into()?) as u64;
+    let table_len = validate_pkg_table_bounds(entry_count, table_offset, size_bytes)?;
+    f.seek(SeekFrom::Start(table_offset))?;
+    let mut table = vec![0u8; table_len];
+    f.read_exact(&mut table)?;
+    let mut items = Vec::with_capacity(entry_count);
+    for i in 0..entry_count {
+        let row = &table[i * 32..(i + 1) * 32];
+        let id = u32::from_be_bytes(row[0..4].try_into()?);
+        let flags1 = u32::from_be_bytes(row[8..12].try_into()?);
+        let off = u32::from_be_bytes(row[16..20].try_into()?) as u64;
+        let sz = u32::from_be_bytes(row[20..24].try_into()?) as u64;
+        items.push(serde_json::json!({
+            "source": "table",
+            "id": format!("0x{id:04X}"),
+            "name": pkg_entry_display_name(id),
+            "offset": off,
+            "size": sz,
+            "encrypted": (flags1 & 0x8000_0000) != 0,
+        }));
+    }
+    if let Some(cmd_exe) = find_tool_exe("orbis-pub-cmd.exe") {
+        let pass = if passcode.trim().len() == 32 { passcode.trim() } else { "00000000000000000000000000000000" };
+        let mut cmd = Command::new(&cmd_exe);
+        hide_win(&mut cmd);
+        cmd.args(["img_file_list", "--passcode", pass]).arg(pkg_path);
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                let txt = String::from_utf8_lossy(&out.stdout);
+                let mut seen: std::collections::HashSet<String> = items
+                    .iter()
+                    .filter_map(|v| v.get("name").and_then(|x| x.as_str()).map(String::from))
+                    .collect();
+                for line in txt.lines() {
+                    let t = line.trim();
+                    if t.is_empty() || t.starts_with('[') || !t.contains('/') { continue; }
+                    if items.len() >= 1500 { break; }
+                    if seen.insert(t.to_string()) {
+                        items.push(serde_json::json!({
+                            "source": "image0",
+                            "id": "IMG",
+                            "name": t,
+                            "offset": 0,
+                            "size": 0,
+                            "encrypted": false,
+                        }));
+                    }
+                }
+            }
+        }
+    }
+    Ok(items)
+}
+
+/// Replaces or injects an asset (`icon0.png`, `pic1.png`, `keystone`, `param.sfo`, or any relative path) into a PKG.
+/// Uses instant in-place injection for `keystone` when unencrypted and size fits; otherwise rebuilds cleanly.
+pub fn replace_pkg_asset_inplace_or_rebuild(
+    pkg_path: &Path,
+    entry_name: &str,
+    asset_path: &Path,
+    passcode: &str,
+    out_dir: &Path,
+) -> Result<PathBuf> {
+    if !pkg_path.is_file() {
+        return Err(anyhow!("PKG file not found: {}", pkg_path.display()));
+    }
+    if !asset_path.is_file() {
+        return Err(anyhow!("Replacement file not found: {}", asset_path.display()));
+    }
+    let clean_entry = entry_name.trim().replace('\\', "/").trim_start_matches('/').to_string();
+    let has_only_normal = !clean_entry.is_empty()
+        && !clean_entry.contains(':')
+        && Path::new(&clean_entry)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !has_only_normal {
+        return Err(anyhow!("Invalid target entry path: {entry_name}"));
+    }
+    if clean_entry.eq_ignore_ascii_case("keystone") || clean_entry.eq_ignore_ascii_case("sce_sys/keystone") {
+        let ks = fs::read(asset_path)?;
+        if inject_pkg_keystone_inplace(pkg_path, &ks).is_ok() {
+            return Ok(pkg_path.to_path_buf());
+        }
+    }
+    let cmd_exe = find_tool_exe("orbis-pub-cmd.exe")
+        .ok_or_else(|| anyhow!("tools/orbis-pub-cmd.exe not found"))?;
+    let meta = parse_pkg_metadata(pkg_path)?;
+    let pass = if passcode.trim().len() == 32 { passcode.trim() } else { "00000000000000000000000000000000" };
+    let stem = pkg_path.file_stem().and_then(|s| s.to_str()).unwrap_or("modified");
+    fs::create_dir_all(out_dir)?;
+    let work_dir = out_dir.join(format!("_storm_mod_{stem}_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work_dir);
+    fs::create_dir_all(&work_dir)?;
+
+    let mut ex = Command::new(&cmd_exe);
+    hide_win(&mut ex);
+    ex.args(["img_extract", "--passcode", pass]).arg(pkg_path).arg(&work_dir);
+    let eo = ex.output()?;
+    if !eo.status.success() {
+        let _ = fs::remove_dir_all(&work_dir);
+        return Err(anyhow!("PKG extract failed: {}", String::from_utf8_lossy(&eo.stderr)));
+    }
+    merge_extracted_pkg_dirs(&work_dir)?;
+
+    let target_rel = if matches!(
+        clean_entry.to_ascii_lowercase().as_str(),
+        "icon0.png" | "pic0.png" | "pic1.png" | "param.sfo" | "keystone" | "snd0.at9" | "save_data.png" | "shareparam.json"
+    ) {
+        format!("sce_sys/{clean_entry}")
+    } else {
+        clean_entry.clone()
+    };
+    let dst_file = work_dir.join(&target_rel);
+    if let Some(par) = dst_file.parent() {
+        fs::create_dir_all(par)?;
+    }
+    fs::copy(asset_path, &dst_file)?;
+
+    let gp4_path = work_dir.with_extension("gp4");
+    generate_gp4(&work_dir, &gp4_path, &meta.content_id, &meta.sfo_category)?;
+    let out_pkg = out_dir.join(format!("{stem}_modified.pkg"));
+    let mut cr = Command::new(&cmd_exe);
+    hide_win(&mut cr);
+    cr.args(["img_create"]).arg(&gp4_path).arg(&out_pkg);
+    let co = cr.output()?;
+    let _ = fs::remove_file(&gp4_path);
+    let _ = fs::remove_dir_all(&work_dir);
+    if !co.status.success() || !out_pkg.is_file() {
+        return Err(anyhow!("PKG rebuild failed: {}", String::from_utf8_lossy(&co.stderr)));
+    }
+    Ok(out_pkg)
 }
 
 #[cfg(target_os = "windows")]

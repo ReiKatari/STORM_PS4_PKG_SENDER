@@ -1331,13 +1331,13 @@ fn test_232_portal_disk_cache_and_incremental_merge() {
     let g1 = PortalGame {
         site: site.into(), id: "1".into(), title: "Game 1".into(),
         url: "https://example.com/1".into(), cover_url: String::new(),
-        size_text: "10 GB".into(), firmware: String::new(),
+        size_text: "10 GB".into(), firmware: String::new(), version: String::new(),
         title_id: String::new(), region: String::new(), has_rus: true, category: "PS4".into(),
     };
     let g2 = PortalGame {
         site: site.into(), id: "2".into(), title: "Game 2".into(),
         url: "https://example.com/2".into(), cover_url: "https://example.com/2.jpg".into(),
-        size_text: "20 GB".into(), firmware: "9.00".into(),
+        size_text: "20 GB".into(), firmware: "9.00".into(), version: String::new(),
         title_id: "CUSA00002".into(), region: "EUR".into(), has_rus: true, category: "PS4".into(),
     };
 
@@ -1381,6 +1381,7 @@ fn test_233_chunked_eof_and_cover_cache_lookup() {
         cover_url: "https://cdn.example.com/re-village.jpg".into(),
         size_text: "35 GB".into(),
         firmware: "9.00".into(),
+        version: String::new(),
         title_id: "CUSA18017".into(),
         region: "EUR".into(),
         has_rus: true,
@@ -1538,6 +1539,7 @@ fn test_234_portals_duplicate_incoming_and_cyrillic_safety() {
         cover_url: String::new(),
         size_text: "42 GB".into(),
         firmware: "5.05".into(),
+        version: String::new(),
         title_id: "CUSA05571".into(),
         region: "EUR".into(),
         has_rus: true,
@@ -2084,7 +2086,7 @@ fn test_260_hyperion_2026_def013_and_models() {
     assert_eq!(cfg.theme, "midnight");
     assert_eq!(cfg.font, "Century Gothic");
     assert_eq!(cfg.nav_structure, "s1");
-    assert_eq!(cfg.icon_pack, "studio_3d");
+    assert_eq!(cfg.icon_pack, "sculpted_toy_hd");
     assert_eq!(cfg.layout_view, "flagship");
     assert!(is_light_theme("day"));
     assert!(is_light_theme("dream"));
@@ -2094,15 +2096,19 @@ fn test_260_hyperion_2026_def013_and_models() {
     assert!(!is_light_theme("midnight"));
     assert!(!is_light_theme("cyberpunk_2077"));
 
-    // 2. STORM PRISM normalizers clamp unknown/legacy values safely
+    // 2. STORM PRISM 5.0.0 normalizers: 10 crisp unboxed packs, legacy IDs -> sculpted_toy_hd
     assert_eq!(normalize_nav_structure("s5"), "s5");
     assert_eq!(normalize_nav_structure("invalid"), "s1");
-    assert_eq!(normalize_icon_pack("neo_enamel"), "neo_enamel");
-    assert_eq!(normalize_icon_pack("minimal"), "minimal");
-    assert_eq!(normalize_icon_pack("prism_crystal_3d"), "studio_3d");
-    assert_eq!(normalize_icon_pack("isometric_diorama_3d"), "studio_3d");
-    assert_eq!(normalize_icon_pack("neon_prism"), "studio_3d");
-    assert_eq!(normalize_icon_pack("unknown"), "studio_3d");
+    for pack in [
+        "sculpted_toy_hd", "ultra_gloss_3d", "jewel_enamel_chrome", "hyper_vector_25d",
+        "studio_cel_vivid", "anodized_neon_precision", "crisp_optical_glass",
+        "vivid_porcelain_3d", "premium_ink_vivid", "luxe_electro_3d",
+    ] {
+        assert_eq!(normalize_icon_pack(pack), pack);
+    }
+    for legacy in ["studio_3d", "neo_enamel", "minimal", "vector_ink", "duotone_pro", "prism_crystal_3d", "isometric_diorama_3d", "neon_prism", "unknown"] {
+        assert_eq!(normalize_icon_pack(legacy), "sculpted_toy_hd");
+    }
     assert_eq!(normalize_layout_view("cybergrid"), "cybergrid");
     assert_eq!(normalize_layout_view("unknown"), "flagship");
 
@@ -2506,4 +2512,105 @@ fn test_pshome_entry_app_parser_and_clean_title_and_rt_index() {
         storm_ps4_sender_core::services::cf_bypass::TlsSplitMode::Tcp2Byte, 1, true,
     ));
     assert!(crlf_hdr.is_err(), "CRLF in header value must be rejected");
+}
+
+#[test]
+fn test_storm_prism_5_def045_to_def049_contract() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let idx = std::fs::read_to_string(root.join("ui/index.html")).unwrap();
+    let app = std::fs::read_to_string(root.join("ui/app.js")).unwrap();
+    let rt = std::fs::read_to_string(root.join("ui/storm_prism_runtime.js")).unwrap();
+    let css = std::fs::read_to_string(root.join("ui/styles.css")).unwrap();
+
+    // DEF-045: brand title + clean semver right next to it; STORM PRISM badge only in Settings
+    assert!(idx.contains("class=\"storm-brand-title\""));
+    assert!(idx.contains("data-app-version=\"2.8.0\""));
+    assert!(idx.contains("data-icon-pack=\"sculpted_toy_hd\""));
+    assert_eq!(idx.matches("data-design-system=\"STORM PRISM\"").count(), 1);
+
+    // DEF-046: dual LS + cookie persistence
+    assert!(rt.contains("SameSite=Lax"));
+    assert!(app.contains("StormCookieConsent.mount"));
+
+    // DEF-047: LIFO Escape stack & live preview
+    assert!(app.contains("StormModalStack.push"));
+    assert!(app.contains("StormLivePreview.renderStage"));
+
+    // DEF-049: 10 crisp unboxed icon packs (0 feGaussianBlur) + Law 84 footer pure copyright sign
+    for pack in [
+        "sculpted_toy_hd", "ultra_gloss_3d", "jewel_enamel_chrome", "hyper_vector_25d",
+        "studio_cel_vivid", "anodized_neon_precision", "crisp_optical_glass",
+        "vivid_porcelain_3d", "premium_ink_vivid", "luxe_electro_3d",
+    ] {
+        assert!(app.contains(pack), "app.js missing icon pack {pack}");
+        assert!(rt.contains(pack), "runtime missing icon pack {pack}");
+    }
+    assert!(!rt.contains("feGaussianBlur"), "runtime must contain zero feGaussianBlur");
+    assert!(idx.contains("class=\"storm-copyright-sign\" data-no-emoji-replace=\"1\""));
+    assert!(idx.contains("data-legal-action=\"cookies\""));
+    assert!(idx.contains("data-legal-action=\"privacy\""));
+    assert!(idx.contains("data-legal-action=\"terms\""));
+    assert!(app.contains("StormSiteShield.enable"));
+    assert!(css.contains(".storm-legal-footer"));
+    assert!(css.contains(".storm-cookie-banner"));
+    assert!(css.contains("word-break: normal;"));
+}
+
+#[test]
+fn test_portal_version_region_pagination_and_rich_meta() {
+    use storm_ps4_sender_core::services::portals::{
+        extract_max_page, extract_region, extract_rich_portal_metadata, extract_version,
+    };
+
+    // Version must come from PKG appver or explicit version tag, NOT firmware or GB size
+    assert_eq!(extract_version("EP9000-CUSA07412_00-00000000GODOFWAR-A0138-V0100.pkg"), "1.38");
+    assert_eq!(extract_version("God of War [CUSA07412] v1.35 + Backport [5.05] 35.42 GB"), "1.35");
+    assert_eq!(extract_version("Game Update 2.04 [9.00]"), "2.04");
+    assert_eq!(extract_version("Game [9.00] 12.50 GB"), "");
+
+    // Region extraction from Content ID prefix or bracketed tag
+    assert_eq!(extract_region("EP0001-CUSA12345_00-TEST"), "EUR");
+    assert_eq!(extract_region("UP9000-CUSA07408_00-GOW"), "USA");
+    assert_eq!(extract_region("JP0101-CUSA00111_00-TEST"), "JPN");
+    assert_eq!(extract_region("Hollow Knight [USA] [CUSA13632]"), "USA");
+    assert_eq!(extract_region("Resident Evil Village (EUR) RUS"), "EUR");
+
+    // Pagination extraction across all portal HTML formats
+    assert_eq!(extract_max_page("dlpsgame", "<span>Page 1 of 342</span><a href='/page/2/'>2</a>"), 342);
+    assert_eq!(extract_max_page("catorrent", "<a href='https://catorrent.net/page/55/'>55</a>"), 55);
+    assert_eq!(extract_max_page("torfiles", "<a href='/57-48'>48</a><a href='/57-2'>2</a>"), 48);
+    assert_eq!(extract_max_page("pshome", "<a href='/for-ps4/page/12/'>12</a>"), 12);
+    assert_eq!(extract_max_page("ps4torrent", "<a href='/page/2/'>Load more</a>"), 2);
+
+    // Rich metadata: full-res lightbox screenshots (excluding /thumbs/), CUSA, version, FW, region, description
+    let sample_html = r#"
+        <html><body>
+        <div class="short-story">
+          <p>Код игры: EP9000-CUSA07412_00-GODOFWAR</p>
+          <p>Версия: 1.38 | Прошивка: 5.05 | Бэкпорт 5.05</p>
+          <p>Жанр: Action, RPG</p>
+          <p>Разработчик: Santa Monica Studio</p>
+          <p>Дата выхода: 2018</p>
+          <p>Описание: Кратос начинает новую жизнь на суровом севере вместе со своим сыном Атреем.</p>
+          <a href="/uploads/posts/2025-10/shot1.jpg"><img src="/uploads/posts/2025-10/thumbs/shot1.jpg" /></a>
+          <a href="/uploads/posts/2025-10/shot2.png"><img src="/uploads/posts/2025-10/thumbs/shot2.png" /></a>
+        </div>
+        </body></html>
+    "#;
+    let meta = extract_rich_portal_metadata(sample_html, "https://catorrent.net/123-gow.html", "");
+    assert_eq!(meta.title_id, "CUSA07412");
+    assert_eq!(meta.region, "EUR");
+    assert_eq!(meta.version, "1.38");
+    assert_eq!(meta.firmware, "5.05");
+    assert_eq!(meta.backport_fw, "5.05");
+    assert!(meta.genre.contains("Action"));
+    assert!(meta.developer.contains("Santa Monica"));
+    assert!(!meta.description.is_empty());
+    assert!(meta.screenshots.iter().any(|u| u.ends_with("/shot1.jpg")));
+    assert!(meta.screenshots.iter().any(|u| u.ends_with("/shot2.png")));
+    assert!(!meta.screenshots.iter().any(|u| u.contains("/thumbs/")));
+
+    // Embedded RuTracker PS4 index must include merged named topics + exact live PVC total
+    assert!(storm_ps4_sender_core::services::rutracker::cached_offline_index_len() >= 140);
+    assert!(storm_ps4_sender_core::services::rutracker::pvc_forum_total() >= 4000);
 }

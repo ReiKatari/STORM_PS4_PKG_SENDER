@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use anyhow::{anyhow, Result};
@@ -50,6 +51,10 @@ pub struct RuTrackerPs4Topic {
     #[serde(default)]
     pub language: String,
     pub title_id: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub region: String,
     pub firmware: String,
     pub forum: String,
     #[serde(default)]
@@ -64,6 +69,7 @@ pub struct CloudLink {
 }
 
 static OFFLINE_INDEX: OnceLock<RwLock<Vec<RuTrackerPs4Topic>>> = OnceLock::new();
+static PVC_FORUM_TOTAL: AtomicUsize = AtomicUsize::new(0);
 
 fn sanitize_dashes(s: &str) -> String {
     let needs_clean = s.chars().any(|c| matches!(c, '\u{2012}'..='\u{2015}'))
@@ -118,7 +124,7 @@ fn fmt_size_bytes(bytes: u64) -> String {
 
 fn extract_cusa(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i)\b(CUSA\d{5})\b").unwrap())
+    RE.get_or_init(|| Regex::new(r"(?i)(?:^|[^A-Za-z0-9])(CUSA\d{5})(?:[^0-9]|$)").unwrap())
         .captures(text)
         .map(|c| c[1].to_ascii_uppercase())
         .unwrap_or_default()
@@ -232,6 +238,11 @@ fn load_embedded_index() -> Vec<RuTrackerPs4Topic> {
     let Ok(val) = serde_json::from_str::<Value>(&raw) else {
         return Vec::new();
     };
+    if let Some(pt) = val.get("pvc_total").and_then(|v| v.as_u64()) {
+        if pt > 0 {
+            PVC_FORUM_TOTAL.store(pt as usize, Ordering::Relaxed);
+        }
+    }
     let Some(arr) = val.get("topics").and_then(|v| v.as_array()) else {
         return Vec::new();
     };
@@ -258,14 +269,19 @@ fn load_embedded_index() -> Vec<RuTrackerPs4Topic> {
             } else {
                 detect_topic_language(&title, &tid_code)
             };
+            let ver = t.get("ver").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()).unwrap_or_else(|| crate::services::portals::extract_version(&title));
+            let reg = t.get("reg").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_ascii_uppercase()).unwrap_or_else(|| crate::services::portals::extract_region(&title));
+            let fw = t.get("fw").and_then(|x| x.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string()).unwrap_or_else(|| extract_fw(&title));
             Some(RuTrackerPs4Topic {
                 url: format!("https://rutracker.org/forum/viewtopic.php?t={tid}"),
                 download_url: format!("https://rutracker.org/forum/dl.php?t={tid}"),
                 topic_id: tid,
                 has_rus,
                 language,
-                firmware: extract_fw(&title),
+                firmware: fw,
                 title_id: tid_code,
+                version: ver,
+                region: reg,
                 title,
                 size_text: fmt_size_bytes(sz),
                 size_bytes: sz,
@@ -285,6 +301,11 @@ pub fn index_store() -> &'static RwLock<Vec<RuTrackerPs4Topic>> {
 
 pub fn cached_offline_index_len() -> usize {
     index_store().read().map(|g| g.len()).unwrap_or(0)
+}
+
+pub fn pvc_forum_total() -> usize {
+    let _ = index_store();
+    PVC_FORUM_TOTAL.load(Ordering::Relaxed)
 }
 
 pub fn lookup_info_hash(topic_id: &str) -> String {
@@ -358,7 +379,7 @@ pub fn search_ps4_instant(query: &str, rus_only: bool, limit: usize) -> Vec<RuTr
         .cloned()
         .collect();
     hits.sort_by(|a, b| b.seeds.cmp(&a.seeds).then(b.reg_time.cmp(&a.reg_time)));
-    hits.truncate(limit.clamp(1, 5000));
+    hits.truncate(limit.clamp(1, 20_000));
     hits
 }
 
@@ -383,6 +404,36 @@ pub async fn fetch_topic_titles_api(topic_ids: &[String]) -> HashMap<String, Str
             if resp.status == 200 {
                 if let Ok(val) = serde_json::from_slice::<Value>(&resp.body) {
                     if val.get("error").is_some() {
+                        // Public title API disabled -> fallback to itorrents.net torrent header name
+                        let sem = std::sync::Arc::new(tokio::sync::Semaphore::new(6));
+                        let mut js = tokio::task::JoinSet::new();
+                        for tid in topic_ids.iter().take(60) {
+                            let ih = lookup_info_hash(tid);
+                            if ih.len() != 40 { continue; }
+                            let tid_c = tid.clone();
+                            let sem_c = sem.clone();
+                            js.spawn(async move {
+                                let _p = sem_c.acquire().await.ok()?;
+                                let path = format!("/torrent/{ih}.torrent");
+                                let hdrs = [("Range", "bytes=0-8191"), ("Accept", "*/*")];
+                                let r = cf_bypass::cf_https_request("GET", "itorrents.net", &path, &hdrs, &[], cf_bypass::TlsSplitMode::TlsRecordSniSplit, 5, true).await.ok()?;
+                                if r.status != 200 && r.status != 206 { return None; }
+                                let re_n = Regex::new(r"4:name(\d+):").ok()?;
+                                let raw = String::from_utf8_lossy(&r.body);
+                                let cap = re_n.captures(&raw)?;
+                                let nlen: usize = cap[1].parse().ok()?;
+                                if !(2..=240).contains(&nlen) { return None; }
+                                let start = cap.get(0)?.end();
+                                if start + nlen > r.body.len() { return None; }
+                                let nm = sanitize_dashes(&String::from_utf8_lossy(&r.body[start..start + nlen]));
+                                (!nm.is_empty()).then_some((tid_c, nm))
+                            });
+                        }
+                        while let Some(res) = js.join_next().await {
+                            if let Ok(Some((tid_c, nm))) = res {
+                                out.insert(tid_c, nm);
+                            }
+                        }
                         break;
                     }
                     if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
@@ -442,6 +493,8 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
                         has_rus,
                         language,
                         firmware: extract_fw(&title),
+                        version: crate::services::portals::extract_version(&title),
+                        region: crate::services::portals::extract_region(&title),
                         title_id: tid_code,
                         title,
                         size_text: String::new(),
@@ -502,6 +555,9 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
         if let Ok(raw_pvc) = cf_bypass::cf_https_get_range_stitched("api.rutracker.cc", "/v1/static/pvc/f/973", 10_240).await {
             if let Ok(val) = serde_json::from_slice::<Value>(&raw_pvc) {
                 if let Some(map) = val.get("result").and_then(|v| v.as_object()) {
+                    if !map.is_empty() {
+                        PVC_FORUM_TOTAL.store(map.len(), Ordering::Relaxed);
+                    }
                     let mut missing_entries: Vec<(String, i64, u32, u64, String)> = Vec::new();
                     if let Ok(mut w) = index_store().write() {
                         let known_ids: HashSet<String> = w.iter().map(|x| x.topic_id.clone()).collect();
@@ -546,7 +602,7 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
                     }
                     if !missing_entries.is_empty() {
                         missing_entries.sort_by(|a, b| b.1.cmp(&a.1));
-                        missing_entries.truncate(100);
+                        missing_entries.truncate(500);
                         let missing_ids: Vec<String> = missing_entries.iter().map(|x| x.0.clone()).collect();
                         let new_titles = fetch_topic_titles_api(&missing_ids).await;
                         for (tid, rt, sd, sz, ih) in missing_entries {
@@ -560,6 +616,8 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
                                     has_rus,
                                     language,
                                     firmware: extract_fw(title),
+                                    version: crate::services::portals::extract_version(title),
+                                    region: crate::services::portals::extract_region(title),
                                     title_id: tid_code,
                                     title: title.clone(),
                                     size_text: fmt_size_bytes(sz),
@@ -636,6 +694,146 @@ pub async fn refresh_ps4_index_incremental(cache_dir: &Path, include_full_pvc: b
 /// Refreshes newest PS4 topics via live Atom feed + PVC stats through Cloudflare TLS-Record-SNI-Split.
 pub async fn refresh_ps4_index_live(cache_dir: &Path) -> Result<usize> {
     refresh_ps4_index_incremental(cache_dir, true).await.map(|(_, tot)| tot)
+}
+
+/// Crawls ALL pages of forum f=973 using an authenticated RuTracker session (cookie / cf_clearance).
+/// Persists all discovered topics into `rutracker_ps4_delta.json` so all ~4,192 topics become offline-searchable.
+pub async fn crawl_forum_f973_all_pages(
+    mirror: &str,
+    cookie: &str,
+    cf_clearance: &str,
+    user_agent: &str,
+    proxy: &str,
+    use_doh: bool,
+    cache_dir: &Path,
+) -> Result<(usize, usize)> {
+    let ck = cookie_header_value(cookie, cf_clearance);
+    if ck.is_empty() {
+        return Ok((0, cached_offline_index_len()));
+    }
+    let ua = if user_agent.trim().is_empty() { cf_bypass::DEFAULT_UA } else { user_agent.trim() };
+    let mut active_mirror = String::new();
+    let mut first_html = String::new();
+
+    for m in mirror_list(mirror) {
+        let url = format!("{m}/forum/viewforum.php?f=973&start=0");
+        let hdrs = vec![("User-Agent", ua), ("Cookie", &ck)];
+        if let Ok((status, bytes)) = cf_bypass::smart_fetch_bytes(&url, &hdrs, proxy, use_doh, 12).await {
+            let html = decode_cp1251_or_utf8(&bytes);
+            if status == 200 && !html.contains("cf-challenge") && !html.contains("Just a moment") {
+                let parsed = parse_rutracker_forum_html(&html, &m);
+                if !parsed.is_empty() {
+                    active_mirror = m;
+                    first_html = html;
+                    break;
+                }
+            }
+        }
+    }
+    if active_mirror.is_empty() {
+        return Err(anyhow!("rutracker_auth_or_cf_required"));
+    }
+
+    static START_RE: OnceLock<Regex> = OnceLock::new();
+    let max_start = START_RE
+        .get_or_init(|| Regex::new(r"viewforum\.php\?f=973&(?:amp;)?start=(\d+)").unwrap())
+        .captures_iter(&first_html)
+        .filter_map(|c| c[1].parse::<usize>().ok())
+        .max()
+        .unwrap_or(0)
+        .min(5000);
+
+    let mut all_parsed: Vec<RuTrackerPs4Topic> = parse_rutracker_forum_html(&first_html, &active_mirror);
+    let mut starts: Vec<usize> = (50..=max_start).step_by(50).collect();
+    // Cap safely at 99 extra pages (100 total = 5,000 topics)
+    starts.truncate(99);
+
+    for chunk in starts.chunks(3) {
+        let mut js = tokio::task::JoinSet::new();
+        for &st in chunk {
+            let url = format!("{active_mirror}/forum/viewforum.php?f=973&start={st}");
+            let m_c = active_mirror.clone();
+            let ck_c = ck.clone();
+            let ua_c = ua.to_string();
+            let px_c = proxy.to_string();
+            js.spawn(async move {
+                let hdrs = vec![("User-Agent", ua_c.as_str()), ("Cookie", ck_c.as_str())];
+                let (status, bytes) = cf_bypass::smart_fetch_bytes(&url, &hdrs, &px_c, use_doh, 12).await.ok()?;
+                if status != 200 { return None; }
+                let html = decode_cp1251_or_utf8(&bytes);
+                if html.contains("cf-challenge") || html.contains("Just a moment") { return None; }
+                Some(parse_rutracker_forum_html(&html, &m_c))
+            });
+        }
+        let mut got_any = false;
+        while let Some(res) = js.join_next().await {
+            if let Ok(Some(items)) = res {
+                if !items.is_empty() {
+                    got_any = true;
+                    all_parsed.extend(items);
+                }
+            }
+        }
+        if !got_any {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+
+    let mut changed = 0usize;
+    let mut to_persist: Vec<RuTrackerPs4Topic> = Vec::new();
+    if !all_parsed.is_empty() {
+        if let Ok(mut w) = index_store().write() {
+            let mut by_id: HashMap<String, usize> = w.iter().enumerate().map(|(i, x)| (x.topic_id.clone(), i)).collect();
+            for item in all_parsed {
+                if let Some(&idx) = by_id.get(&item.topic_id) {
+                    if !item.title.is_empty() && item.title.len() > w[idx].title.len() {
+                        w[idx].title = item.title;
+                        let cusa = extract_cusa(&w[idx].title);
+                        if !cusa.is_empty() { w[idx].title_id = cusa; }
+                        let ver = crate::services::portals::extract_version(&w[idx].title);
+                        if !ver.is_empty() { w[idx].version = ver; }
+                        let reg = crate::services::portals::extract_region(&w[idx].title);
+                        if !reg.is_empty() { w[idx].region = reg; }
+                        let fw = extract_fw(&w[idx].title);
+                        if !fw.is_empty() { w[idx].firmware = fw; }
+                        let (hr, lg) = detect_topic_language(&w[idx].title, &w[idx].title_id);
+                        w[idx].has_rus = hr;
+                        w[idx].language = lg;
+                        to_persist.push(w[idx].clone());
+                        changed += 1;
+                    } else if item.seeds > w[idx].seeds {
+                        w[idx].seeds = item.seeds;
+                    }
+                } else {
+                    by_id.insert(item.topic_id.clone(), w.len());
+                    to_persist.push(item.clone());
+                    w.push(item);
+                    changed += 1;
+                }
+            }
+        }
+    }
+
+    if !to_persist.is_empty() {
+        let _ = std::fs::create_dir_all(cache_dir);
+        let dst = cache_dir.join("rutracker_ps4_delta.json");
+        let mut merged_map: HashMap<String, RuTrackerPs4Topic> = std::fs::read_to_string(&dst)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<RuTrackerPs4Topic>>(&s).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|t| (t.topic_id.clone(), t))
+            .collect();
+        for item in to_persist {
+            merged_map.insert(item.topic_id.clone(), item);
+        }
+        let merged_vec: Vec<RuTrackerPs4Topic> = merged_map.into_values().collect();
+        if let Ok(js) = serde_json::to_vec(&merged_vec) {
+            let _ = crate::storage::atomic_write(&dst, &js);
+        }
+    }
+    Ok((changed, cached_offline_index_len()))
 }
 
 fn cookie_header_value(cookie: &str, cf_clearance: &str) -> String {
@@ -858,6 +1056,8 @@ fn parse_rutracker_forum_html(html: &str, base: &str) -> Vec<RuTrackerPs4Topic> 
             has_rus,
             language,
             title_id: tid_code,
+            version: crate::services::portals::extract_version(&title),
+            region: crate::services::portals::extract_region(&title),
             firmware: extract_fw(&title),
             size_text: fmt_size_bytes(size_bytes),
             size_bytes,
@@ -1270,4 +1470,143 @@ pub async fn resolve_cloud_direct_url(client: &reqwest::Client, url: &str) -> Re
         .next()
         .map(|(_, u)| u)
         .ok_or_else(|| anyhow!("No downloadable files found for: {url}"))
+}
+
+
+pub async fn fetch_rutracker_detail(
+    mirror: &str,
+    topic_id: &str,
+    cookie: &str,
+    cf_clearance: &str,
+    user_agent: &str,
+    proxy: &str,
+    use_doh: bool,
+) -> Result<crate::models::PortalDetail> {
+    use std::time::{Duration, Instant};
+    static RT_DETAIL_CACHE: OnceLock<RwLock<HashMap<String, (Instant, crate::models::PortalDetail)>>> = OnceLock::new();
+
+    let tid = topic_id.trim().trim_start_matches('t').to_string();
+    let cache = RT_DETAIL_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(g) = cache.read() {
+        if let Some((ts, cached)) = g.get(&tid) {
+            if ts.elapsed() < Duration::from_secs(900) {
+                return Ok(cached.clone());
+            }
+        }
+    }
+
+    let indexed = index_store()
+        .read()
+        .ok()
+        .and_then(|g| g.iter().find(|x| x.topic_id == tid).cloned());
+
+    let mut detail = crate::models::PortalDetail {
+        site: "rutracker".into(),
+        topic_id: tid.clone(),
+        url: format!("{}/forum/viewtopic.php?t={tid}", mirror_list(mirror).first().cloned().unwrap_or_else(|| "https://rutracker.org".into())),
+        ..Default::default()
+    };
+    if let Some(t) = indexed {
+        detail.title = t.title.clone();
+        detail.url = t.url.clone();
+        detail.title_id = t.title_id.clone();
+        detail.version = t.version.clone();
+        detail.region = t.region.clone();
+        detail.firmware = t.firmware.clone();
+        detail.languages = if t.has_rus { "RUS".into() } else { t.language.clone() };
+        detail.size_text = if !t.size_text.is_empty() { t.size_text.clone() } else { fmt_size_bytes(t.size_bytes) };
+        detail.seeds = t.seeds;
+        detail.info_hash = t.info_hash.clone();
+        if t.info_hash.len() == 40 {
+            let mag = build_magnet_with_trackers(&t.info_hash, &t.title);
+            detail.links.push(crate::models::PortalLink {
+                label: format!("Magnet ({})", if !detail.size_text.is_empty() { &detail.size_text } else { "RuTracker" }),
+                url: mag,
+                kind: "magnet".into(),
+                provider: "RuTracker".into(),
+                group: "RuTracker PS4".into(),
+                part_role: "base".into(),
+                part_index: 0,
+                size_hint: detail.size_text.clone(),
+            });
+        }
+    }
+
+    let ck = cookie_header_value(cookie, cf_clearance);
+    let ua = if user_agent.trim().is_empty() { cf_bypass::DEFAULT_UA } else { user_agent.trim() };
+    let mut hdrs = vec![("User-Agent", ua)];
+    if !ck.is_empty() { hdrs.push(("Cookie", &ck)); }
+
+    for m in mirror_list(mirror) {
+        let u = format!("{m}/forum/viewtopic.php?t={tid}");
+        if let Ok((status, bytes)) = tokio::time::timeout(
+            Duration::from_millis(4500),
+            cf_bypass::smart_fetch_bytes(&u, &hdrs, proxy, use_doh, 4),
+        ).await.unwrap_or_else(|_| Err(anyhow!("timeout"))) {
+            if status != 200 { continue; }
+            let html = decode_cp1251_or_utf8(&bytes);
+            if html.contains("cf-challenge") || html.contains("Just a moment") { continue; }
+            if let Ok(post_img_re) = Regex::new(r#"(?i)<var[^>]+class=["'][^"']*postImg[^"']*["'][^>]+title=["'](https?://[^"']+)["']"#) {
+                for cap in post_img_re.captures_iter(&html) {
+                    let img_u = cap[1].to_string();
+                    let low = img_u.to_ascii_lowercase();
+                    if low.contains("smile") || low.contains("avatar") || low.contains("icon") { continue; }
+                    if detail.cover_url.is_empty() {
+                        detail.cover_url = img_u;
+                    } else if detail.screenshots.len() < 10 && !detail.screenshots.iter().any(|x| x.eq_ignore_ascii_case(&img_u)) {
+                        detail.screenshots.push(img_u);
+                    }
+                }
+            }
+            let meta = crate::services::portals::extract_rich_portal_metadata(&html, &m, &detail.cover_url);
+            if detail.title_id.is_empty() { detail.title_id = meta.title_id; }
+            if detail.firmware.is_empty() { detail.firmware = meta.firmware; }
+            if detail.version.is_empty() { detail.version = meta.version; }
+            if detail.region.is_empty() { detail.region = meta.region; }
+            if detail.backport_fw.is_empty() { detail.backport_fw = meta.backport_fw; }
+            if detail.description.is_empty() { detail.description = meta.description; }
+            if detail.genre.is_empty() { detail.genre = meta.genre; }
+            if detail.developer.is_empty() { detail.developer = meta.developer; }
+            if detail.release_date.is_empty() { detail.release_date = meta.release_date; }
+            if detail.voice_lang.is_empty() { detail.voice_lang = meta.voice_lang; }
+            if detail.sub_lang.is_empty() { detail.sub_lang = meta.sub_lang; }
+            if detail.screenshots.is_empty() { detail.screenshots = meta.screenshots; }
+            for cl in extract_cloud_links(&html) {
+                detail.links.push(crate::models::PortalLink {
+                    label: cl.provider.clone(),
+                    url: cl.url,
+                    kind: "cloud".into(),
+                    provider: cl.provider,
+                    group: "Облачные зеркала".into(),
+                    part_role: String::new(),
+                    part_index: 0,
+                    size_hint: String::new(),
+                });
+            }
+            break;
+        }
+    }
+
+    if detail.cover_url.is_empty() {
+        if let Some(c) = crate::services::portals::lookup_cached_cover_url(&detail.title_id, &detail.title) {
+            detail.cover_url = c;
+        }
+    }
+    crate::services::portals::enrich_detail_with_steam(&mut detail).await;
+
+    if let Ok(mut w) = cache.write() {
+        if w.len() > 200 {
+            w.retain(|_, (ts, _)| ts.elapsed() < Duration::from_secs(900));
+            if w.len() > 200 {
+                let drop_n = w.len() / 2;
+                let mut by_age: Vec<(String, Duration)> = w.iter().map(|(k, (ts, _))| (k.clone(), ts.elapsed())).collect();
+                by_age.sort_by(|a, b| b.1.cmp(&a.1));
+                for (k, _) in by_age.into_iter().take(drop_n) {
+                    w.remove(&k);
+                }
+            }
+        }
+        w.insert(tid, (Instant::now(), detail.clone()));
+    }
+    Ok(detail)
 }

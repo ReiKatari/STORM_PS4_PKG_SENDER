@@ -61,13 +61,18 @@ const STRUCTURES = [
   { id: "s5", name: "5. Плавающий остров" }
 ];
 
-/* 5 RESTORED STORM MONOLITH ICON PACKS (studio_3d default) */
+/* 10 CRISP UNBOXED STORM PRISM ICON PACKS (sculpted_toy_hd default, 0 blur) */
 const ICON_PACKS = [
-  { id: "minimal",     name: "1. Простой минимал",            desc: "Лаконичные цветные геометрические силуэты (сохраненный набор)" },
-  { id: "studio_3d",   name: "2. Цветной объем (Деталь 3D)",  desc: "По умолчанию: многослойные цветные векторные иконки с объемом, тенями, бликами и микро-деталями" },
-  { id: "neo_enamel",  name: "3. Цветной бейдж (Стекло)",     desc: "Насыщенные цветные эмалево-стеклянные медальоны с верхней световой линзой и детализированным центром" },
-  { id: "vector_ink",  name: "4. Цветной вектор (Контур)",    desc: "Детализированные иллюстративные иконки с четкой обводкой, 4 цветными плоскостями и яркими акцентами" },
-  { id: "duotone_pro", name: "5. Архитектурный дуотон",       desc: "Спокойный двухтональный векторный набор для максимально сдержанных экранов" }
+  { id: "sculpted_toy_hd", name: "1. Точеная 3D-Миниатюра HD", desc: "По умолчанию: сочная коллекционная 3D-миниатюра с цветовым разделением деталей и мгновенным чтением в 16 px" },
+  { id: "ultra_gloss_3d", name: "2. Ультра-четкий Нео-3D Глянец", desc: "Прямая эволюция объема: максимум насыщенности, рояльный глянец, резкие блики без тумана" },
+  { id: "jewel_enamel_chrome", name: "3. Ювелирная Эмаль и Хром", desc: "Глубокая ювелирная эмаль (рубин, сапфир, изумруд, цитрин) в зеркальной хромированной окантовке" },
+  { id: "hyper_vector_25d", name: "4. Кристальный Гипер-Вектор 2.5D", desc: "Инженерная четкость Apple/Linear: резкие многослойные плоскости, фаски и эталонная читаемость в 16 px" },
+  { id: "studio_cel_vivid", name: "5. Нео-Поп Цел-Шейдинг 3D", desc: "Двухтоновый жесткий цел-шейдинг AAA-уровня с контрастным контуром и диагональными бликами" },
+  { id: "anodized_neon_precision", name: "6. Анодированный Титан и Неон", desc: "Темный анодированный металл с лазерными цветными каналами без размытых ореолов" },
+  { id: "crisp_optical_glass", name: "7. Оптический Кристалл", desc: "Прозрачное оптическое стекло объектива с призматическими гранями и точечными бликами без блюра" },
+  { id: "vivid_porcelain_3d", name: "8. Глазурованная 3D-Керамика HD", desc: "Объемный фарфор в насыщенных студийных цветах с резкими дугами влажной глазури" },
+  { id: "premium_ink_vivid", name: "9. Премиум Иллюстрация (Ink & Vivid)", desc: "Плотная AAA-иллюстрация с выразительным индиго-контуром, сочными заливками и четкими деталями" },
+  { id: "luxe_electro_3d", name: "10. Кибер-Золото и Электро", desc: "Зеркальное золото 24K в сочетании с яркими циан-маджента энергетическими ядрами" }
 ];
 
 const ICON_CATALOG = [
@@ -95,12 +100,11 @@ const NAV_DEFS = [
 ];
 
 /* =========================================================================
-   8 APPROVED VOLUMETRIC ICON PACKS (STORM PRISM 5.0.0)
-   Legacy packs (studio_3d, minimal, neo_enamel, vector_ink, duotone_pro)
-   removed from active catalog. Unknown/legacy IDs fall back to studio_3d.
+   10 CRISP UNBOXED STORM PRISM ICON PACKS (sculpted_toy_hd default)
+   Legacy studio_3d/minimal/neo_enamel/vector_ink/duotone_pro/prism_* packs normalize to sculpted_toy_hd.
    ========================================================================= */
 function iconSvg(key, size = 18, onAccent = false, packOverride) {
-  const rawPack = packOverride || (typeof state !== 'undefined' && state && state.iconPack) || 'studio_3d';
+  const rawPack = packOverride || (typeof state !== 'undefined' && state && state.iconPack) || 'sculpted_toy_hd';
   return StormPrismIcons.render(key, size, rawPack, onAccent);
 }
 
@@ -113,7 +117,7 @@ function iconSvg(key, size = 18, onAccent = false, packOverride) {
    STORM PRISM DATA & STATE (Law 79, successor to STORM HYPERION 2026)
    ========================================================================= */
 const VIEW_MODES = [
-  { id: "flagship",  name: "Флагман\u00a0Призма",     desc: "Liquid Glass + 3D PBR + 2-слойный шейдер" },
+  { id: "flagship",  name: "Флагман\u00a0Монолит",     desc: "Liquid Glass + 3D PBR + 2-слойный шейдер" },
   { id: "compact",   name: "Компакт\u00a0Pro",      desc: "Повышенная плотность рабочей станции" },
   { id: "minimal",   name: "Гиперминимал",     desc: "Максимум воздуха и чистая типографика" },
   { id: "cybergrid", name: "Киберсетка",       desc: "Инженерная сетка и четкие 3px контуры" }
@@ -140,29 +144,570 @@ const CATALOG_ITEMS = [
 
 const isWebBrowser = typeof window !== "undefined" && !window.__TAURI__ && !(window.chrome && window.chrome.webview) && !window.electronAPI && !window.__STORM_DESKTOP__;
 
-
 const OPTIONAL_FEATURES = {
-  ambientShader: { id: 'ambientShader', defaultOn: false },
-  audioUi: { id: 'audioUi', defaultOn: false },
-  bigPicture: { id: 'bigPicture', defaultOn: false },
-  studioTactile: { id: 'studioTactile', defaultOn: true }
+  bigPicture:      { optInOnly: true, defaultEnabled: false },
+  ecoShader:       { optInOnly: true, defaultEnabled: false },
+  webAudioSfx:     { optInOnly: true, defaultEnabled: false },
+  decorative3dPbr: { optInOnly: true, defaultEnabled: false },
+  win11Snap:       { optInOnly: true, defaultEnabled: !isWebBrowser, desktopOnly: true }
 };
+
 const HYP = {
-  theme: 't03',
-  accent: 0,
-  struct: 's1',
-  iconPack: 'studio_3d',
-  viewMode: 'flagship',
+  viewMode: "flagship",     // flagship | compact | minimal | cybergrid
   uiScale: 1.0,
-  reducedMotion: false,
+  isWebBrowser: isWebBrowser,
+  optIn: {
+    bigPicture: false,
+    ecoShader: false,
+    sound: false,
+    decorative3dPbr: false,
+    win11Snap: !isWebBrowser
+  },
   lowPower: false,
-  soundOn: false
+  soundOn: false,
+  shaderMode: "aurora",     // aurora | studio | grid
+  glassDepth: 2,
+  model3d: "crystal",       // crystal | katana | cube
+  mat3d: "titanium",        // titanium | gold | neon
+  cmdOpen: false,
+  cmdQuery: "",
+  cmdSel: 0,
+  bigPicture: false,
+  bpIdx: 0,
+  hotkeysOpen: false,
+  catFiltersOpen: true,
+  catSearch: "",
+  catChipRus: false,
+  catChipRa: false,
+  catChip3d: false,
+  catChipRust: false,
+  catFacet: "Все",
+  droppedFiles: ["storm_release_2026.pkg (42,8 МБ)"],
+  pinnedModules: [
+    { id: "m1", ico: "cpu",     title: "Ядро 3D / WebGPU", sub: "60,0 FPS | 0 утечек" },
+    { id: "m2", ico: "shield",  title: "Защита Kill Switch", sub: "AES-256 + DPAPI" },
+    { id: "m3", ico: "cloud",   title: "Синхронизация SGW", sub: "Brotli | 12,4 мс" }
+  ],
+  secKillSwitch: true,
+  secPqc: true,
+  secDlp: true,
+  secTelemetry: false,
+  secBandLimit: 120
 };
-function renderOdometer(strVal, suffix = '') {
-  return String(strVal == null ? '0' : strVal) + String(suffix || '');
+
+/* FIXED ANIMATED ROLLING ODOMETER (Always crisp visible formatted Russian digits!) */
+function renderOdometer(strVal, suffix = "") {
+  const chars = String(strVal).split("");
+  const html = chars.map(ch => {
+    if (ch >= "0" && ch <= "9") {
+      const d = Number(ch);
+      return `<span class="odo-digit-slot"><span class="odo-reel" style="transform:translateY(-${d * 10}%);">${[0,1,2,3,4,5,6,7,8,9].map(n => `<span>${n}</span>`).join("")}</span></span>`;
+    }
+    return `<span class="odo-sep">${ch === " " ? "&nbsp;" : ch}</span>`;
+  }).join("");
+  return `<span class="odo-wrap" aria-label="${strVal}${suffix}">${html}${suffix ? `<span style="font-size:0.54em;margin-left:5px;font-weight:700;">${suffix}</span>` : ""}</span>`;
 }
-function startHypEngines() {}
-function stopHypEngines() {}
+
+function renderCoverArt(kind, code) {
+  const map = {
+    mono: `<polygon points="62,36 106,22 142,38 98,52" fill="var(--t-accent)" opacity="0.92"/><polygon points="62,36 98,52 98,104 62,88" fill="var(--t-fg)" opacity="0.82"/><polygon points="98,52 142,38 142,90 98,104" fill="var(--t-accent)" opacity="0.52"/>`,
+    orb:  `<circle cx="105" cy="64" r="36" fill="var(--t-accent)" opacity="0.22" stroke="var(--t-fg)" stroke-width="1.8"/><circle cx="105" cy="64" r="22" fill="none" stroke="var(--t-accent)" stroke-width="3"/><circle cx="105" cy="64" r="8" fill="var(--t-fg)"/>`,
+    prism:`<polygon points="105,20 148,96 62,96" fill="var(--t-accent)" opacity="0.24" stroke="var(--t-fg)" stroke-width="2"/><line x1="52" y1="74" x2="158" y2="74" stroke="var(--t-accent)" stroke-width="2.5"/>`,
+    wave: `<path d="M18 76 Q62 24 105 64 T192 52" fill="none" stroke="var(--t-accent)" stroke-width="3.2"/><path d="M18 92 Q62 48 105 82 T192 70" fill="none" stroke="var(--t-fg)" stroke-width="1.4"/>`,
+    grid: `<rect x="44" y="24" width="122" height="78" fill="none" stroke="var(--t-fg)" stroke-width="1.5"/><line x1="105" y1="24" x2="105" y2="102" stroke="var(--t-border-hi)" stroke-width="1"/><line x1="44" y1="63" x2="166" y2="63" stroke="var(--t-border-hi)" stroke-width="1"/><rect x="86" y="46" width="38" height="34" fill="var(--t-accent)" opacity="0.85"/>`,
+    arc:  `<path d="M36 96 A68 68 0 0 1 174 96" fill="none" stroke="var(--t-accent)" stroke-width="3.5"/><path d="M58 96 A46 46 0 0 1 152 96" fill="none" stroke="var(--t-fg)" stroke-width="1.6"/><circle cx="105" cy="96" r="6" fill="var(--t-accent)"/>`,
+    shield:`<path d="M105 22 L144 38 V66 C144 88 126 102 105 110 C84 102 66 88 66 66 V38 Z" fill="var(--t-accent)" opacity="0.24" stroke="var(--t-fg)" stroke-width="2"/><path d="M90 66 L101 77 L122 54" fill="none" stroke="var(--t-accent)" stroke-width="3.2" stroke-linecap="round"/>`
+  };
+  return `<svg width="100%" height="100%" viewBox="0 0 210 126" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${map[kind] || map.orb}<text x="12" y="18" font-size="9.5" font-weight="700" fill="var(--t-fg)">${code}</text></svg>`;
+}
+
+function getFilteredCatalog() {
+  const q = HYP.catSearch.trim().toLowerCase();
+  return CATALOG_ITEMS.filter(it => {
+    if (HYP.catFacet !== "Все" && it.cat !== HYP.catFacet) return false;
+    if (HYP.catChipRus && !it.rus) return false;
+    if (HYP.catChipRa && !it.ra) return false;
+    if (HYP.catChip3d && !it.gpu3d) return false;
+    if (HYP.catChipRust && !it.rust) return false;
+    if (q && !(it.name.toLowerCase().includes(q) || it.cat.toLowerCase().includes(q) || it.plat.toLowerCase().includes(q))) return false;
+    return true;
+  });
+}
+
+function renderActiveWorkspace() {
+  const nav = state.activeNav;
+  const th = currentTheme();
+  const acc = currentAccent();
+  const vm = VIEW_MODES.find(v => v.id === HYP.viewMode) || VIEW_MODES[0];
+
+  /* =======================================================================
+     TAB 1: ГЛАВНАЯ (Aligned Hero Action Grid + 3-Zone 3D PBR Stage + Odometer + Law 71 DnD)
+     ======================================================================= */
+  if (nav === "main") {
+    return `
+      <section class="hyp-hero-grid">
+        <div class="hyp-glass" style="display:flex;flex-direction:column;justify-content:space-between;gap:16px;">
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <span class="hyp-kicker"><span>STORM PRISM</span><span>|</span><span>ЭКОСИСТЕМА&nbsp;PRISM</span><span>|</span><span>${vm.name}</span></span>
+            <h1 class="hyp-display">Живой объем. Тишина. Скорость 60 FPS.</h1>
+            <p class="hyp-lead">Единый стандарт 2026 года (Liquid Glass, студийное 3D, чистый воздух, микроиндексы) и технологии stormgamesworld.ru: 2-слойный шейдер с защитой ЦП, Умный поиск Ctrl+K, режим Big Picture, масштаб UI, одометр и звук Web Audio.</p>
+          </div>
+          <!-- STRICTLY ALIGNED EQUAL-COLUMN HERO ACTION GRID (ZERO RAGGED EDGES!) -->
+          <div class="hyp-hero-actions" id="hypHeroActions">
+            <button data-hyp="openCmd" class="ui-btn ui-btn-primary hyp-act-primary">${iconSvg("search", 15, true)}<span>Умный поиск</span><span class="hyp-kbd">Ctrl+K</span></button>
+            <button data-nav="proj" class="ui-btn">${iconSvg("folder", 15)}<span>Открыть каталог</span></button>
+            <button data-hyp="toggleBP" class="ui-btn">${iconSvg("play", 15)}<span>Big Picture</span></button>
+            <button data-hyp="toggleSound" class="ui-btn">${iconSvg("spark", 15)}<span>${HYP.soundOn ? "Звук UI: ВКЛ" : "Звук UI: ВЫКЛ"}</span></button>
+            <button data-hyp="resetAll" class="ui-btn ui-btn-reset">${iconSvg("settings", 15)}<span>Сбросить</span></button>
+          </div>
+        </div>
+
+        <!-- STRUCTURED 3-ZONE 3D PBR STAGE (Header + Pure Canvas + 2 Separate Equal 3-Col Rails!) -->
+        <div class="hyp-3d-box" id="hypHero3DStage">
+          <div class="hyp-3d-head">
+            <span class="hyp-chip">PBR 3D | Вращайте мышью</span>
+            <span class="hyp-chip" id="hypFpsBadge">60,0 FPS</span>
+          </div>
+          <div class="hyp-3d-viewport" id="hypHero3DViewport">
+            <canvas id="hypHero3DCanvas" class="hyp-3d-canvas"></canvas>
+          </div>
+          <div class="hyp-3d-dock">
+            <div class="hyp-3d-rail-row">
+              <span class="hyp-3d-rail-lbl">Модель</span>
+              <div class="hyp-seg-rail hyp-seg-3" id="hypModelRail">
+                ${[
+                  { id: "crystal", lbl: "Кристалл" },
+                  { id: "katana",  lbl: "Катана" },
+                  { id: "cube",    lbl: "Капсула" }
+                ].map(m => `<button data-hyp-model="${m.id}" class="hyp-tb-btn ${HYP.model3d === m.id ? "active" : ""}">${m.lbl}</button>`).join("")}
+              </div>
+            </div>
+            <div class="hyp-3d-rail-row">
+              <span class="hyp-3d-rail-lbl">Материал</span>
+              <div class="hyp-seg-rail hyp-seg-3" id="hypMatRail">
+                ${[
+                  { id: "titanium", lbl: "Титан" },
+                  { id: "gold",     lbl: "Золото" },
+                  { id: "neon",     lbl: "Неон" }
+                ].map(mt => `<button data-hyp-mat="${mt.id}" class="hyp-tb-btn ${HYP.mat3d === mt.id ? "active" : ""}">${mt.lbl}</button>`).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ROLLING ODOMETER TELEMETRY STRIP (ZERO BLANK DIGITS!) -->
+      <section class="hyp-kpi-grid">
+        <div class="hyp-glass hyp-kpi-card">
+          <span class="hyp-kicker">01 | КАТАЛОГ SGW</span>
+          ${renderOdometer("1 482", "проектов")}
+          <span style="font-size:12px;">Все 13 тем и 5 структур синхронны</span>
+        </div>
+        <div class="hyp-glass hyp-kpi-card">
+          <span class="hyp-kicker">02 | СКОРОСТЬ КАНАЛА</span>
+          ${renderOdometer("128,4", "МБ/с")}
+          <span style="font-size:12px;">Brotli + Web Workers без фризов</span>
+        </div>
+        <div class="hyp-glass hyp-kpi-card">
+          <span class="hyp-kicker">03 | ДОСТУПНОСТЬ SLA</span>
+          ${renderOdometer("99,98", "%")}
+          <span style="font-size:12px;">Отклик узла 12,4 мс</span>
+        </div>
+        <div class="hyp-glass hyp-kpi-card">
+          <span class="hyp-kicker">04 | ПАМЯТЬ ПРОЦЕССА</span>
+          ${renderOdometer("18,2", "МБ")}
+          <span style="font-size:12px;">${HYP.lowPower ? "Эко-шейдер активен" : "2-слойный шейдер 60 FPS"}</span>
+        </div>
+      </section>
+
+      <!-- LAW 71 LIVE DRAG-AND-DROP + PINNED REORDERABLE MODULES -->
+      <section class="hyp-dnd-grid">
+        <div class="hyp-glass" style="display:flex;flex-direction:column;gap:10px;">
+          <div class="ui-single-between" style="flex-wrap:wrap;gap:6px;">
+            <strong style="font-size:14px;">Закон 71: Живой Drag-and-Drop</strong>
+            <span class="hyp-chip">Файлы ОС + карточки</span>
+          </div>
+          <div id="hypDropZone" class="hyp-dropzone" tabindex="0" role="button" aria-label="Зона перетаскивания файлов">
+            ${iconSvg("cloud", 28, false)}
+            <strong style="font-size:13px;">Перетащите сюда файл или карточку справа</strong>
+            <span style="font-size:12px;">Также работает клик для выбора файла без обхода</span>
+            <input id="hypFileInput" type="file" multiple style="display:none;"/>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;">
+            <strong>Принято в очереди (${HYP.droppedFiles.length}):</strong>
+            ${HYP.droppedFiles.slice(-2).map(f => `<div class="hyp-chip" style="justify-content:space-between;width:100%;"><span>${f}</span><span>SHA-256 OK</span></div>`).join("")}
+          </div>
+        </div>
+
+        <div class="hyp-glass" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="ui-single-between" style="flex-wrap:wrap;gap:6px;">
+            <strong style="font-size:14px;">Закрепленные модули экосистемы</strong>
+            <span style="font-size:12px;">Перетащите модуль влево или кликните</span>
+          </div>
+          <div class="hyp-pin-list">
+            ${HYP.pinnedModules.map(m => `
+              <div class="hyp-pin-tile" draggable="true" data-drag-mod="${m.title}" data-toast="Модуль активен: ${m.title}">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  ${iconSvg(m.ico, 22, false)}
+                  <strong style="font-size:12.5px;">${m.title}</strong>
+                </div>
+                <span style="font-size:11.5px;">${m.sub}</span>
+              </div>
+            `).join("")}
+          </div>
+          <div class="ui-prog"><span style="width:92%;"></span></div>
+          <div class="ui-single-between" style="flex-wrap:wrap;gap:8px;font-size:12px;">
+            <span><strong>Статус движка:</strong> ${th.name} | ${acc.name}</span>
+            <button data-nav="flow" class="ui-btn" style="height:28px;padding:0 10px;font-size:11.5px;">Настроить шейдер</button>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =======================================================================
+     TAB 2: КАТАЛОГ SGW 2026 (Fixed stormgamesworld.ru - ZERO sticky overlap, Aligned Filter Grids!)
+     ======================================================================= */
+  if (nav === "proj") {
+    const items = getFilteredCatalog();
+    const facets = ["Все", "Утилиты", "Порталы", "Консоли", "Прошивки", "Эмуляторы", "Локализация", "Сети / VPN", "Игры", "Медиа"];
+    return `
+      <section class="hyp-cat-layout ${HYP.catFiltersOpen ? "" : "filters-closed"}">
+        ${HYP.catFiltersOpen ? `
+          <aside class="hyp-glass hyp-filter-panel" aria-label="Фильтры каталога">
+            <div class="ui-single-between">
+              <strong style="font-size:14px;">Фильтры SGW</strong>
+              <button data-hyp="toggleCatFilters" class="hyp-tb-btn" style="height:26px;padding:0 8px;">Скрыть</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <span class="hyp-kicker">КАТЕГОРИЯ</span>
+              <div class="hyp-facet-list">
+                ${facets.map(fc => `
+                  <button data-cat-facet="${fc}" class="hyp-tb-btn ${HYP.catFacet === fc ? "active" : ""}" style="justify-content:flex-start;width:100%;">${fc}</button>
+                `).join("")}
+              </div>
+            </div>
+            <div style="border-top:1px solid var(--t-border);padding-top:10px;display:flex;flex-direction:column;gap:8px;">
+              <span class="hyp-kicker">ПАРАМЕТРЫ</span>
+              <label class="ui-single-line" style="cursor:pointer;"><input type="checkbox" data-cat-chk="rus" class="ui-check" ${HYP.catChipRus ? "checked" : ""}/><span>Русский язык</span></label>
+              <label class="ui-single-line" style="cursor:pointer;"><input type="checkbox" data-cat-chk="ra" class="ui-check" ${HYP.catChipRa ? "checked" : ""}/><span>RetroAchievements</span></label>
+              <label class="ui-single-line" style="cursor:pointer;"><input type="checkbox" data-cat-chk="gpu3d" class="ui-check" ${HYP.catChip3d ? "checked" : ""}/><span>3D / WebGPU</span></label>
+              <label class="ui-single-line" style="cursor:pointer;"><input type="checkbox" data-cat-chk="rust" class="ui-check" ${HYP.catChipRust ? "checked" : ""}/><span>Rust Native</span></label>
+            </div>
+          </aside>
+        ` : ""}
+
+        <div style="min-width:0;display:flex;flex-direction:column;">
+          <!-- CLEAN ALIGNED CATALOG TOOLBAR + WORKING ODOMETER -->
+          <div class="hyp-glass hyp-cat-toolbar">
+            <div class="hyp-cat-top-row">
+              <div class="hyp-cat-search-cell" style="display:flex;gap:8px;min-width:0;">
+                ${!HYP.catFiltersOpen ? `<button data-hyp="toggleCatFilters" class="hyp-tb-btn" style="height:34px;">Фильтры</button>` : ""}
+                <input id="hypCatSearch" type="search" value="${HYP.catSearch.replace(/"/g, "&quot;")}" placeholder="Поиск проектов, платформ, движков..." style="flex:1 1 auto;min-width:0;height:34px;padding:0 10px;border-radius:5px;border:1px solid var(--t-border-hi);background:var(--t-input-bg);color:var(--t-fg);font-family:inherit;font-size:12.5px;font-weight:600;"/>
+              </div>
+              <div class="hyp-chip" style="height:34px;"><span>Найдено:</span> ${renderOdometer(String(items.length))} <span>из ${CATALOG_ITEMS.length}</span></div>
+              <button data-hyp="randomCat" class="ui-btn ui-btn-primary" style="height:34px;">Случайный</button>
+              <button data-hyp="resetCat" class="ui-btn ui-btn-reset" style="height:34px;">Сбросить</button>
+            </div>
+            <div class="hyp-seg-rail hyp-seg-4">
+              <button data-cat-chip="rus" class="hyp-tb-btn ${HYP.catChipRus ? "active" : ""}">RUS</button>
+              <button data-cat-chip="ra" class="hyp-tb-btn ${HYP.catChipRa ? "active" : ""}">Достижения RA</button>
+              <button data-cat-chip="gpu3d" class="hyp-tb-btn ${HYP.catChip3d ? "active" : ""}">3D / WebGPU</button>
+              <button data-cat-chip="rust" class="hyp-tb-btn ${HYP.catChipRust ? "active" : ""}">Rust Native</button>
+            </div>
+          </div>
+
+          <div class="hyp-cat-cards">
+            ${items.length === 0 ? `
+              <div class="hyp-glass" style="grid-column:1 / -1;text-align:center;padding:28px;">
+                <strong>Ничего не найдено по текущим фильтрам</strong>
+                <div style="margin-top:10px;"><button data-hyp="resetCat" class="ui-btn ui-btn-reset">Сбросить фильтры</button></div>
+              </div>
+            ` : items.map(it => `
+              <article class="hyp-cat-card">
+                <div class="hyp-cat-cover">${renderCoverArt(it.art, it.code)}</div>
+                <div class="ui-single-between" style="gap:6px;">
+                  <strong style="font-size:13.5px;">${it.name}</strong>
+                  <span class="hyp-chip">${it.score}</span>
+                </div>
+                <div style="font-size:12px;">${it.cat} | ${it.plat}</div>
+                <div class="ui-single-between" style="margin-top:auto;padding-top:8px;border-top:1px solid var(--t-border);">
+                  <strong class="ui-tabular" style="font-size:12.5px;">${it.metric}</strong>
+                  <button data-toast="Открыт проект: ${it.name}" class="ui-btn ui-btn-primary" style="height:28px;padding:0 10px;font-size:11.5px;">Открыть</button>
+                </div>
+              </article>
+            `).join("")}
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =======================================================================
+     TAB 3: ПОТОКИ И СЛОИ (2-Layer Shader + Liquid Glass Depth + Scale + View Mode)
+     ======================================================================= */
+  if (nav === "flow") {
+    return `
+      <section class="hyp-glass" style="display:flex;flex-direction:column;gap:16px;">
+        <div class="ui-single-between" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <span class="hyp-kicker">ДВИЖОК АТМОСФЕРЫ | DATA-STORM-SHADER + LIQUID GLASS</span>
+            <h2 style="margin:4px 0 0;font-size:21px;font-weight:700;">Управление слоями света, стекла и ЦП</h2>
+          </div>
+          <div class="hyp-eq-2" style="max-width:340px;">
+            <button data-hyp="toggleLowPower" class="ui-btn ${HYP.lowPower ? "ui-btn-primary" : ""}">${HYP.lowPower ? "Эко: ВКЛ" : "Эко: ВЫКЛ"}</button>
+            <button data-hyp="resetAll" class="ui-btn ui-btn-reset">Сбросить</button>
+          </div>
+        </div>
+
+        <div class="hyp-grid-3">
+          <div class="hyp-glass" style="display:flex;flex-direction:column;gap:10px;">
+            <strong style="font-size:14px;">Слой 1: Фоновый шейдер</strong>
+            <div class="hyp-seg-rail hyp-seg-3">
+              <button data-hyp-shader="aurora" class="hyp-tb-btn ${HYP.shaderMode === "aurora" ? "active" : ""}">Сияние</button>
+              <button data-hyp-shader="studio" class="hyp-tb-btn ${HYP.shaderMode === "studio" ? "active" : ""}">Студия</button>
+              <button data-hyp-shader="grid" class="hyp-tb-btn ${HYP.shaderMode === "grid" ? "active" : ""}">Сетка</button>
+            </div>
+            <span style="font-size:12px;">Автоматически берет цвета из активной темы (${th.name}).</span>
+          </div>
+
+          <div class="hyp-glass" style="display:flex;flex-direction:column;gap:10px;">
+            <strong style="font-size:14px;">Слой 2: Глубина Liquid Glass (${HYP.glassDepth})</strong>
+            <input id="hypGlassSlider" type="range" min="1" max="3" step="1" value="${HYP.glassDepth}" style="width:100%;accent-color:var(--t-accent);cursor:pointer;"/>
+            <span style="font-size:12px;">Меняет оптическое размытие, блик кромки и глубину теней.</span>
+          </div>
+
+          <div class="hyp-glass" style="display:flex;flex-direction:column;gap:10px;">
+            <strong style="font-size:14px;">Слой 3: Масштаб и аудио</strong>
+            <div class="hyp-seg-rail hyp-seg-4">
+              <button data-hyp="scaleDown" class="hyp-tb-btn">Меньше</button>
+              <button data-hyp="scaleReset" class="hyp-tb-btn">${Math.round(HYP.uiScale * 100)}%</button>
+              <button data-hyp="scaleUp" class="hyp-tb-btn">Больше</button>
+              <button data-hyp="toggleSound" class="hyp-tb-btn ${HYP.soundOn ? "active" : ""}">${HYP.soundOn ? "Звук: ВКЛ" : "Звук"}</button>
+            </div>
+            <span style="font-size:12px;">Масштаб работает без ломки верстки и горизонтального скролла.</span>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =======================================================================
+     TAB 4: АНАЛИТИКА (Live Spline Chart + Law 72 Strict Gridlined Table - Zero Mid-Word Break!)
+     ======================================================================= */
+  if (nav === "stats") {
+    return `
+      <section class="hyp-glass" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="ui-single-between" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <span class="hyp-kicker">ТЕЛЕМЕТРИЯ В РЕАЛЬНОМ ВРЕМЕНИ</span>
+            <h2 style="margin:4px 0 0;font-size:21px;font-weight:700;">Производительность узлов и таблица Law 72</h2>
+          </div>
+          <span class="hyp-chip ui-tabular">Пик: 142,8 МБ/с | Задержка: 11,2 мс</span>
+        </div>
+        <canvas id="hypChartCanvas" style="width:100%;height:170px;border-radius:6px;border:1px solid var(--t-border-hi);background:var(--t-bg2);display:block;"></canvas>
+
+        <div class="hyp-table-wrap">
+          <table class="hyp-table ui-tabular">
+            <thead>
+              <tr>
+                <th style="width:30%;">Модуль STORM</th>
+                <th class="hyp-col-mob-hide" style="width:24%;">Движок / Стек</th>
+                <th style="width:18%;">Память ОЗУ</th>
+                <th class="hyp-col-mob-hide" style="width:14%;">Отклик</th>
+                <th style="width:14%;">Статус</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td class="col-title"><strong>ARCHIVATOR</strong></td><td class="hyp-col-mob-hide">Rust + AVX2</td><td>18,2 МБ</td><td class="hyp-col-mob-hide">0,38 мс</td><td>PASS 100%</td></tr>
+              <tr><td class="col-title"><strong>GAMES WORLD</strong></td><td class="hyp-col-mob-hide">Next 16 + Three</td><td>44,6 МБ</td><td class="hyp-col-mob-hide">12,4 мс</td><td>PASS 100%</td></tr>
+              <tr><td class="col-title"><strong>PS4 PKG</strong></td><td class="hyp-col-mob-hide">Rust + OpenOrbis</td><td>21,4 МБ</td><td class="hyp-col-mob-hide">0,85 мс</td><td>PASS 100%</td></tr>
+              <tr><td class="col-title"><strong>TRANSLATE</strong></td><td class="hyp-col-mob-hide">Q25 Omega</td><td>26,0 МБ</td><td class="hyp-col-mob-hide">1,12 мс</td><td>PASS 100%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =======================================================================
+     TAB 5: БЕЗОПАСНОСТЬ (Law 72 1-to-1 Controls + Zero-Leak Telemetry)
+     ======================================================================= */
+  if (nav === "shield") {
+    return `
+      <section class="hyp-glass" style="display:flex;flex-direction:column;gap:14px;">
+        <div class="ui-single-between" style="flex-wrap:wrap;gap:8px;">
+          <div>
+            <span class="hyp-kicker">КОНТУР БЕЗОПАСНОСТИ | TEAM 31 + TEAM 36 + TEAM 37</span>
+            <h2 style="margin:4px 0 0;font-size:21px;font-weight:700;">Защита данных, Kill Switch и SHA-256</h2>
+          </div>
+          <button data-toast="Проверка целостности SHA-256 пройдена: 0 отклонений" class="ui-btn ui-btn-primary">Проверить SHA-256</button>
+        </div>
+
+        <div class="hyp-dnd-grid">
+          <div class="hyp-glass" style="display:flex;flex-direction:column;gap:12px;">
+            <strong style="font-size:14px;">Переключатели контура (Закон 72)</strong>
+            <div class="ui-single-between" style="gap:10px;"><span>Kill Switch (блокировка утечек DNS / IPv6)</span><input type="checkbox" data-sec="kill" class="ui-switch" ${HYP.secKillSwitch ? "checked" : ""}/></div>
+            <div class="ui-single-between" style="gap:10px;"><span>Постквантовое шифрование PQC</span><input type="checkbox" data-sec="pqc" class="ui-switch" ${HYP.secPqc ? "checked" : ""}/></div>
+            <div class="ui-single-between" style="gap:10px;"><span>Корпоративная защита от утечек DLP</span><input type="checkbox" data-sec="dlp" class="ui-check" ${HYP.secDlp ? "checked" : ""}/></div>
+            <div class="ui-single-between" style="gap:10px;"><span>Внешняя телеметрия (отключена)</span><input type="checkbox" data-sec="tel" class="ui-check" ${HYP.secTelemetry ? "checked" : ""}/></div>
+          </div>
+
+          <div class="hyp-glass" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <strong style="font-size:14px;">Лимит канала шифрования: ${HYP.secBandLimit} МБ/с</strong>
+              <input id="hypBandSlider" type="range" min="20" max="250" step="10" value="${HYP.secBandLimit}" style="width:100%;accent-color:var(--t-accent);cursor:pointer;"/>
+              <div class="ui-prog"><span style="width:${Math.round((HYP.secBandLimit / 250) * 100)}%;"></span></div>
+            </div>
+            <div class="hyp-eq-2">
+              <button data-toast="Политики безопасности применены" class="ui-btn ui-btn-primary">Применить</button>
+              <button data-hyp="resetSec" class="ui-btn ui-btn-reset">Сбросить</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /* =======================================================================
+     TAB 6: КОНФИГУРАЦИЯ (Aligned Grids for 4 Views, 13 Themes w/ Swatches, 5 Structures, 5 Icon Packs + 12-Icon Matrix!)
+     ======================================================================= */
+  return `
+    <section class="hyp-glass" style="display:flex;flex-direction:column;gap:16px;">
+      <div class="ui-single-between" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <span class="hyp-kicker">ЕДИНЫЙ ПРОФИЛЬ ОФОРМЛЕНИЯ STORM PRISM</span>
+          <h2 style="margin:4px 0 0;font-size:20px;font-weight:700;line-height:1.25;">13&nbsp;тем | 13&nbsp;акцентов | 5&nbsp;структур | 5&nbsp;иконок | 4&nbsp;вида</h2>
+        </div>
+        <button data-hyp="resetAll" class="ui-btn ui-btn-reset hyp-cfg-head-btn">Сбросить к стандарту</button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <strong style="font-size:13px;">4 вида макета (активный: ${vm.name})</strong>
+        <div class="hyp-grid-4">
+          ${VIEW_MODES.map(v => `<button data-hyp-view="${v.id}" title="${v.desc}" class="hyp-tb-btn ${HYP.viewMode === v.id ? "active" : ""}">${v.name}</button>`).join("")}
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <strong style="font-size:13px;">13 тем STORM (активная: ${th.name})</strong>
+        <div class="hyp-grid-themes">
+          ${THEMES.map((t, i) => `
+            <button data-th="${i}" class="hyp-tb-btn ${state.themeIdx === i ? "active" : ""}">
+              <span class="hyp-swatch" style="background:${THEME_SWATCHES[t.id] || "#ffffff"};"></span>
+              <span>${t.name}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <strong style="font-size:13px;">5 структур навигации</strong>
+        <div class="hyp-grid-5">
+          ${STRUCTURES.map(s => `<button data-struct="${s.id}" class="hyp-tb-btn ${state.structId === s.id ? "active" : ""}">${s.name}</button>`).join("")}
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <strong style="font-size:13px;">5 комплектов иконок и единая выровненная сетка</strong>
+        <div class="hyp-grid-5">
+          ${ICON_PACKS.map(p => `<button data-ipack="${p.id}" class="hyp-tb-btn ${state.iconPack === p.id ? "active" : ""}">${p.name}</button>`).join("")}
+        </div>
+        <div class="hyp-icon-spec-grid">
+          ${ICON_CATALOG.map(ic => `
+            <div class="hyp-icon-spec-tile">
+              ${iconSvg(ic.key, 26, false)}
+              <span>${ic.label}</span>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderHyperionOverlays() {
+  const cmdAll = [
+    ...NAV_DEFS.map(n => ({ group: "Раздел", label: n.label, act: "nav:" + n.key })),
+    ...VIEW_MODES.map(v => ({ group: "Вид макета", label: v.name, act: "view:" + v.id })),
+    ...THEMES.map((t, i) => ({ group: "Тема STORM", label: t.name, act: "th:" + i })),
+    { group: "Режим", label: "Big Picture (10-футовый ТВ/геймпад)", act: "bp" },
+    { group: "Режим", label: "Переключить Эко-режим шейдера (Low-Power)", act: "eco" },
+    { group: "Режим", label: "Переключить тактильный звук UI", act: "snd" },
+    { group: "Окно",  label: "Свернуть меню в режим Только иконки", act: "io" }
+  ];
+  const q = HYP.cmdQuery.trim().toLowerCase();
+  const matches = q ? cmdAll.filter(x => x.label.toLowerCase().includes(q) || x.group.toLowerCase().includes(q)) : cmdAll.slice(0, 10);
+
+  return `
+    <!-- CTRL+K SMART SEARCH OVERLAY -->
+    <div id="hypCmdOverlay" class="hyp-overlay ${HYP.cmdOpen ? "open" : ""}" role="dialog" aria-label="Умный поиск Ctrl+K">
+      <div class="hyp-cmd-box">
+        <div class="win-titlebar" style="cursor:default;">
+          <span class="win-title-text">Умный поиск STORM (Ctrl+K)</span>
+          <button data-hyp="closeCmd" class="sys-win-btn sys-close" title="Закрыть (Esc)" aria-label="Закрыть поиск">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+          </button>
+        </div>
+        <div style="padding:10px 12px;border-bottom:1px solid var(--t-border);">
+          <input id="hypCmdInput" type="search" value="${HYP.cmdQuery.replace(/"/g, "&quot;")}" placeholder="Введите раздел, тему (Dream, City, Cyberpunk 2077, Warhammer 40K)..." style="width:100%;height:34px;padding:0 10px;border-radius:5px;border:1.5px solid var(--t-accent);background:var(--t-input-bg);color:var(--t-fg);font-family:inherit;font-size:13px;font-weight:600;"/>
+        </div>
+        <div class="hyp-cmd-list">
+          ${matches.length === 0 ? `<div style="padding:16px;text-align:center;font-size:12.5px;">Совпадений не найдено</div>` : matches.map((m, i) => `
+            <button data-cmd-exec="${m.act}" class="hyp-cmd-item ${i === HYP.cmdSel ? "selected" : ""}">
+              <span>${m.label}</span>
+              <span class="hyp-kbd">${m.group}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+
+    <!-- HOTKEYS MAP (?) OVERLAY -->
+    <div id="hypHotkeysOverlay" class="hyp-overlay ${HYP.hotkeysOpen ? "open" : ""}" role="dialog" aria-label="Горячие клавиши">
+      <div class="hyp-cmd-box" style="width:min(460px, 100%);">
+        <div class="win-titlebar" style="cursor:default;">
+          <span class="win-title-text">Карта горячих клавиш (?)</span>
+          <button data-hyp="closeHotkeys" class="sys-win-btn sys-close" title="Закрыть (Esc)" aria-label="Закрыть карту клавиш">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+          </button>
+        </div>
+        <div style="padding:14px;display:flex;flex-direction:column;gap:9px;font-size:12.5px;">
+          <div class="ui-single-between"><span>Умный поиск по экосистеме</span><span class="hyp-kbd">Ctrl + K</span></div>
+          <div class="ui-single-between"><span>Режим Big Picture (10-футовый ТВ)</span><span class="hyp-kbd">Alt + B</span></div>
+          <div class="ui-single-between"><span>Переключение 5 структур навигации</span><span class="hyp-kbd">Alt + 1..5</span></div>
+          <div class="ui-single-between"><span>Закрыть верхний слой / восстановить окно</span><span class="hyp-kbd">Esc</span></div>
+          <div class="ui-single-between"><span>Развернуть / восстановить окно</span><span class="hyp-kbd">2x Клик по шапке</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BIG PICTURE 10-FOOT CONSOLE / GAMEPAD OVERLAY -->
+    <div id="hypBPOverlay" class="hyp-overlay ${HYP.bigPicture ? "open" : ""}" role="dialog" aria-label="Режим Big Picture">
+      <div class="hyp-bp-box">
+        <div class="ui-single-between" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <span class="hyp-kicker">STORM BIG PICTURE | 10-FOOT CONSOLE OS</span>
+            <h2 style="margin:4px 0 0;font-size:24px;font-weight:700;">Управление с пульта, геймпада и стрелок</h2>
+          </div>
+          <div class="hyp-eq-2" style="max-width:340px;">
+            <span class="hyp-chip">Стрелки | Enter</span>
+            <button data-hyp="closeBP" class="ui-btn ui-btn-reset">Выйти (Esc)</button>
+          </div>
+        </div>
+        <div class="hyp-bp-grid">
+          ${CATALOG_ITEMS.slice(0, 6).map((it, i) => `
+            <button data-bp-open="${i}" class="hyp-bp-tile ${HYP.bpIdx === i ? "focused" : ""}">
+              <div class="hyp-cat-cover" style="width:100%;">${renderCoverArt(it.art, it.code)}</div>
+              <strong style="font-size:15px;">${it.name}</strong>
+              <span style="font-size:12.5px;">${it.cat} | ${it.metric}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 const SNAP_ZONES = {
   "2_left":     { left: "0%",   top: "0%",  width: "50%",  height: "100%", label: "Левая половина (50%)", comp: { left: "51%", top: "0%", width: "49%", height: "100%" } },
@@ -230,6 +775,9 @@ function renderSnapFlyoutHtml() {
   `;
 }
 
+/* =========================================================================
+   5 UNIVERSAL NAVIGATION STRUCTURES RENDERER
+   ========================================================================= */
 
 /* =========================================================================
    WEB AUDIO MICRO-SFX SYNTHESIZER (Upgraded stormArcadeAtmosphere - opt-in!)
@@ -256,6 +804,429 @@ function playUiTone(kind = "click") {
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
     osc.start(now); osc.stop(now + 0.095);
   } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[StormHyperion]", err); }
+}
+
+/* =========================================================================
+   LIVE ENGINE MANAGER (2-Layer Shader + Hero 3D PBR + Analytics Chart + DnD)
+   ========================================================================= */
+let hypCleanups = [];
+function stopHypEngines() {
+  hypCleanups.forEach(fn => { try { fn(); } catch (err) { if (typeof console !== "undefined" && console.debug) console.debug("[StormHyperion]", err); } });
+  hypCleanups = [];
+}
+
+function initCanvas2D(canvas) {
+  const r = canvas.getBoundingClientRect();
+  const w = Math.max(160, Math.round(r.width || canvas.parentElement.clientWidth || 640));
+  const h = Math.max(120, Math.round(r.height || canvas.parentElement.clientHeight || 360));
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function startHypEngines() {
+  stopHypEngines();
+
+  const on = (el, ev, fn, opts) => {
+    if (!el) return;
+    el.addEventListener(ev, fn, opts);
+    hypCleanups.push(() => el.removeEventListener(ev, fn, opts));
+  };
+
+  /* -----------------------------------------------------------------------
+     1. 2-LAYER ADAPTIVE BACKGROUND SHADER (opt-in on Web; data-storm-shader + data-low-power-pref)
+     ----------------------------------------------------------------------- */
+  const shCanvas = document.getElementById("hypShaderCanvas");
+  if (shCanvas && (!isWebBrowser || HYP.optIn.ecoShader)) {
+    let dim = initCanvas2D(shCanvas);
+    on(window, "resize", () => { dim = initCanvas2D(shCanvas); });
+    const dark = currentTheme().mode === "dark";
+    const thId = currentTheme().id;
+    const accHex = currentAccent().hex;
+
+    // Theme-aware shader color harmony (distinct palettes for DAY, DREAM, CITY, CYBERPUNK 2077, WARHAMMER 40K!)
+    let c1 = accHex, c2 = "#06b6d4", c3 = "#a855f7";
+    if (thId === "t01") { c1 = "#38bdf8"; c2 = "#2563eb"; c3 = "#fde047"; }
+    else if (thId === "t04") { c1 = "#a855f7"; c2 = "#ec4899"; c3 = "#60a5fa"; }
+    else if (thId === "t11") { c1 = "#fcee0a"; c2 = "#ff003c"; c3 = "#00f0ff"; }
+    else if (thId === "t12") { c1 = "#d4af37"; c2 = "#b91c1c"; c3 = "#2e7d4f"; }
+    else if (thId === "t13") { c1 = "#475569"; c2 = "#0284c7"; c3 = "#f59e0b"; }
+    else if (HYP.shaderMode === "studio") { c1 = accHex; c2 = dark ? "#38bdf8" : "#60a5fa"; c3 = dark ? "#64748b" : "#94a3b8"; }
+
+    const particles = Array.from({ length: 24 }, (_, i) => ({
+      x: (i * 73) % 100 / 100,
+      y: (i * 41) % 100 / 100,
+      r: 2 + (i % 4) * 1.6,
+      vx: ((i % 2 ? 1 : -1) * (0.00018 + (i % 5) * 0.00007)),
+      vy: (-0.00015 - (i % 3) * 0.00008)
+    }));
+
+    let t = 0, raf = 0;
+    const renderShaderFrame = () => {
+      const { ctx, w, h } = dim;
+      ctx.clearRect(0, 0, w, h);
+
+      // Layer 1: Soft flowing atmospheric mesh orbs (quieted in minimal mode)
+      if (HYP.viewMode !== "minimal") {
+        const cols = [c1, c2, c3];
+        cols.forEach((col, i) => {
+          const bx = w * (0.18 + i * 0.32) + Math.sin(t + i * 2.1) * 52;
+          const by = h * (0.24 + (i % 2) * 0.44) + Math.cos(t * 0.85 + i * 1.4) * 38;
+          const rad = Math.max(w, h) * 0.42;
+          const g = ctx.createRadialGradient(bx, by, 10, bx, by, rad);
+          g.addColorStop(0, col); g.addColorStop(1, "transparent");
+          ctx.globalAlpha = dark ? 0.16 : (thId === "t04" ? 0.22 : 0.12);
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+
+      if (HYP.shaderMode === "grid" || HYP.viewMode === "cybergrid") {
+        ctx.globalAlpha = dark ? 0.10 : 0.08;
+        ctx.strokeStyle = dark ? "#ffffff" : "#000000";
+        ctx.lineWidth = 1;
+        for (let x = 0; x < w; x += 44) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); ctx.stroke(); }
+        for (let y = 0; y < h; y += 44) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); }
+      }
+
+      // Layer 2: Floating subtle bokeh particles (disabled in Eco Low-Power or Minimal mode!)
+      if (!HYP.lowPower && HYP.viewMode !== "minimal") {
+        ctx.globalAlpha = dark ? 0.32 : 0.24;
+        particles.forEach((p, idx) => {
+          p.x = (p.x + p.vx + 1) % 1;
+          p.y = (p.y + p.vy + 1) % 1;
+          ctx.fillStyle = idx % 2 === 0 ? c1 : c2;
+          ctx.beginPath(); ctx.arc(p.x * w, p.y * h, p.r, 0, Math.PI * 2); ctx.fill();
+        });
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    const tick = () => {
+      t += 0.012;
+      renderShaderFrame();
+      if (!HYP.lowPower) raf = requestAnimationFrame(tick);
+    };
+    renderShaderFrame();
+    if (!HYP.lowPower) raf = requestAnimationFrame(tick);
+    hypCleanups.push(() => { if (raf) cancelAnimationFrame(raf); });
+  }
+
+  /* -----------------------------------------------------------------------
+     2. HERO REAL-TIME 3D PBR SCULPTURE ENGINE (opt-in on Web; Crystal / Katana / QuietCube)
+     ----------------------------------------------------------------------- */
+  const c3d = document.getElementById("hypHero3DCanvas");
+  if (c3d && (!isWebBrowser || HYP.optIn.decorative3dPbr)) {
+    let dim = initCanvas2D(c3d);
+    on(window, "resize", () => { dim = initCanvas2D(c3d); });
+
+    const matPal = {
+      titanium: { base: [194, 208, 226], spec: [255, 255, 255], rim: [56, 189, 248] },
+      gold:     { base: [216, 178, 58],  spec: [255, 246, 200], rim: [249, 115, 22] },
+      neon:     { base: [56, 189, 248],  spec: [255, 255, 255], rim: [236, 72, 153] }
+    }[HYP.mat3d] || { base: [194, 208, 226], spec: [255, 255, 255], rim: [56, 189, 248] };
+
+    const verts = [], tris = [];
+    const addBox = (x0,y0,z0,x1,y1,z1,tint=1) => {
+      const o = verts.length;
+      verts.push([x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]);
+      [[0,1,2,3],[5,4,7,6],[4,0,3,7],[1,5,6,2],[3,2,6,7],[4,5,1,0]].forEach(q => {
+        tris.push([o+q[0],o+q[1],o+q[2],tint],[o+q[0],o+q[2],o+q[3],tint]);
+      });
+    };
+
+    if (HYP.model3d === "katana") {
+      for (let i = 0; i < 7; i++) {
+        const x0 = -0.3 + i * 0.28, x1 = x0 + 0.285;
+        const y0 = 0.015 * i * i, y1 = 0.015 * (i + 1) * (i + 1);
+        const hh = 0.10 * (1 - i * 0.055);
+        addBox(x0, y0 - hh, -0.024, x1, y1 + hh, 0.024, 1.05);
+      }
+      addBox(-0.40, -0.22, -0.18, -0.30, 0.22, 0.18, 1.32);
+      addBox(-1.26, -0.09, -0.06, -0.40, 0.09, 0.06, 0.56);
+    } else if (HYP.model3d === "cube") {
+      addBox(-0.95,-0.85,-0.85, 0.95,-0.74,0.85, 0.72);
+      addBox(-0.95, 0.74,-0.85, 0.95, 0.85,0.85, 0.86);
+      addBox(-0.95,-0.74,-0.85,-0.82, 0.74,0.85, 0.95);
+      addBox( 0.82,-0.74,-0.85, 0.95, 0.74,0.85, 0.95);
+      addBox(-0.82,-0.74,-0.85, 0.82, 0.74,-0.74, 0.82);
+      addBox(-0.48,-0.18,-0.40, 0.48,-0.08, 0.14, 1.25);
+    } else {
+      const phi = (1 + Math.sqrt(5)) / 2, rr = 0.82;
+      [[-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],[0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],[phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]]
+        .forEach(v => { const l = Math.hypot(...v); verts.push([v[0]/l*rr, v[1]/l*rr, v[2]/l*rr]); });
+      [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+       [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]]
+        .forEach(t3 => tris.push([t3[0], t3[1], t3[2], 1.1]));
+      for (let s = 0; s < 10; s++) {
+        const a = s * Math.PI * 2 / 10;
+        addBox(Math.cos(a)*1.32 - 0.07, -0.05, Math.sin(a)*1.32 - 0.07, Math.cos(a)*1.32 + 0.07, 0.05, Math.sin(a)*1.32 + 0.07, 1.28);
+      }
+    }
+
+    let rx = -0.22, ry = 0.52, trx = rx, tryy = ry, dragging = false, lx = 0, ly = 0;
+    const stage = document.getElementById("hypHero3DViewport") || document.getElementById("hypHero3DStage");
+    on(stage, "pointerdown", (e) => { if (e.target.closest("button")) return; dragging = true; lx = e.clientX; ly = e.clientY; });
+    on(window, "pointermove", (e) => {
+      if (!dragging) return;
+      tryy += (e.clientX - lx) * 0.011;
+      trx += (e.clientY - ly) * 0.009;
+      lx = e.clientX; ly = e.clientY;
+    });
+    on(window, "pointerup", () => { dragging = false; });
+
+    const fpsBadge = document.getElementById("hypFpsBadge");
+    let raf3d = 0, lastT = performance.now(), frames = 0;
+    const draw3d = (now) => {
+      frames++;
+      if (now - lastT > 500 && fpsBadge) {
+        fpsBadge.textContent = HYP.lowPower ? "Эко-пауза" : fmt((frames * 1000) / (now - lastT), 1) + " FPS";
+        frames = 0; lastT = now;
+      }
+      if (!dragging && !HYP.lowPower) tryy += 0.0075;
+      rx += (trx - rx) * 0.09;
+      ry += (tryy - ry) * 0.09;
+
+      const { ctx, w, h } = dim;
+      const cx = w * 0.5, cy = h * 0.5, sc = Math.min(w, h) * 0.34;
+      ctx.clearRect(0, 0, w, h);
+
+      const halo = ctx.createRadialGradient(cx, cy, 8, cx, cy, Math.max(w, h) * 0.52);
+      halo.addColorStop(0, "rgba(" + matPal.rim.join(",") + ", 0.22)");
+      halo.addColorStop(1, "transparent");
+      ctx.fillStyle = halo; ctx.fillRect(0, 0, w, h);
+
+      const cxr = Math.cos(rx), sxr = Math.sin(rx), cyr = Math.cos(ry), syr = Math.sin(ry);
+      const tv = verts.map(v => {
+        const x1 = v[0]*cyr - v[2]*syr, z1 = v[0]*syr + v[2]*cyr;
+        const y2 = v[1]*cxr - z1*sxr, z2 = v[1]*sxr + z1*cxr;
+        const p = 4.6 / (4.6 + z2);
+        return [cx + x1*sc*p, cy - y2*sc*p, z2, x1, y2, z2];
+      });
+      const L = [0.45, 0.72, -0.52];
+      const dl = tris.map(([a,b,d,tint]) => {
+        const va = tv[a], vb = tv[b], vd = tv[d];
+        const ux = vb[3]-va[3], uy = vb[4]-va[4], uz = vb[5]-va[5];
+        const vx = vd[3]-va[3], vy = vd[4]-va[4], vz = vd[5]-va[5];
+        let nx = uy*vz-uz*vy, ny = uz*vx-ux*vz, nz = ux*vy-uy*vx;
+        const nl = Math.hypot(nx,ny,nz) || 1; nx/=nl; ny/=nl; nz/=nl;
+        const diff = Math.max(0.18, Math.abs(nx*L[0]+ny*L[1]+nz*L[2]));
+        const spec = Math.pow(Math.max(0, Math.abs(nz*0.8+ny*0.45)), 12) * 0.72;
+        const fres = Math.pow(1 - Math.min(1, Math.abs(nz)), 2.4) * 0.48;
+        return { va, vb, vd, diff, spec, fres, tint, z: (va[2]+vb[2]+vd[2])/3 };
+      }).sort((a,b) => b.z - a.z);
+
+      for (const f of dl) {
+        const r = Math.min(255, Math.round(matPal.base[0]*f.diff*f.tint + matPal.spec[0]*f.spec + matPal.rim[0]*f.fres));
+        const g = Math.min(255, Math.round(matPal.base[1]*f.diff*f.tint + matPal.spec[1]*f.spec + matPal.rim[1]*f.fres));
+        const b = Math.min(255, Math.round(matPal.base[2]*f.diff*f.tint + matPal.spec[2]*f.spec + matPal.rim[2]*f.fres));
+        ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
+        ctx.beginPath(); ctx.moveTo(f.va[0], f.va[1]); ctx.lineTo(f.vb[0], f.vb[1]); ctx.lineTo(f.vd[0], f.vd[1]); ctx.closePath(); ctx.fill();
+      }
+      raf3d = requestAnimationFrame(draw3d);
+    };
+    raf3d = requestAnimationFrame(draw3d);
+    hypCleanups.push(() => { if (raf3d) cancelAnimationFrame(raf3d); });
+  }
+
+  /* -----------------------------------------------------------------------
+     3. ANALYTICS LIVE SPLINE CHART (Tab 4)
+     ----------------------------------------------------------------------- */
+  const chCanvas = document.getElementById("hypChartCanvas");
+  if (chCanvas) {
+    const dim = initCanvas2D(chCanvas);
+    const { ctx, w, h } = dim;
+    const dark = currentTheme().mode === "dark";
+    const acc = currentAccent().hex;
+    ctx.strokeStyle = dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
+    for (let i = 1; i < 4; i++) {
+      const y = (h / 4) * i;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    const pts = [42, 68, 61, 88, 94, 82, 118, 128, 122, 142];
+    const stepX = (w - 40) / (pts.length - 1);
+    ctx.beginPath();
+    pts.forEach((v, i) => {
+      const x = 20 + i * stepX, y = h - 20 - (v / 160) * (h - 40);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = acc; ctx.lineWidth = 3; ctx.stroke();
+    ctx.lineTo(w - 20, h - 10); ctx.lineTo(20, h - 10); ctx.closePath();
+    ctx.fillStyle = "rgba(" + currentAccent().rgb + ", 0.18)"; ctx.fill();
+    pts.forEach((v, i) => {
+      const x = 20 + i * stepX, y = h - 20 - (v / 160) * (h - 40);
+      ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x, y, 4.2, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  /* -----------------------------------------------------------------------
+     4. LAW 71 LIVE DRAG-AND-DROP (OS files + workspace cards!)
+     ----------------------------------------------------------------------- */
+  const dz = document.getElementById("hypDropZone");
+  const fi = document.getElementById("hypFileInput");
+  if (dz) {
+    on(dz, "click", () => { if (fi) fi.click(); });
+    on(dz, "dragover", (e) => { e.preventDefault(); dz.classList.add("is-over"); });
+    on(dz, "dragleave", () => { dz.classList.remove("is-over"); });
+    on(dz, "drop", (e) => {
+      e.preventDefault(); dz.classList.remove("is-over");
+      const modName = e.dataTransfer && e.dataTransfer.getData("text/storm-mod");
+      if (modName) {
+        HYP.droppedFiles.push("Модуль: " + modName);
+        playUiTone("open");
+        renderAll();
+        showToast("Добавлен модуль: " + modName);
+        return;
+      }
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length) {
+        Array.from(files).forEach(f => HYP.droppedFiles.push(f.name + " (" + fmt(f.size / 1024, 1) + " КБ)"));
+        playUiTone("open");
+        renderAll();
+        showToast("Загружено файлов: " + files.length);
+      }
+    });
+    if (fi) {
+      on(fi, "change", () => {
+        if (fi.files && fi.files.length) {
+          Array.from(fi.files).forEach(f => HYP.droppedFiles.push(f.name + " (" + fmt(f.size / 1024, 1) + " КБ)"));
+          playUiTone("open");
+          renderAll();
+          showToast("Выбрано файлов: " + fi.files.length);
+        }
+      });
+    }
+  }
+  document.querySelectorAll("[data-drag-mod]").forEach(el => {
+    on(el, "dragstart", (e) => {
+      if (e.dataTransfer) e.dataTransfer.setData("text/storm-mod", el.dataset.dragMod);
+    });
+  });
+}
+
+function wireHyperionEvents() {
+  document.querySelectorAll("[data-hyp]").forEach(b => b.onclick = () => {
+    const k = b.dataset.hyp;
+    playUiTone("click");
+    if (k === "openCmd") { HYP.cmdOpen = true; HYP.cmdQuery = ""; HYP.cmdSel = 0; renderAll(); setTimeout(() => { const inp = document.getElementById("hypCmdInput"); if (inp) inp.focus(); }, 20); return; }
+    if (k === "closeCmd") { HYP.cmdOpen = false; renderAll(); return; }
+    if (k === "toggleBP") { HYP.bigPicture = !HYP.bigPicture; renderAll(); return; }
+    if (k === "closeBP") { HYP.bigPicture = false; renderAll(); return; }
+    if (k === "openHotkeys") { HYP.hotkeysOpen = !HYP.hotkeysOpen; renderAll(); return; }
+    if (k === "closeHotkeys") { HYP.hotkeysOpen = false; renderAll(); return; }
+    if (k === "toggleLowPower") { HYP.lowPower = !HYP.lowPower; renderAll(); showToast(HYP.lowPower ? "Эко-режим: шейдер на паузе" : "Шейдер 60 FPS активен"); return; }
+    if (k === "toggleSound") { HYP.soundOn = !HYP.soundOn; if (HYP.soundOn) playUiTone("open"); renderAll(); showToast(HYP.soundOn ? "Звук UI включен" : "Звук UI выключен"); return; }
+    if (k === "scaleDown") { HYP.uiScale = Math.max(0.85, Number((HYP.uiScale - 0.05).toFixed(2))); renderAll(); return; }
+    if (k === "scaleUp") { HYP.uiScale = Math.min(1.20, Number((HYP.uiScale + 0.05).toFixed(2))); renderAll(); return; }
+    if (k === "scaleReset") { HYP.uiScale = 1.0; renderAll(); return; }
+    if (k === "toggleCatFilters") { HYP.catFiltersOpen = !HYP.catFiltersOpen; renderAll(); return; }
+    if (k === "randomCat") {
+      const list = getFilteredCatalog();
+      const pick = list[Math.floor(Math.random() * list.length)] || CATALOG_ITEMS[0];
+      showToast("Случайный выбор: " + pick.name);
+      return;
+    }
+    if (k === "resetCat") {
+      HYP.catSearch = ""; HYP.catFacet = "Все"; HYP.catChipRus = false; HYP.catChipRa = false; HYP.catChip3d = false; HYP.catChipRust = false;
+      renderAll(); showToast("Фильтры каталога сброшены"); return;
+    }
+    if (k === "resetSec") {
+      HYP.secKillSwitch = true; HYP.secPqc = true; HYP.secDlp = true; HYP.secTelemetry = false; HYP.secBandLimit = 120;
+      renderAll(); showToast("Параметры безопасности сброшены"); return;
+    }
+    if (k === "resetAll") {
+      HYP.viewMode = "flagship"; HYP.uiScale = 1.0; HYP.lowPower = false; HYP.shaderMode = "aurora"; HYP.glassDepth = 2; HYP.model3d = "crystal"; HYP.mat3d = "titanium";
+      state.themeIdx = 2; state.accentIdx = 0; state.structId = "s2"; state.iconPack = "sculpted_toy_hd"; state.iconOnly = false;
+      renderAll(); showToast("Профиль STORM PRISM сброшен"); return;
+    }
+  });
+
+  document.querySelectorAll("[data-hyp-view]").forEach(b => b.onclick = () => {
+    HYP.viewMode = b.dataset.hypView;
+    if (HYP.viewMode === "cybergrid") HYP.shaderMode = "grid";
+    playUiTone("click"); renderAll();
+  });
+  document.querySelectorAll("[data-hyp-model]").forEach(b => b.onclick = () => { HYP.model3d = b.dataset.hypModel; playUiTone("click"); renderAll(); });
+  document.querySelectorAll("[data-hyp-mat]").forEach(b => b.onclick = () => { HYP.mat3d = b.dataset.hypMat; playUiTone("click"); renderAll(); });
+  document.querySelectorAll("[data-hyp-shader]").forEach(b => b.onclick = () => { HYP.shaderMode = b.dataset.hypShader; playUiTone("click"); renderAll(); });
+  const gls = document.getElementById("hypGlassSlider");
+  if (gls) gls.oninput = () => { HYP.glassDepth = Number(gls.value); renderAll(); };
+  const bnd = document.getElementById("hypBandSlider");
+  if (bnd) bnd.oninput = () => { HYP.secBandLimit = Number(bnd.value); renderAll(); };
+
+  document.querySelectorAll("[data-cat-facet]").forEach(b => b.onclick = () => { HYP.catFacet = b.dataset.catFacet; playUiTone("click"); renderAll(); });
+  document.querySelectorAll("[data-cat-chip]").forEach(b => b.onclick = () => {
+    const c = b.dataset.catChip;
+    if (c === "rus") HYP.catChipRus = !HYP.catChipRus;
+    if (c === "ra") HYP.catChipRa = !HYP.catChipRa;
+    if (c === "gpu3d") HYP.catChip3d = !HYP.catChip3d;
+    if (c === "rust") HYP.catChipRust = !HYP.catChipRust;
+    playUiTone("click"); renderAll();
+  });
+  document.querySelectorAll("[data-cat-chk]").forEach(ch => ch.onchange = () => {
+    const c = ch.dataset.catChk;
+    if (c === "rus") HYP.catChipRus = ch.checked;
+    if (c === "ra") HYP.catChipRa = ch.checked;
+    if (c === "gpu3d") HYP.catChip3d = ch.checked;
+    if (c === "rust") HYP.catChipRust = ch.checked;
+    renderAll();
+  });
+  const catIn = document.getElementById("hypCatSearch");
+  if (catIn) catIn.oninput = () => {
+    HYP.catSearch = catIn.value;
+    const pos = catIn.selectionStart || HYP.catSearch.length;
+    renderAll();
+    const el = document.getElementById("hypCatSearch");
+    if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+  };
+
+  document.querySelectorAll("[data-sec]").forEach(ch => ch.onchange = () => {
+    const k = ch.dataset.sec;
+    if (k === "kill") HYP.secKillSwitch = ch.checked;
+    if (k === "pqc") HYP.secPqc = ch.checked;
+    if (k === "dlp") HYP.secDlp = ch.checked;
+    if (k === "tel") HYP.secTelemetry = ch.checked;
+    playUiTone("click");
+  });
+
+  const cmdIn = document.getElementById("hypCmdInput");
+  if (cmdIn) cmdIn.oninput = () => {
+    HYP.cmdQuery = cmdIn.value; HYP.cmdSel = 0;
+    const pos = cmdIn.selectionStart || HYP.cmdQuery.length;
+    renderAll();
+    const el = document.getElementById("hypCmdInput");
+    if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+  };
+  document.querySelectorAll("[data-cmd-exec]").forEach(b => b.onclick = () => {
+    const act = b.dataset.cmdExec;
+    HYP.cmdOpen = false; playUiTone("open");
+    if (act.startsWith("nav:")) state.activeNav = act.slice(4);
+    else if (act.startsWith("view:")) HYP.viewMode = act.slice(5);
+    else if (act.startsWith("th:")) state.themeIdx = Number(act.slice(3));
+    else if (act === "bp") HYP.bigPicture = true;
+    else if (act === "eco") HYP.lowPower = !HYP.lowPower;
+    else if (act === "snd") HYP.soundOn = !HYP.soundOn;
+    else if (act === "io") state.iconOnly = !state.iconOnly;
+    renderAll();
+  });
+  document.querySelectorAll("[data-bp-open]").forEach(b => b.onclick = () => {
+    HYP.bpIdx = Number(b.dataset.bpOpen);
+    HYP.bigPicture = false;
+    state.activeNav = "proj";
+    playUiTone("open");
+    renderAll();
+    showToast("Big Picture -> " + CATALOG_ITEMS[HYP.bpIdx].name);
+  });
+
+  const cmdOv = document.getElementById("hypCmdOverlay");
+  if (cmdOv) cmdOv.onclick = (e) => { if (e.target === cmdOv) { HYP.cmdOpen = false; renderAll(); } };
+  const hkOv = document.getElementById("hypHotkeysOverlay");
+  if (hkOv) hkOv.onclick = (e) => { if (e.target === hkOv) { HYP.hotkeysOpen = false; renderAll(); } };
+  const bpOv = document.getElementById("hypBPOverlay");
+  if (bpOv) bpOv.onclick = (e) => { if (e.target === bpOv) { HYP.bigPicture = false; renderAll(); } };
 }
 
 
@@ -373,6 +1344,15 @@ function bindStormHotkeys(handlers) {
       return;
     }
     if (e.key === "Escape") {
+      if (e._stormEscHandled) return;
+      if (typeof StormModalStack !== "undefined" && StormModalStack && StormModalStack.peek()) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+        e._stormEscHandled = true;
+        StormModalStack.popTop();
+        return;
+      }
       e.preventDefault();
       if (typeof h.onEscape === "function") h.onEscape();
       else exitFullscreen(h.fullscreenHooks);
@@ -459,7 +1439,6 @@ function bindStormHotkeys(handlers) {
     document.removeEventListener("fullscreenchange", fsHandler);
   };
 }
-
 
 
 /* =========================================================================
@@ -627,28 +1606,8 @@ const StudioTactile = (function () {
     arcGrad.appendChild(ag1);
     arcGrad.appendChild(ag2);
 
-    const glowFilt = document.createElementNS(svgNS, "filter");
-    glowFilt.setAttribute("id", uid + "_glow");
-    glowFilt.setAttribute("x", "-35%");
-    glowFilt.setAttribute("y", "-35%");
-    glowFilt.setAttribute("width", "170%");
-    glowFilt.setAttribute("height", "170%");
-    const blur = document.createElementNS(svgNS, "feGaussianBlur");
-    blur.setAttribute("stdDeviation", "2.2");
-    blur.setAttribute("result", "b");
-    const merge = document.createElementNS(svgNS, "feMerge");
-    const mn1 = document.createElementNS(svgNS, "feMergeNode");
-    mn1.setAttribute("in", "b");
-    const mn2 = document.createElementNS(svgNS, "feMergeNode");
-    mn2.setAttribute("in", "SourceGraphic");
-    merge.appendChild(mn1);
-    merge.appendChild(mn2);
-    glowFilt.appendChild(blur);
-    glowFilt.appendChild(merge);
-
-    defs.appendChild(capGrad);
+defs.appendChild(capGrad);
     defs.appendChild(arcGrad);
-    defs.appendChild(glowFilt);
     svg.appendChild(defs);
 
     const shadow = document.createElementNS(svgNS, "ellipse");
@@ -698,7 +1657,6 @@ const StudioTactile = (function () {
     arc.setAttribute("stroke", `url(#${uid}_arc)`);
     arc.setAttribute("stroke-width", "2.9");
     arc.setAttribute("stroke-linecap", "round");
-    arc.setAttribute("filter", `url(#${uid}_glow)`);
 
     const cap = document.createElementNS(svgNS, "circle");
     cap.setAttribute("cx", "48");
@@ -1625,28 +2583,28 @@ const StudioTactile = (function () {
     Object.defineProperty(StudioTactile.PRESETS, 'monolith', { value: StudioTactile.PRESETS.pulse08, enumerable: false, configurable: true });
   }
 /* =========================================================================
-   STORM PRISM (5.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
+   STORM MONOLITH (4.0.0, Law 82 / G-UNIVERSAL-THEMED-CONTEXT-MENUS / DEF-034)
    Universal 13-theme right-click context menu engine: flat multicolor SVGs,
    zero OS emojis (DEF-025), viewport clamping, Arrow/Home/End/Enter/Esc nav.
    ========================================================================= */
 const StormContextMenu = (function () {
   const ICONS = {
-    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" fill="var(--ico-cyan)" fill-opacity="0.18"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-    paste: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" fill="var(--ico-emerald)" fill-opacity="0.16"/><rect x="8" y="2" width="8" height="4" rx="1" stroke="var(--ico-teal)"/></svg>',
-    cut: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3" fill="var(--ico-amber)" fill-opacity="0.22"/><circle cx="6" cy="18" r="3" fill="var(--ico-orange)" fill-opacity="0.22"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20" stroke="var(--ico-orange)"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
-    selectAll: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-violet)" fill-opacity="0.16"/><path d="M8 12h8M12 8v8" stroke="var(--ico-cyan)"/></svg>',
-    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5" stroke="var(--ico-cyan)"/></svg>',
-    reset: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5" stroke="var(--ico-amber)"/></svg>',
-    theme: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-violet)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="var(--ico-violet)"/><circle cx="17.5" cy="10.5" r=".8" fill="var(--ico-sky)"/><circle cx="8.5" cy="7.5" r=".8" fill="var(--ico-amber)"/><circle cx="6.5" cy="12.5" r=".8" fill="var(--ico-emerald)"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12" fill="var(--ico-violet)" fill-opacity="0.14"/></svg>',
-    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3" stroke="var(--ico-amber)" fill="var(--ico-amber)" fill-opacity="0.22"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>',
-    hotkeys: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-indigo)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" fill="var(--ico-indigo)" fill-opacity="0.16"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" stroke="var(--ico-cyan)"/></svg>',
-    fullscreen: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-cyan)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
-    layout: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-teal)" fill-opacity="0.16"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="9" y1="12" x2="21" y2="12" stroke="var(--ico-sky)"/></svg>',
-    play: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4" fill="var(--ico-emerald)" fill-opacity="0.28"/></svg>',
-    table: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" fill="var(--ico-blue)" fill-opacity="0.14"/><line x1="3" y1="9" x2="21" y2="9" stroke="var(--ico-cyan)"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>',
-    info: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-sky)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" fill="var(--ico-sky)" fill-opacity="0.16"/><line x1="12" y1="16" x2="12" y2="12" stroke="var(--ico-cyan)"/><line x1="12" y1="8" x2="12.01" y2="8" stroke="var(--ico-cyan)"/></svg>',
-    close: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-rose)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18" stroke="var(--ico-red)"/></svg>',
-    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="var(--ico-red)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" fill="var(--ico-rose)" fill-opacity="0.18"/><path d="M10 11v6M14 11v6" stroke="var(--ico-orange)"/></svg>'
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    paste: '<svg viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>',
+    cut: '<svg viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>',
+    selectAll: '<svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12h8M12 8v8"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>',
+    reset: '<svg viewBox="0 0 24 24" fill="none" stroke="#fb923c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    theme: '<svg viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".8" fill="#c084fc"/><circle cx="17.5" cy="10.5" r=".8" fill="#38bdf8"/><circle cx="8.5" cy="7.5" r=".8" fill="#f59e0b"/><circle cx="6.5" cy="12.5" r=".8" fill="#34d399"/><path d="M12 2a10 10 0 0 0 0 20c1.1 0 2-.9 2-2v-.5c0-.6.4-1 1-1h2a5 5 0 0 0 0-10H12"/></svg>',
+    settings: '<svg viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>',
+    hotkeys: '<svg viewBox="0 0 24 24" fill="none" stroke="#818cf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>',
+    fullscreen: '<svg viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+    layout: '<svg viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="9" y1="12" x2="21" y2="12"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+    table: '<svg viewBox="0 0 24 24" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="9" x2="9" y2="21"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="#f87171" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>'
   };
 
   function safeCopy(text) {
@@ -2090,10 +3048,10 @@ const StormLanguageFlags = (function () {
     return null;
   }
 
-  function renderLanguageFlag(codeOrName, width = 18, height) {
+  function renderLanguageFlag(codeOrName, width = 22, height = 15) {
     const code = resolveLangCode(codeOrName) || "auto";
-    const w = Math.max(12, Math.round(Number(width) || 18));
-    const h = Math.max(8, Math.round(Number(height) || Math.round(w * 2 / 3)));
+    const w = Math.max(12, Math.round(Number(width) || 22));
+    const h = Math.max(9, Math.round(Number(height) || 15));
     return `<svg class="storm-flag-svg" data-lang-flag="${code}" width="${w}" height="${h}" viewBox="0 0 24 16" fill="none" aria-hidden="true">${FLAGS[code]}</svg>`;
   }
 
@@ -2385,6 +3343,49 @@ const StormCookieConsent = (function () {
 })();
 
 const StormLegalFooter = (function () {
+  function openBuiltInLegalModal(doc, kind) {
+    const isPrivacy = kind === 'privacy';
+    const title = isPrivacy ? 'Политика конфиденциальности STORM TEAM' : 'Условия использования STORM TEAM';
+    const body = isPrivacy
+      ? 'Приложения и сайты экосистемы STORM TEAM хранят настройки темы, языка, шрифта, масштаба и комплектов иконок локально (localStorage / IndexedDB / cookie). Передача персональных данных третьим лицам не выполняется.'
+      : 'Все интерфейсы, иконки, шаблоны и исходные модули STORM PRISM разработаны STORM TEAM. Все права защищены. Копирование оформления без разрешения запрещено; загрузка и работа с файлами доступны без ограничений.';
+    const old = doc.getElementById('stormBuiltinLegalModal');
+    if (old) old.remove();
+    const overlay = doc.createElement('div');
+    overlay.id = 'stormBuiltinLegalModal';
+    overlay.className = 'storm-modal-overlay';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:99990;display:flex;align-items:center;justify-content:center;background:rgba(6,8,18,0.68);backdrop-filter:blur(10px);';
+    const box = doc.createElement('div');
+    box.style.cssText = 'width:min(640px,90vw);max-height:90vh;overflow:auto;border-radius:8px;padding:18px 20px;background:#13132b;color:#ffffff;border:1px solid rgba(167,178,255,0.28);font-family:inherit;box-shadow:0 18px 50px rgba(0,0,0,0.55);';
+    const h = doc.createElement('div');
+    h.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;';
+    const t = doc.createElement('strong');
+    t.textContent = title;
+    const x = doc.createElement('button');
+    x.type = 'button';
+    x.textContent = 'Закрыть';
+    x.style.cssText = 'cursor:pointer;border-radius:6px;padding:4px 10px;border:1px solid rgba(167,178,255,0.34);background:#1f2144;color:#ffffff;font-family:inherit;font-weight:700;';
+    const close = function () {
+      overlay.remove();
+      if (globalScope.StormModalStack && typeof globalScope.StormModalStack.remove === 'function') {
+        globalScope.StormModalStack.remove('storm-builtin-legal-modal');
+      }
+    };
+    x.addEventListener('click', close);
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) close(); });
+    h.appendChild(t); h.appendChild(x);
+    const p = doc.createElement('p');
+    p.style.cssText = 'font-size:13px;line-height:1.5;color:#e2e8f0;margin:0;';
+    p.textContent = body;
+    box.appendChild(h); box.appendChild(p); overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+    if (globalScope.StormModalStack && typeof globalScope.StormModalStack.push === 'function') {
+      globalScope.StormModalStack.push('storm-builtin-legal-modal', close);
+    }
+  }
+
   function mount(opts) {
     const cfg = opts && typeof opts === 'object' ? opts : {};
     const doc = globalScope.document;
@@ -2393,8 +3394,18 @@ const StormLegalFooter = (function () {
     const year = cfg.year || new Date().getFullYear();
     const productName = cfg.productName ? String(cfg.productName) : '';
     const version = cfg.version ? StormVersionBadge.normalizeVersion(cfg.version) : '';
-    const onOpenCookies = typeof cfg.onOpenCookies === 'function' ? cfg.onOpenCookies : null;
-    const onOpenLegal = typeof cfg.onOpenLegal === 'function' ? cfg.onOpenLegal : null;
+    const onOpenCookies = typeof cfg.onOpenCookies === 'function'
+      ? cfg.onOpenCookies
+      : function () {
+          if (globalScope.StormCookieConsent && typeof globalScope.StormCookieConsent.mount === 'function') {
+            globalScope.StormCookieConsent.mount({ forceShow: true });
+          } else {
+            openBuiltInLegalModal(doc, 'privacy');
+          }
+        };
+    const onOpenLegal = typeof cfg.onOpenLegal === 'function'
+      ? cfg.onOpenLegal
+      : function (kind) { openBuiltInLegalModal(doc, kind); };
     const isWebsite = cfg.isWebsite === undefined ? true : Boolean(cfg.isWebsite);
 
     let footer = hostEl.querySelector(':scope > .storm-legal-footer') || doc.getElementById('stormLegalFooter');
@@ -2408,7 +3419,13 @@ const StormLegalFooter = (function () {
       const copy = doc.createElement('span');
       copy.className = 'storm-legal-copy';
       const labelPrefix = productName ? (productName + (version ? ' ' + version : '') + ' | ') : '';
-      copy.textContent = labelPrefix + 'Разработано STORM TEAM | \u00A9 ' + year + ' STORM TEAM. Все права защищены.';
+      copy.appendChild(doc.createTextNode(labelPrefix + 'Разработано STORM TEAM | '));
+      const cSign = doc.createElement('span');
+      cSign.className = 'storm-copyright-sign';
+      cSign.setAttribute('data-no-emoji-replace', '1');
+      cSign.textContent = '\u00A9';
+      copy.appendChild(cSign);
+      copy.appendChild(doc.createTextNode(' ' + year + ' STORM TEAM. Все права защищены.'));
       footer.appendChild(copy);
 
       const links = doc.createElement('div');
@@ -2422,21 +3439,19 @@ const StormLegalFooter = (function () {
         b.addEventListener('click', fn);
         links.appendChild(b);
       };
-      if (isWebsite && onOpenCookies) {
+      if (isWebsite) {
         addAction('Cookies', onOpenCookies, 'data-legal-action', 'cookies');
       }
-      if (onOpenLegal) {
-        addAction('Конфиденциальность', function () { onOpenLegal('privacy'); }, 'data-legal-action', 'privacy');
-        addAction('Условия', function () { onOpenLegal('terms'); }, 'data-legal-action', 'terms');
-      }
-      if (links.childNodes.length > 0) footer.appendChild(links);
+      addAction('Конфиденциальность', function () { onOpenLegal('privacy'); }, 'data-legal-action', 'privacy');
+      addAction('Условия', function () { onOpenLegal('terms'); }, 'data-legal-action', 'terms');
+      footer.appendChild(links);
       hostEl.appendChild(footer);
     }
     return footer;
   }
 
   return { mount };
-})();
+})();;
 
 const StormSiteShield = (function () {
   const REQUIRED_SECURITY_HEADERS = [
@@ -2645,187 +3660,581 @@ const StormPrismIcons = (function () {
   let _uidSeq = 0;
   function nextUid(prefix) {
     _uidSeq += 1;
-    return (prefix || "mn") + "-" + _uidSeq;
+    return (prefix || "st") + "-" + _uidSeq;
   }
 
-  function lg(id, c1, c2, x1, y1, x2, y2) {
-    const t = "linear" + "Gradient";
-    return "<" + t + ` id="${id}" x1="${x1 || 0}" y1="${y1 || 0}" x2="${x2 !== undefined ? x2 : 1}" y2="${y2 !== undefined ? y2 : 1}"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></` + t + ">";
+  const APPROVED_PACK_IDS = [
+    "sculpted_toy_hd",
+    "ultra_gloss_3d",
+    "jewel_enamel_chrome",
+    "hyper_vector_25d",
+    "studio_cel_vivid",
+    "anodized_neon_precision",
+    "crisp_optical_glass",
+    "vivid_porcelain_3d",
+    "premium_ink_vivid",
+    "luxe_electro_3d"
+  ];
+
+  function normalizePackId(packId) {
+    const raw = String(packId || "sculpted_toy_hd");
+    return APPROVED_PACK_IDS.indexOf(raw) >= 0 ? raw : "sculpted_toy_hd";
   }
 
-  const MINIMAL_COLORS = {
-    home: "#3b82f6", folder: "#f59e0b", layers: "#8b5cf6", chart: "#06b6d4",
-    shield: "#10b981", settings: "#6366f1", search: "#0ea5e9", play: "#ec4899",
-    cloud: "#0284c7", cpu: "#84cc16", lock: "#d97706", palette: "#f43f5e",
-    torrent: "#06b6d4", reader: "#10b981", launcher: "#6366f1", music: "#ec4899",
-    tags: "#f59e0b", remote: "#3b82f6", archive: "#d97706", installer: "#6366f1",
-    emulator: "#8b5cf6", vpn: "#0ea5e9", minerva: "#7c3aed", keys: "#eab308",
-    terminal: "#10b981", database: "#0284c7", legal: "#d97706", bell: "#f59e0b",
-    trash: "#ef4444", sync: "#14b8a6", download: "#06b6d4", sparkles: "#ec4899",
-    pause: "#f59e0b", stop: "#ef4444", info: "#0ea5e9", edit: "#f59e0b",
-    more: "#8b5cf6", close: "#f43f5e", chevRight: "#06b6d4", chevUp: "#38bdf8",
-    chevDown: "#f59e0b", file: "#38bdf8", arrowRight: "#06b6d4", arrowLeft: "#8b5cf6",
-    ext: "#0ea5e9", bolt: "#f59e0b", menu: "#8b5cf6", grid: "#06b6d4",
-    table: "#3b82f6", sort: "#0ea5e9", up: "#10b981", gamepad: "#8b5cf6",
-    globe: "#0ea5e9", github: "#6366f1", heart: "#ec4899", check: "#10b981",
-    plus: "#10b981", refresh: "#14b8a6", ps4: "#2563eb", winMin: "#38bdf8",
-    winMax: "#06b6d4", winRestore: "#8b5cf6", winClose: "#f43f5e", copy: "#0ea5e9",
-    paste: "#10b981", hotkeys: "#6366f1", fullscreen: "#06b6d4", layout: "#10b981",
-    pkg: "#8b5cf6", book: "#10b981", send: "#10b981", stats: "#06b6d4",
-    upload: "#10b981"
+  // [c1_top, c2_mid, c3_deep, acc1, acc2, ink]
+  const PAL = {
+    home:      ["#5ec5ff", "#2563eb", "#1d4ed8", "#ffbe2e", "#ff4d6d", "#0b1942"],
+    folder:    ["#ffe066", "#ff9f1c", "#d97706", "#38d9ff", "#fff6c2", "#472104"],
+    layers:    ["#c77dff", "#7b2cbf", "#3c096c", "#00f5d4", "#ffbe0b", "#1c0436"],
+    chart:     ["#5ce1e6", "#00a6fb", "#00509d", "#ff4d6d", "#64ff9e", "#042240"],
+    shield:    ["#64ff9e", "#00d66c", "#009148", "#ffe600", "#38f9ff", "#04331b"],
+    settings:  ["#b892ff", "#7209b7", "#480ca8", "#00f5d4", "#ffd166", "#1e0542"],
+    search:    ["#67f3ff", "#00b4d8", "#0077b6", "#ff5c8a", "#ffd166", "#062c43"],
+    play:      ["#ff70a6", "#ff006e", "#b5179e", "#ffd166", "#00f5d4", "#3d0220"],
+    cloud:     ["#90e0ef", "#0096c7", "#023e8a", "#ffd166", "#ff5c8a", "#031e42"],
+    cpu:       ["#a7f34d", "#55b800", "#2f6f00", "#38f9ff", "#ffd166", "#163300"],
+    lock:      ["#ffe169", "#ff9f1c", "#cc5803", "#38f9ff", "#e2e8f0", "#3d1d02"],
+    palette:   ["#ff8fab", "#ff0054", "#9b2226", "#ffd166", "#00f5d4", "#3b0316"],
+    torrent:   ["#5ce1e6", "#00a6fb", "#1e40af", "#ff4d94", "#ffd166", "#062040"],
+    reader:    ["#64ff9e", "#00b86b", "#046c4e", "#ffe066", "#38bdf8", "#042c1d"],
+    launcher:  ["#a78bfa", "#6366f1", "#3730a3", "#ff9f1c", "#38f9ff", "#1a154d"],
+    music:     ["#ff70a6", "#e11d74", "#831843", "#00f5d4", "#ffd166", "#3b0520"],
+    tags:      ["#ffd166", "#f97316", "#b45309", "#ff4d6d", "#38bdf8", "#421a03"],
+    remote:    ["#60a5fa", "#2563eb", "#1e3a8a", "#34d399", "#fbbf24", "#091b42"],
+    archive:   ["#fde047", "#f59e0b", "#b45309", "#38bdf8", "#f8fafc", "#3e1d02"],
+    installer: ["#818cf8", "#4f46e5", "#312e81", "#34d399", "#ffd166", "#19154a"],
+    emulator:  ["#c084fc", "#7c3aed", "#4c1d95", "#38f9ff", "#ffbe0b", "#20084a"],
+    vpn:       ["#38f9ff", "#0284c7", "#075985", "#4dff88", "#ffd166", "#042840"],
+    minerva:   ["#c77dff", "#6d28d9", "#2e1065", "#ffe066", "#38f9ff", "#19063b"],
+    keys:      ["#fef08a", "#eab308", "#a16207", "#38f9ff", "#ff70a6", "#3a2302"],
+    terminal:  ["#64ff9e", "#059669", "#064e3b", "#ffe066", "#38f9ff", "#03261b"],
+    database:  ["#7dd3fc", "#0284c7", "#1e3a8a", "#34d399", "#ffd166", "#061d40"],
+    legal:     ["#6ee7b7", "#059669", "#065f46", "#ffd166", "#38bdf8", "#032a1f"],
+    bell:      ["#fde047", "#f97316", "#c2410c", "#ff4d6d", "#ffffff", "#421602"],
+    trash:     ["#ff8fa3", "#ef4444", "#991b1b", "#ffd166", "#cbd5e1", "#3c0707"],
+    sync:      ["#5eead4", "#0d9488", "#115e59", "#38bdf8", "#ffd166", "#042a28"],
+    download:  ["#56f0d1", "#00c2a8", "#00877a", "#ffd166", "#38bdf8", "#03302b"],
+    sparkles:  ["#f0abfc", "#c026d3", "#701a75", "#fde047", "#38f9ff", "#2e0632"],
+    bolt:      ["#fff394", "#fbbf24", "#d97706", "#38f9ff", "#f97316", "#3d2202"],
+    book:      ["#64ff9e", "#059669", "#065f46", "#fde047", "#38bdf8", "#032a1d"],
+    chevDown:  ["#7dd3fc", "#2563eb", "#1e3a8a", "#38f9ff", "#ffffff", "#0b1942"],
+    chevRight: ["#7dd3fc", "#2563eb", "#1e3a8a", "#38f9ff", "#ffffff", "#0b1942"],
+    chevUp:    ["#7dd3fc", "#2563eb", "#1e3a8a", "#38f9ff", "#ffffff", "#0b1942"],
+    arrowLeft: ["#67f3ff", "#0284c7", "#075985", "#fde047", "#ffffff", "#042840"],
+    arrowRight:["#67f3ff", "#0284c7", "#075985", "#fde047", "#ffffff", "#042840"],
+    up:        ["#56f0d1", "#00b4d8", "#1d4ed8", "#fde047", "#ff4d6d", "#052242"],
+    close:     ["#ff8fa3", "#ef4444", "#991b1b", "#ffd166", "#ffffff", "#3c0707"],
+    copy:      ["#7dd3fc", "#0284c7", "#1e3a8a", "#34d399", "#fde047", "#061d40"],
+    paste:     ["#64ff9e", "#059669", "#065f46", "#38bdf8", "#fde047", "#032a1d"],
+    edit:      ["#ffe066", "#f59e0b", "#b45309", "#ff4d6d", "#38bdf8", "#3e1d02"],
+    ext:       ["#a5b4fc", "#4f46e5", "#312e81", "#38f9ff", "#fde047", "#19154a"],
+    file:      ["#93c5fd", "#2563eb", "#1e3a8a", "#fde047", "#e2e8f0", "#0b1942"],
+    fullscreen:["#67f3ff", "#06b6d4", "#0e7490", "#a78bfa", "#fde047", "#052836"],
+    gamepad:   ["#a78bfa", "#6366f1", "#312e81", "#34d399", "#ff4d6d", "#1a154d"],
+    github:    ["#cbd5e1", "#64748b", "#334155", "#38f9ff", "#a78bfa", "#0f172a"],
+    globe:     ["#67f3ff", "#0284c7", "#1e3a8a", "#34d399", "#fde047", "#042240"],
+    grid:      ["#c084fc", "#7c3aed", "#4c1d95", "#38f9ff", "#fde047", "#20084a"],
+    heart:     ["#ff8fa3", "#f43f5e", "#9f1239", "#ffd166", "#ffffff", "#3f0618"],
+    hotkeys:   ["#a5b4fc", "#6366f1", "#3730a3", "#38f9ff", "#fde047", "#19154a"],
+    info:      ["#7dd3fc", "#0284c7", "#075985", "#fde047", "#34d399", "#04263f"],
+    layout:    ["#6ee7b7", "#10b981", "#047857", "#38bdf8", "#fde047", "#032a1f"],
+    menu:      ["#93c5fd", "#3b82f6", "#1d4ed8", "#38f9ff", "#fde047", "#0b1942"],
+    more:      ["#c4b5fd", "#8b5cf6", "#5b21b6", "#38f9ff", "#ffd166", "#1e0a45"],
+    pause:     ["#fde047", "#f59e0b", "#b45309", "#38bdf8", "#ffffff", "#3e1d02"],
+    pkg:       ["#c4b5fd", "#6366f1", "#312e81", "#34d399", "#ffd166", "#171447"],
+    plus:      ["#64ff9e", "#10b981", "#047857", "#fde047", "#ffffff", "#032d1f"],
+    ps4:       ["#60a5fa", "#2563eb", "#1e3a8a", "#38f9ff", "#f43f5e", "#07183d"],
+    refresh:   ["#5eead4", "#14b8a6", "#0f766e", "#38bdf8", "#fde047", "#042a28"],
+    send:      ["#6ee7b7", "#10b981", "#047857", "#38f9ff", "#ffd166", "#032a1f"],
+    stop:      ["#ff8fa3", "#ef4444", "#991b1b", "#fde047", "#ffffff", "#3c0707"],
+    table:     ["#7dd3fc", "#0284c7", "#1e3a8a", "#c084fc", "#34d399", "#061d40"],
+    winMin:    ["#7dd3fc", "#38bdf8", "#0284c7", "#ffffff", "#38f9ff", "#042240"],
+    winMax:    ["#67f3ff", "#06b6d4", "#0e7490", "#ffffff", "#a78bfa", "#052836"],
+    winRestore:["#c4b5fd", "#8b5cf6", "#5b21b6", "#38f9ff", "#ffffff", "#1e0a45"],
+    winClose:  ["#ff8fa3", "#f43f5e", "#9f1239", "#ffd166", "#ffffff", "#3f0618"]
   };
 
-  const ENAMEL_PAL = {
-    home:      { bg: "#2563eb", dark: "#1e40af", hi: "#93c5fd", a: "#fbbf24" },
-    folder:    { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
-    layers:    { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#34d399" },
-    chart:     { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fbbf24" },
-    shield:    { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
-    settings:  { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fb923c" },
-    search:    { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#f472b6" },
-    play:      { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#fde047" },
-    cloud:     { bg: "#0369a1", dark: "#0c4a6e", hi: "#7dd3fc", a: "#34d399" },
-    cpu:       { bg: "#4d7c0f", dark: "#365314", hi: "#d9f99d", a: "#38bdf8" },
-    lock:      { bg: "#b45309", dark: "#78350f", hi: "#fcd34d", a: "#60a5fa" },
-    palette:   { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
-    torrent:   { bg: "#0e7490", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    reader:    { bg: "#047857", dark: "#064e3b", hi: "#6ee7b7", a: "#fde047" },
-    launcher:  { bg: "#4338ca", dark: "#312e81", hi: "#a5b4fc", a: "#fb923c" },
-    music:     { bg: "#be185d", dark: "#831843", hi: "#f9a8d4", a: "#22d3ee" },
-    tags:      { bg: "#c2410c", dark: "#7c2d12", hi: "#fdba74", a: "#fde047" },
-    remote:    { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#34d399" },
-    archive:   { bg: "#b45309", dark: "#78350f", hi: "#fcd34d", a: "#e2e8f0" },
-    installer: { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#34d399" },
-    emulator:  { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
-    vpn:       { bg: "#0284c7", dark: "#075985", hi: "#7dd3fc", a: "#34d399" },
-    minerva:   { bg: "#6d28d9", dark: "#2e1065", hi: "#c4b5fd", a: "#fde047" },
-    keys:      { bg: "#ca8a04", dark: "#713f12", hi: "#fef08a", a: "#38bdf8" },
-    terminal:  { bg: "#047857", dark: "#022c22", hi: "#6ee7b7", a: "#fde047" },
-    database:  { bg: "#1e40af", dark: "#172554", hi: "#93c5fd", a: "#34d399" },
-    legal:     { bg: "#065f46", dark: "#022c22", hi: "#6ee7b7", a: "#fde047" },
-    bell:      { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fef08a" },
-    trash:     { bg: "#b91c1c", dark: "#7f1d1d", hi: "#fca5a5", a: "#e2e8f0" },
-    sync:      { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
-    download:  { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    sparkles:  { bg: "#9333ea", dark: "#581c87", hi: "#d8b4fe", a: "#fde047" },
-    pause:     { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#fb923c" },
-    stop:      { bg: "#dc2626", dark: "#7f1d1d", hi: "#fca5a5", a: "#fde047" },
-    info:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#fde047" },
-    edit:      { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
-    more:      { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
-    close:     { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
-    chevRight: { bg: "#0891b2", dark: "#164e63", hi: "#a5f3fc", a: "#fde047" },
-    chevUp:    { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
-    chevDown:  { bg: "#d97706", dark: "#92400e", hi: "#fde68a", a: "#38bdf8" },
-    file:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
-    arrowRight:{ bg: "#0891b2", dark: "#155e75", hi: "#67e8f9", a: "#34d399" },
-    arrowLeft: { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
-    ext:       { bg: "#0284c7", dark: "#0c4a6e", hi: "#7dd3fc", a: "#a78bfa" },
-    bolt:      { bg: "#ea580c", dark: "#7c2d12", hi: "#fdba74", a: "#fef08a" },
-    menu:      { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#38bdf8" },
-    grid:      { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#a78bfa" },
-    table:     { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#34d399" },
-    sort:      { bg: "#0284c7", dark: "#0c4a6e", hi: "#7dd3fc", a: "#fbbf24" },
-    up:        { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
-    gamepad:   { bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
-    globe:     { bg: "#0284c7", dark: "#075985", hi: "#7dd3fc", a: "#34d399" },
-    github:    { bg: "#4338ca", dark: "#1e1b4b", hi: "#c7d2fe", a: "#38bdf8" },
-    heart:     { bg: "#db2777", dark: "#831843", hi: "#fbcfe8", a: "#fde047" },
-    check:     { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#fde047" },
-    plus:      { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
-    refresh:   { bg: "#0f766e", dark: "#134e4a", hi: "#5eead4", a: "#38bdf8" },
-    ps4:       { bg: "#1d4ed8", dark: "#1e3a8a", hi: "#93c5fd", a: "#38bdf8" },
-    winMin:    { bg: "#0284c7", dark: "#0c4a6e", hi: "#7dd3fc", a: "#38bdf8" },
-    winMax:    { bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    winRestore:{ bg: "#6d28d9", dark: "#4c1d95", hi: "#c4b5fd", a: "#38bdf8" },
-    winClose:  { bg: "#e11d48", dark: "#881337", hi: "#fecdd3", a: "#fde047" },
-    copy:      { bg: "#0284c7", dark: "#075985", hi: "#bae6fd", a: "#34d399" },
-    paste:     { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
-    hotkeys:   { bg: "#4f46e5", dark: "#312e81", hi: "#c7d2fe", a: "#fde047" },
-    fullscreen:{ bg: "#0891b2", dark: "#164e63", hi: "#67e8f9", a: "#34d399" },
-    layout:    { bg: "#059669", dark: "#064e3b", hi: "#6ee7b7", a: "#38bdf8" },
-    pkg:       { bg: "#7c3aed", dark: "#4c1d95", hi: "#ddd6fe", a: "#34d399" },
-    book:      { bg: "#047857", dark: "#064e3b", hi: "#6ee7b7", a: "#fde047" },
-    send:      { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" },
-    stats:     { bg: "#0891b2", dark: "#155e75", hi: "#a5f3fc", a: "#fbbf24" },
-    upload:    { bg: "#059669", dark: "#065f46", hi: "#a7f3d0", a: "#38bdf8" }
-  };
+  function lg(id, stops, x1, y1, x2, y2) {
+    let s = "";
+    for (let i = 0; i < stops.length; i++) {
+      s += `<stop offset="${stops[i][0]}" stop-color="${stops[i][1]}"/>`;
+    }
+    return `<linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${s}</linearGradient>`;
+  }
 
-  const ICON_PAL = {
-    home:      ["#3b82f6", "#1d4ed8", "#fbbf24"],
-    folder:    ["#fbbf24", "#b45309", "#38bdf8"],
-    layers:    ["#a855f7", "#4f46e5", "#34d399"],
-    chart:     ["#06b6d4", "#1d4ed8", "#fbbf24"],
-    shield:    ["#10b981", "#047857", "#fde047"],
-    settings:  ["#94a3b8", "#6366f1", "#fb7185"],
-    search:    ["#38bdf8", "#0369a1", "#fde047"],
-    play:      ["#ec4899", "#7e22ce", "#fde047"],
-    cloud:     ["#38bdf8", "#0284c7", "#34d399"],
-    cpu:       ["#84cc16", "#15803d", "#38bdf8"],
-    lock:      ["#f59e0b", "#1e3a8a", "#fde047"],
-    palette:   ["#f43f5e", "#7c3aed", "#fde047"],
-    torrent:   ["#00d4ff", "#2563eb", "#10b981"],
-    reader:    ["#10b981", "#0284c7", "#fbbf24"],
-    launcher:  ["#38bdf8", "#6d28d9", "#f97316"],
-    music:     ["#ec4899", "#9333ea", "#22d3ee"],
-    tags:      ["#fbbf24", "#ea580c", "#fde047"],
-    remote:    ["#38bdf8", "#1d4ed8", "#34d399"],
-    archive:   ["#f59e0b", "#c2410c", "#fde047"],
-    installer: ["#818cf8", "#4338ca", "#34d399"],
-    emulator:  ["#a855f7", "#334155", "#38bdf8"],
-    vpn:       ["#3b82f6", "#06b6d4", "#10b981"],
-    minerva:   ["#8b5cf6", "#06b6d4", "#facc15"],
-    keys:      ["#fde047", "#b45309", "#38bdf8"],
-    terminal:  ["#10b981", "#0e7490", "#fde047"],
-    database:  ["#38bdf8", "#1e40af", "#34d399"],
-    legal:     ["#fbbf24", "#065f46", "#fde047"],
-    bell:      ["#fbbf24", "#ea580c", "#ef4444"],
-    trash:     ["#fb7185", "#475569", "#dc2626"],
-    sync:      ["#34d399", "#0284c7", "#6366f1"],
-    download:  ["#22d3ee", "#059669", "#38bdf8"],
-    sparkles:  ["#f472b6", "#6366f1", "#fde047"],
-    pause:     ["#fbbf24", "#ea580c", "#fde047"],
-    stop:      ["#fb7185", "#dc2626", "#f59e0b"],
-    info:      ["#38bdf8", "#0284c7", "#a855f7"],
-    edit:      ["#fbbf24", "#d97706", "#38bdf8"],
-    more:      ["#818cf8", "#06b6d4", "#a855f7"],
-    close:     ["#fb7185", "#e11d48", "#fb923c"],
-    chevRight: ["#22d3ee", "#0284c7", "#38bdf8"],
-    chevUp:    ["#38bdf8", "#0ea5e9", "#34d399"],
-    chevDown:  ["#fbbf24", "#f59e0b", "#38bdf8"],
-    file:      ["#38bdf8", "#2563eb", "#34d399"],
-    arrowRight:["#22d3ee", "#10b981", "#38bdf8"],
-    arrowLeft: ["#38bdf8", "#8b5cf6", "#06b6d4"],
-    ext:       ["#38bdf8", "#0284c7", "#a855f7"],
-    bolt:      ["#fde047", "#f59e0b", "#fb923c"],
-    menu:      ["#a855f7", "#22d3ee", "#38bdf8"],
-    grid:      ["#22d3ee", "#6366f1", "#a855f7"],
-    table:     ["#38bdf8", "#1d4ed8", "#10b981"],
-    sort:      ["#38bdf8", "#0284c7", "#fbbf24"],
-    up:        ["#34d399", "#059669", "#fde047"],
-    gamepad:   ["#a855f7", "#334155", "#38bdf8"],
-    globe:     ["#38bdf8", "#0284c7", "#34d399"],
-    github:    ["#818cf8", "#334155", "#38bdf8"],
-    heart:     ["#f472b6", "#e11d48", "#fde047"],
-    check:     ["#34d399", "#059669", "#fde047"],
-    plus:      ["#34d399", "#059669", "#38bdf8"],
-    refresh:   ["#34d399", "#0284c7", "#6366f1"],
-    ps4:       ["#38bdf8", "#1d4ed8", "#8b5cf6"],
-    winMin:    ["#38bdf8", "#0284c7", "#a855f7"],
-    winMax:    ["#22d3ee", "#0891b2", "#34d399"],
-    winRestore:["#a855f7", "#6366f1", "#38bdf8"],
-    winClose:  ["#fb7185", "#e11d48", "#f472b6"],
-    copy:      ["#38bdf8", "#0284c7", "#22d3ee"],
-    paste:     ["#34d399", "#059669", "#38bdf8"],
-    hotkeys:   ["#818cf8", "#4f46e5", "#38bdf8"],
-    fullscreen:["#22d3ee", "#0284c7", "#34d399"],
-    layout:    ["#34d399", "#0d9488", "#38bdf8"],
-    pkg:       ["#a855f7", "#22d3ee", "#34d399"],
-    book:      ["#34d399", "#0284c7", "#fbbf24"],
-    send:      ["#34d399", "#059669", "#38bdf8"],
-    stats:     ["#38bdf8", "#10b981", "#a855f7"],
-    upload:    ["#34d399", "#0284c7", "#38bdf8"]
-  };
+  function rg(id, stops, cx, cy, r) {
+    let s = "";
+    for (let i = 0; i < stops.length; i++) {
+      s += `<stop offset="${stops[i][0]}" stop-color="${stops[i][1]}"/>`;
+    }
+    return `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}">${s}</radialGradient>`;
+  }
+
+  function buildStyleDefs(pk, k, uid, p) {
+    const c1 = p[0], c2 = p[1], c3 = p[2], a1 = p[3], a2 = p[4], ink = p[5];
+    const g1 = `sg-${pk}-${k}-${uid}-1`;
+    const g2 = `sg-${pk}-${k}-${uid}-2`;
+    const g3 = `sg-${pk}-${k}-${uid}-3`;
+    const gc = `sg-${pk}-${k}-${uid}-c`;
+    const gg = `sg-${pk}-${k}-${uid}-g`;
+
+    let defs = "";
+    let stroke = `stroke="${ink}" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"`;
+    let useSlash = false, useGlint = true, useBevel = true, useNeon = false, useChrome = false, useCel = false;
+
+    if (pk === "sculpted_toy_hd") {
+      defs = lg(g1, [["0%", c1], ["58%", c2], ["100%", c3]], 0.2, 0, 0.8, 1)
+           + lg(g2, [["0%", "#fff394"], ["55%", a1], ["100%", "#e85d04"]], 0, 0, 1, 1)
+           + lg(g3, [["0%", "#80ffdb"], ["100%", a2]], 0, 0, 1, 1);
+      stroke = `stroke="${ink}" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"`;
+    } else if (pk === "ultra_gloss_3d") {
+      defs = lg(g1, [["0%", c1], ["46%", c2], ["100%", c3]], 0.1, 0, 0.9, 1)
+           + lg(g2, [["0%", "#ffffff"], ["32%", a1], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${ink}" stroke-width="0.95" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false;
+    } else if (pk === "jewel_enamel_chrome") {
+      defs = lg(g1, [["0%", c2], ["55%", c3], ["100%", ink]], 0, 0, 1, 1)
+           + lg(g2, [["0%", a1], ["100%", c2]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c3]], 0, 0, 1, 1)
+           + lg(gc, [["0%", "#ffffff"], ["28%", "#cbd5e1"], ["55%", "#64748b"], ["82%", "#f8fafc"], ["100%", "#475569"]], 0, 0, 1, 1);
+      stroke = `stroke="url(#${gc})" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false; useChrome = true;
+    } else if (pk === "hyper_vector_25d") {
+      defs = lg(g1, [["0%", c1], ["100%", c2]], 0, 0, 1, 1)
+           + lg(g2, [["0%", a1], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g3, [["0%", c3], ["100%", ink]], 0, 0, 1, 1);
+      stroke = `stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.65" stroke-linejoin="round" stroke-linecap="round"`;
+      useGlint = false; useBevel = true;
+    } else if (pk === "studio_cel_vivid") {
+      defs = lg(g1, [["0%", c1], ["52%", c1], ["52.5%", c2], ["100%", c2]], 0, 0, 1, 1)
+           + lg(g2, [["0%", a1], ["50%", a1], ["50.5%", c3], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["50%", a2], ["50.5%", c2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="#070914" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"`;
+      useSlash = true; useGlint = false; useBevel = false; useCel = true;
+    } else if (pk === "anodized_neon_precision") {
+      defs = lg(g1, [["0%", "#2b3550"], ["46%", "#1b2238"], ["100%", "#111626"]], 0, 0, 1, 1)
+           + lg(g2, [["0%", c1], ["100%", a2]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a1], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${c1}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"`;
+      useGlint = false; useBevel = false; useNeon = true;
+    } else if (pk === "crisp_optical_glass") {
+      defs = lg(g1, [["0%", c1], ["42%", c2], ["100%", a2]], 0, 0, 1, 1)
+           + lg(g2, [["0%", "#ffffff"], ["50%", c1], ["100%", a1]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a1], ["50%", c2], ["100%", "#ff3df0"]], 0, 1, 1, 0)
+           + lg(gc, [["0%", "#ff5c8a"], ["35%", "#ffd166"], ["70%", "#38f9ff"], ["100%", "#a855f7"]], 0, 0, 1, 1);
+      stroke = `stroke="url(#${gc})" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"`;
+      useSlash = true; useBevel = false;
+    } else if (pk === "vivid_porcelain_3d") {
+      defs = rg(g1, [["0%", "#ffffff"], ["18%", c1], ["68%", c2], ["100%", c3]], 0.30, 0.22, 0.85)
+           + rg(g2, [["0%", "#ffffff"], ["24%", a1], ["85%", c3]], 0.32, 0.22, 0.82)
+           + lg(g3, [["0%", a2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${c3}" stroke-width="0.95" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false;
+    } else if (pk === "premium_ink_vivid") {
+      defs = lg(g1, [["0%", c1], ["55%", c2], ["100%", c3]], 0, 0, 0.6, 1)
+           + lg(g2, [["0%", "#fff6a8"], ["45%", a1], ["100%", "#e06d00"]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c2]], 0, 0, 1, 1);
+      stroke = `stroke="${ink}" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = true;
+    } else { // luxe_electro_3d
+      defs = lg(gg, [["0%", "#fff6b8"], ["28%", "#ffd166"], ["56%", "#f59e0b"], ["82%", "#b45309"], ["100%", "#fde68a"]], 0, 0, 1, 1)
+           + lg(g1, [["0%", c1], ["55%", c2], ["100%", c3]], 0, 0, 1, 1)
+           + lg(g2, [["0%", "#38f9ff"], ["100%", "#ff3df0"]], 0, 0, 1, 1)
+           + lg(g3, [["0%", a2], ["100%", c1]], 0, 0, 1, 1);
+      stroke = `stroke="url(#${gg})" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"`;
+      useBevel = false; useNeon = true;
+    }
+
+    return {
+      defs: defs,
+      f1: `url(#${g1})`,
+      f2: `url(#${g2})`,
+      f3: `url(#${g3})`,
+      a1: a1, a2: a2, ink: ink,
+      st: stroke,
+      useSlash: useSlash,
+      useGlint: useGlint,
+      useBevel: useBevel,
+      useNeon: useNeon,
+      useChrome: useChrome,
+      useCel: useCel
+    };
+  }
+
+  function buildBody(k, s) {
+    const f1 = s.f1, f2 = s.f2, f3 = s.f3, st = s.st, ink = s.ink, a1 = s.a1, a2 = s.a2;
+    let b = "";
+    switch (k) {
+      case "home":
+        if (s.useBevel) b += `<path d="M6.5 14.5L17 6l10.5 8.5v12.2a1.5 1.5 0 0 1-1.5 1.5H8a1.5 1.5 0 0 1-1.5-1.5z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M5.5 14L16 4.8 26.5 14v12a2 2 0 0 1-2 2h-17a2 2 0 0 1-2-2V14z" fill="${f1}" ${st}/>`;
+        b += `<path d="M3 15L16 3.5 29 15l-2.1 2.3L16 7.8 5.1 17.3z" fill="${f2}" ${st}/>`;
+        b += `<rect x="13" y="18.2" width="6" height="9.8" rx="1.6" fill="${f3}" ${st}/>`;
+        b += `<circle cx="17.1" cy="23.2" r="0.9" fill="#ffffff"/>`;
+        b += `<circle cx="16" cy="12.6" r="2.1" fill="#ffffff" fill-opacity="0.92" stroke="${ink}" stroke-width="0.6"/>`;
+        break;
+      case "folder":
+        if (s.useBevel) b += `<path d="M4.5 9.2h9l2.4 2.8h12.6a1.8 1.8 0 0 1 1.8 1.8v12a2 2 0 0 1-2 2h-22a2 2 0 0 1-2-2V11z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M3.5 8.2a2 2 0 0 1 2-2h6.8l2.5 3h11.7a2 2 0 0 1 2 2v13.6a2 2 0 0 1-2 2h-21a2 2 0 0 1-2-2V8.2z" fill="${f3}" ${st}/>`;
+        b += `<rect x="7" y="10.2" width="18" height="4.4" rx="1.1" fill="#ffffff" fill-opacity="0.92" stroke="${ink}" stroke-width="0.65"/>`;
+        b += `<path d="M3 13.8a1.8 1.8 0 0 1 1.8-1.8h22.4a1.8 1.8 0 0 1 1.8 1.8l-1.4 11.4a2 2 0 0 1-2 1.8H6.4a2 2 0 0 1-2-1.8L3 13.8z" fill="${f1}" ${st}/>`;
+        b += `<rect x="11.5" y="18.2" width="9" height="2.6" rx="1.3" fill="${f2}" ${st}/>`;
+        break;
+      case "layers":
+        b += `<path d="M4 22l12 6.2 12-6.2-2.6-1.4L16 25.4l-9.4-4.8L4 22z" fill="${f3}" ${st}/>`;
+        b += `<path d="M4 16.2l12 6.2 12-6.2-2.6-1.4L16 19.6l-9.4-4.8L4 16.2z" fill="${f2}" ${st}/>`;
+        b += `<path d="M16 4.2l12 6.2-12 6.2-12-6.2L16 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 7.3l5.9 3.1-5.9 3.1-5.9-3.1z" fill="#ffffff" fill-opacity="0.34"/>`;
+        break;
+      case "chart":
+        if (s.useBevel) b += `<rect x="4" y="25.5" width="25" height="3.2" rx="1.4" fill="${ink}" opacity="0.4"/>`;
+        b += `<rect x="5" y="15.5" width="5.6" height="10.2" rx="1.6" fill="${f3}" ${st}/>`;
+        b += `<rect x="13.2" y="10.2" width="5.6" height="15.5" rx="1.6" fill="${f1}" ${st}/>`;
+        b += `<rect x="21.4" y="5.2" width="5.6" height="20.5" rx="1.6" fill="${f2}" ${st}/>`;
+        b += `<path d="M6.5 11.4l9.5-5.6 9.2-1.8" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<circle cx="7.8" cy="11.2" r="1.8" fill="${a2}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<circle cx="16" cy="5.8" r="1.8" fill="${a1}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<rect x="3.4" y="25.2" width="25.2" height="3.4" rx="1.5" fill="${f1}" ${st}/>`;
+        break;
+      case "shield":
+        if (s.useBevel) b += `<path d="M17 4.4L6.5 8.6v8.2c0 6.8 4.4 11.4 10.5 13.6 6.1-2.2 10.5-6.8 10.5-13.6V8.6L17 4.4z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M16 3.2L5.5 7.4v8.2c0 6.8 4.4 11.4 10.5 13.6 6.1-2.2 10.5-6.8 10.5-13.6V7.4L16 3.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 6.4l-7.6 3v6.2c0 4.9 3.1 8.5 7.6 10.2 4.5-1.7 7.6-5.3 7.6-10.2V9.4L16 6.4z" fill="${f3}" fill-opacity="0.42" stroke="#ffffff" stroke-width="0.7" stroke-opacity="0.75"/>`;
+        b += `<path d="M11.2 16.2l3.4 3.5 6.4-6.9" stroke="${f2}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M11.2 16.2l3.4 3.5 6.4-6.9" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "settings":
+        b += `<g class="si-gear"><path d="M13.6 3.2h4.8l.9 3.1a9.8 9.8 0 0 1 2.4 1l2.8-1.5 3.4 3.4-1.5 2.8c.4.8.8 1.6 1 2.4l3.1.9v4.8l-3.1.9a9.8 9.8 0 0 1-1 2.4l1.5 2.8-3.4 3.4-2.8-1.5a9.8 9.8 0 0 1-2.4 1l-.9 3.1h-4.8l-.9-3.1a9.8 9.8 0 0 1-2.4-1l-2.8 1.5-3.4-3.4 1.5-2.8a9.8 9.8 0 0 1-1-2.4l-3.1-.9v-4.8l3.1-.9a9.8 9.8 0 0 1 1-2.4l-1.5-2.8 3.4-3.4 2.8 1.5a9.8 9.8 0 0 1 2.4-1l.9-3.1z" transform="translate(1.5 1.5) scale(0.90)" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="6.8" fill="${f2}" ${st}/><circle cx="16" cy="16" r="3.4" fill="#0d1324" stroke="#ffffff" stroke-width="1.1"/></g>`;
+        break;
+      case "search":
+        b += `<path d="M20.2 20.2L27.4 27.4" stroke="${f2}" stroke-width="5.2" stroke-linecap="round"/>`;
+        b += `<circle cx="13.8" cy="13.8" r="9.3" fill="${f1}" ${st}/>`;
+        b += `<circle cx="13.8" cy="13.8" r="6.3" fill="#0d172e" fill-opacity="0.52" stroke="#ffffff" stroke-width="0.9"/>`;
+        b += `<circle cx="13.8" cy="13.8" r="4.6" fill="${f3}" fill-opacity="0.72"/>`;
+        b += `<path d="M9.6 11.4a4.8 4.8 0 0 1 6.2-1.6" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>`;
+        break;
+      case "play":
+        if (s.useBevel) b += `<path d="M8.4 6.2a2.2 2.2 0 0 1 3.3-1.9l16.2 9.8a2.2 2.2 0 0 1 0 3.8l-16.2 9.8a2.2 2.2 0 0 1-3.3-1.9z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M6.8 6a2.3 2.3 0 0 1 3.5-2l16.5 10a2.3 2.3 0 0 1 0 4l-16.5 10a2.3 2.3 0 0 1-3.5-2V6z" fill="${f1}" ${st}/>`;
+        b += `<path d="M10.4 9.5L22.2 16l-11.8 6.5V9.5z" fill="${f2}" stroke="#ffffff" stroke-width="0.85" stroke-linejoin="round"/>`;
+        b += `<path d="M14.2 13l-1.4 3.4h2.2l-1.2 3.2 3.6-4.2h-2.1l1.2-2.4z" fill="${f3}" stroke="${ink}" stroke-width="0.45" stroke-linejoin="round"/>`;
+        break;
+      case "cloud":
+        if (s.useBevel) b += `<path d="M10.5 26h13.8a5.4 5.4 0 0 0 .9-10.7 7.4 7.4 0 0 0-14.2-2.1 5.6 5.6 0 0 0-.5 12.8z" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M9.5 24.8h13.8a5.4 5.4 0 0 0 .9-10.7 7.4 7.4 0 0 0-14.2-2.1 5.6 5.6 0 0 0-.5 12.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 12.5l4.2 4.6h-2.5v4.6h-3.4v-4.6h-2.5z" fill="${f2}" ${st}/>`;
+        break;
+      case "cpu":
+        b += `<path d="M10 3v4M16 3v4M22 3v4M10 25v4M16 25v4M22 25v4M3 10h4M3 16h4M3 22h4M25 10h4M25 16h4M25 22h4" stroke="${f2}" stroke-width="2.4" stroke-linecap="round"/>`;
+        b += `<rect x="6.5" y="6.5" width="19" height="19" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="10.8" y="10.8" width="10.4" height="10.4" rx="2" fill="${f3}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="2.6" fill="${f2}" stroke="#ffffff" stroke-width="0.9"/>`;
+        break;
+      case "lock":
+        b += `<path d="M10.2 13.8V10a5.8 5.8 0 0 1 11.6 0v3.8" fill="none" stroke="${f3}" stroke-width="3.6" stroke-linecap="round"/>`;
+        b += `<rect x="5.8" y="13.2" width="20.4" height="14.8" rx="3.2" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="19.8" r="2.7" fill="${ink}" stroke="#ffffff" stroke-width="0.8"/>`;
+        b += `<path d="M14.7 21.8h2.6l.6 3.6h-3.8z" fill="${ink}"/>`;
+        b += `<circle cx="16" cy="19.8" r="1.2" fill="${a1}"/>`;
+        break;
+      case "palette":
+        b += `<path d="M16 3.5C9.1 3.5 3.5 8.8 3.5 15.6c0 5.4 3.5 9.9 8.7 11.4 1.9.5 3.5-.8 3.5-2.6 0-1.1-.8-1.9-.8-3 0-1.5 1.2-2.6 2.7-2.6h3.2c4.4 0 7.7-3.1 7.7-7.2 0-4.6-5.5-8.1-12.5-8.1z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="10.2" cy="14.2" r="2.4" fill="#ffbe0b" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="14.4" cy="9.4" r="2.4" fill="#00f5d4" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="20.6" cy="9.8" r="2.4" fill="#3a86ff" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="23.4" cy="14.8" r="2.2" fill="#8338ec" stroke="${ink}" stroke-width="0.7"/>`;
+        b += `<circle cx="10.6" cy="20.4" r="2.2" fill="#ff006e" stroke="${ink}" stroke-width="0.7"/>`;
+        break;
+      case "torrent":
+        b += `<polygon points="16,4.5 26,10.2 26,21.8 16,27.5 6,21.8 6,10.2" fill="none" stroke="${f1}" stroke-width="3.2" stroke-linejoin="round"/>`;
+        b += `<circle cx="16" cy="4.5" r="2.7" fill="#ff4d6d" ${st}/><circle cx="26" cy="10.2" r="2.7" fill="#ffd166" ${st}/>`;
+        b += `<circle cx="26" cy="21.8" r="2.7" fill="#34d399" ${st}/><circle cx="16" cy="27.5" r="2.7" fill="#38bdf8" ${st}/>`;
+        b += `<circle cx="6" cy="21.8" r="2.7" fill="#c084fc" ${st}/><circle cx="6" cy="10.2" r="2.7" fill="#22d3ee" ${st}/>`;
+        b += `<path d="M17.2 8.8L11.5 17h4.2l-1.4 6.2L20.5 15h-4.2z" fill="${f2}" stroke="#ffffff" stroke-width="0.7" stroke-linejoin="round"/>`;
+        break;
+      case "reader":
+        b += `<path d="M4.2 6.8C9 6.2 13 7.6 16 9.8V26c-3-2-7-3.2-11.8-2.6V6.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M27.8 6.8C23 6.2 19 7.6 16 9.8V26c3-2 7-3.2 11.8-2.6V6.8z" fill="${f3}" ${st}/>`;
+        b += `<path d="M7.5 11.8h5.2M7.5 15.8h5.2M19.3 11.8h5.2M19.3 15.8h5.2" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round"/>`;
+        b += `<path d="M22.2 6.4v6.2l1.8-1.4 1.8 1.4V6.4z" fill="${f2}" ${st}/>`;
+        break;
+      case "launcher":
+        b += `<path d="M16 3.5c4.8 3.2 7.5 8.8 7.5 14.5l-7.5 3.6-7.5-3.6c0-5.7 2.7-11.3 7.5-14.5z" fill="${f1}" ${st}/>`;
+        b += `<path d="M8.5 18l-4 5.2 4.8-1.2zM23.5 18l4 5.2-4.8-1.2z" fill="${f2}" ${st}/>`;
+        b += `<circle cx="16" cy="12.8" r="3" fill="${f3}" stroke="#ffffff" stroke-width="1.1"/>`;
+        b += `<path d="M12.8 22.6L16 29l3.2-6.4z" fill="#ffd166" stroke="#ff4d6d" stroke-width="0.9" stroke-linejoin="round"/>`;
+        break;
+      case "music":
+        b += `<path d="M5.5 18v-3a10.5 10.5 0 0 1 21 0v3" fill="none" stroke="${f1}" stroke-width="3.2" stroke-linecap="round"/>`;
+        b += `<rect x="4" y="15.5" width="5.8" height="10.8" rx="2.6" fill="${f2}" ${st}/>`;
+        b += `<rect x="22.2" y="15.5" width="5.8" height="10.8" rx="2.6" fill="${f3}" ${st}/>`;
+        b += `<path d="M12.5 24v-5M16 24v-8M19.5 24v-4" stroke="${a1}" stroke-width="2.1" stroke-linecap="round"/>`;
+        break;
+      case "tags":
+        b += `<path d="M4.2 5.2h11.2l12.4 12.4-10.2 10.2L5.2 15.4 4.2 5.2z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="10.6" cy="11.2" r="2.5" fill="#0d1324" stroke="#ffffff" stroke-width="1.1"/>`;
+        b += `<path d="M13.8 18.8l5.6-5.6M16.8 21.8l5.6-5.6" stroke="${f2}" stroke-width="1.9" stroke-linecap="round"/>`;
+        break;
+      case "remote":
+        b += `<rect x="3.5" y="5.2" width="20.5" height="14.5" rx="2.6" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.5 24.8h8.5M13.7 19.8v5" stroke="${f3}" stroke-width="2.4" stroke-linecap="round"/>`;
+        b += `<rect x="17.8" y="11.8" width="10.6" height="15.8" rx="2.2" fill="${f2}" ${st}/>`;
+        b += `<circle cx="23.1" cy="24.2" r="1.1" fill="#ffffff"/>`;
+        break;
+      case "archive":
+        b += `<rect x="5" y="5.5" width="22" height="21" rx="3" fill="${f1}" ${st}/>`;
+        b += `<path d="M13.5 5.5h5v10h-5z" fill="${f3}" stroke="${ink}" stroke-width="0.9"/>`;
+        b += `<path d="M14.2 8h3.6M14.2 11h3.6M14.2 14h3.6" stroke="${ink}" stroke-width="1.1" stroke-linecap="round"/>`;
+        b += `<rect x="13" y="16.2" width="6" height="6.8" rx="1.6" fill="${f2}" ${st}/>`;
+        b += `<circle cx="16" cy="19.6" r="1.2" fill="#0d1324"/>`;
+        break;
+      case "installer":
+        b += `<path d="M16 3.8l11.6 6.2v12L16 28.2 4.4 22V10L16 3.8z" fill="${f1}" ${st}/>`;
+        b += `<path d="M4.4 10L16 16.2 27.6 10" fill="none" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.8"/>`;
+        b += `<path d="M16 10.2v11.2M12 17.8l4 4 4-4" stroke="${f2}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "emulator":
+        b += `<path d="M8.5 8.5h15a6.5 6.5 0 0 1 6.2 8.2l-1.5 5.4a4.2 4.2 0 0 1-7.2 1.8L18.5 21h-5L11 23.9a4.2 4.2 0 0 1-7.2-1.8l-1.5-5.4a6.5 6.5 0 0 1 6.2-8.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.8 12.6v5.2M7.2 15.2h5.2" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>`;
+        b += `<circle cx="21.5" cy="13.2" r="1.4" fill="#ffbe0b"/><circle cx="24.2" cy="15.4" r="1.4" fill="#ff4d6d"/>`;
+        b += `<circle cx="21.5" cy="17.6" r="1.4" fill="#34d399"/><circle cx="18.8" cy="15.4" r="1.4" fill="#38bdf8"/>`;
+        break;
+      case "vpn":
+        b += `<circle cx="16" cy="16" r="11.8" fill="${f1}" ${st}/>`;
+        b += `<ellipse cx="16" cy="16" rx="5.5" ry="11.6" fill="none" stroke="#ffffff" stroke-width="1.15" stroke-opacity="0.8"/>`;
+        b += `<path d="M4.5 16h23M6.5 10.2h19M6.5 21.8h19" stroke="${f3}" stroke-width="1.15" stroke-opacity="0.85"/>`;
+        b += `<circle cx="22.8" cy="9.2" r="3.4" fill="${f2}" stroke="#ffffff" stroke-width="0.9"/>`;
+        break;
+      case "minerva":
+        b += `<path d="M16 3.2L4.8 9.2v8.2c0 6.2 4.5 10 11.2 11.8 6.7-1.8 11.2-5.6 11.2-11.8V9.2L16 3.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M17.4 8.2l-5.8 8.6h4.2l-1.4 6.8 6-9.2h-4.2z" fill="${f2}" stroke="#ffffff" stroke-width="0.7" stroke-linejoin="round"/>`;
+        break;
+      case "keys":
+        b += `<circle cx="11.2" cy="16" r="6.8" fill="${f1}" ${st}/>`;
+        b += `<circle cx="11.2" cy="16" r="2.8" fill="#0d1324" stroke="#ffffff" stroke-width="0.9"/>`;
+        b += `<path d="M17.8 16h10.5M23.2 16v4.6M26.8 16v3.4" stroke="${f2}" stroke-width="3.2" stroke-linecap="round"/>`;
+        break;
+      case "terminal":
+        b += `<rect x="3.5" y="5.5" width="25" height="21" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="6" y="8" width="20" height="16" rx="2" fill="#0b1320" stroke="#ffffff" stroke-width="0.6" stroke-opacity="0.45"/>`;
+        b += `<path d="M9.5 12.2l4.2 3.8-4.2 3.8" stroke="${f2}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<line x1="15.8" y1="19.8" x2="22.2" y2="19.8" stroke="${a1}" stroke-width="2.3" stroke-linecap="round"/>`;
+        break;
+      case "database":
+        b += `<path d="M5.5 9.5v13c0 2.8 4.7 5 10.5 5s10.5-2.2 10.5-5v-13" fill="${f1}" ${st}/>`;
+        b += `<ellipse cx="16" cy="9.5" rx="10.5" ry="4.6" fill="${f2}" ${st}/>`;
+        b += `<path d="M5.5 16c0 2.6 4.7 4.6 10.5 4.6S26.5 18.6 26.5 16" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-opacity="0.8"/>`;
+        break;
+      case "legal":
+        b += `<path d="M16 4.5v22M9.5 26.5h13M6.5 9.2h19" stroke="${f2}" stroke-width="2.4" stroke-linecap="round"/>`;
+        b += `<path d="M7.5 9.2l-3.5 7.4h7zM24.5 9.2L21 16.6h7z" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="5.5" r="2" fill="${a1}" stroke="${ink}" stroke-width="0.6"/>`;
+        break;
+      case "bell":
+        b += `<path d="M16 4.2a2.2 2.2 0 0 1 2.2 2.2v1.1c4.1.9 6.6 4.3 6.6 9.3v4.4l2.2 2.6H5l2.2-2.6v-4.4c0-5 2.5-8.4 6.6-9.3V6.4A2.2 2.2 0 0 1 16 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M12.8 25.2a3.3 3.3 0 0 0 6.4 0z" fill="${f2}" ${st}/>`;
+        b += `<circle cx="22.8" cy="8.8" r="2.8" fill="#ff4d6d" stroke="#ffffff" stroke-width="0.9"/>`;
+        break;
+      case "trash":
+        b += `<path d="M5.5 8.8h21M12.2 5h7.6l1 3.8h-9.6z" fill="${f2}" ${st}/>`;
+        b += `<path d="M8 9.2h16l-1.4 17.2a2.4 2.4 0 0 1-2.4 2.2h-8.4a2.4 2.4 0 0 1-2.4-2.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M13 13.8v10M16 13.8v10M19 13.8v10" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.85"/>`;
+        break;
+      case "sync":
+        b += `<path d="M6.8 14.5A9.6 9.6 0 0 1 23.4 9.2l2.1-2.1v7h-7l2.5-2.5a6.6 6.6 0 0 0-11 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M25.2 17.5a9.6 9.6 0 0 1-16.6 5.3l-2.1 2.1v-7h7l-2.5 2.5a6.6 6.6 0 0 0 11-4.2z" fill="${f2}" ${st}/>`;
+        break;
+      case "download":
+        if (s.useBevel) b += `<rect x="5" y="23" width="23" height="6" rx="2" fill="${ink}" opacity="0.4"/>`;
+        b += `<path d="M4.2 21.8h4.2l1.6 3.2h12l1.6-3.2h4.2a1.6 1.6 0 0 1 1.6 1.6v3.2a2 2 0 0 1-2 2H4.6a2 2 0 0 1-2-2v-3.2a1.6 1.6 0 0 1 1.6-1.6z" fill="${f3}" ${st}/>`;
+        b += `<path d="M12.6 4.2h6.8a1.2 1.2 0 0 1 1.2 1.2v8.4h4.2c1.1 0 1.6 1.3.9 2.1l-8.8 8.6a1.3 1.3 0 0 1-1.8 0L6.3 15.9c-.7-.8-.2-2.1.9-2.1h4.2V5.4a1.2 1.2 0 0 1 1.2-1.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M14.2 6.8h3.6v7.4h-3.6z" fill="${f2}" fill-opacity="0.9"/>`;
+        break;
+      case "sparkles":
+        b += `<path d="M14 3.5l2.7 7.6 7.6 2.7-7.6 2.7L14 24.1l-2.7-7.6-7.6-2.7 7.6-2.7z" fill="${f1}" ${st}/>`;
+        b += `<path d="M23.5 18.2l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" fill="${f2}" ${st}/>`;
+        b += `<circle cx="24" cy="7.5" r="2.2" fill="${a1}" stroke="#ffffff" stroke-width="0.7"/>`;
+        break;
+      case "bolt":
+        b += `<path d="M18.6 3.6L7.4 17.6h7.2l-1.4 10.8 11.4-14.2h-7.2z" fill="${f1}" stroke="${a1}" stroke-width="1.3" stroke-linejoin="round"/>`;
+        break;
+      case "book":
+        b += `<path d="M5 7.4C5 6.1 6.1 5 7.4 5H15v21.6H7.4A2.4 2.4 0 0 0 5 28.4z" fill="${f1}" ${st}/>`;
+        b += `<path d="M27 7.4C27 6.1 25.9 5 24.6 5H17v21.6h7.6a2.4 2.4 0 0 1 2.4 1.8z" fill="${f2}" ${st}/>`;
+        b += `<path d="M9 10.5h3.5M9 14.5h3.5M19.5 10.5H23M19.5 14.5H23" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>`;
+        break;
+      case "chevDown":
+        b += `<path d="M7.2 11.6l8.8 9 8.8-9" fill="none" stroke="${f1}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M9 11.6l7 7.2 7-7.2" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "chevUp":
+        b += `<path d="M7.2 20.4l8.8-9 8.8 9" fill="none" stroke="${f1}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M9 20.4l7-7.2 7 7.2" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "chevRight":
+        b += `<path d="M11.6 7.2l9 8.8-9 8.8" fill="none" stroke="${f1}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M11.6 9l7.2 7-7.2 7" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>`;
+        break;
+      case "arrowLeft":
+        b += `<path d="M26 16H7.2M14.2 8.4L6.4 16l7.8 7.6" fill="none" stroke="${f1}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M24.8 16H8.8" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.1" stroke-linecap="round"/>`;
+        break;
+      case "arrowRight":
+        b += `<path d="M6 16h18.8M17.8 8.4L25.6 16l-7.8 7.6" fill="none" stroke="${f1}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M7.2 16h16" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="1.1" stroke-linecap="round"/>`;
+        break;
+      case "up":
+        b += `<rect x="4.5" y="23" width="23" height="5" rx="2" fill="${f3}" ${st}/>`;
+        b += `<path d="M12.6 22.8h6.8V14h4.2c1.1 0 1.6-1.3.9-2.1L16 3.5l-8.5 8.4c-.7.8-.2 2.1.9 2.1h4.2z" fill="${f1}" ${st}/>`;
+        break;
+      case "close":
+        b += `<path d="M8.4 8.4l15.2 15.2M23.6 8.4L8.4 23.6" fill="none" stroke="${f1}" stroke-width="4.4" stroke-linecap="round"/>`;
+        b += `<path d="M9.6 9.6l12.8 12.8M22.4 9.6L9.6 22.4" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.1" stroke-linecap="round"/>`;
+        break;
+      case "copy":
+        b += `<rect x="10.8" y="4.5" width="15.8" height="19" rx="3" fill="${f2}" ${st}/>`;
+        b += `<rect x="5.4" y="8.5" width="15.8" height="19" rx="3" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.2 14h8.2M9.2 18h8.2M9.2 22h5" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.88"/>`;
+        break;
+      case "paste":
+        b += `<rect x="6" y="7" width="20" height="21" rx="3" fill="${f1}" ${st}/>`;
+        b += `<rect x="11" y="3.8" width="10" height="5.4" rx="2" fill="${f2}" ${st}/>`;
+        b += `<path d="M10.2 14.5h11.6M10.2 18.8h11.6M10.2 23h7" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.9"/>`;
+        break;
+      case "edit":
+        b += `<path d="M21.4 4.8l5.8 5.8L12.6 25.2l-7.2 1.6 1.6-7.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M19.2 7l5.8 5.8" stroke="${f2}" stroke-width="2.4"/>`;
+        b += `<path d="M7.2 20.6l4.2 4.2" stroke="${ink}" stroke-width="1.2"/>`;
+        break;
+      case "ext":
+        b += `<path d="M19 5h8v8M26.6 5.4L14.5 17.5" fill="none" stroke="${f2}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<path d="M14.5 7.5H7.8A2.8 2.8 0 0 0 5 10.3v13.9A2.8 2.8 0 0 0 7.8 27h13.9a2.8 2.8 0 0 0 2.8-2.8v-6.7" fill="none" stroke="${f1}" stroke-width="2.8" stroke-linecap="round"/>`;
+        break;
+      case "file":
+        b += `<path d="M7 4.2h12l6.2 6.2V26a2.4 2.4 0 0 1-2.4 2.4H7A2.4 2.4 0 0 1 4.6 26V6.6A2.4 2.4 0 0 1 7 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M19 4.2v6.2h6.2" fill="${f2}" ${st}/>`;
+        b += `<path d="M9.6 15.2h11.2M9.6 19.6h11.2M9.6 23.6h7" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-opacity="0.88"/>`;
+        break;
+      case "fullscreen":
+        b += `<path d="M5 12V6.6A1.6 1.6 0 0 1 6.6 5H12M20 5h5.4A1.6 1.6 0 0 1 27 6.6V12M27 20v5.4a1.6 1.6 0 0 1-1.6 1.6H20M12 27H6.6A1.6 1.6 0 0 1 5 25.4V20" fill="none" stroke="${f1}" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+        b += `<rect x="12" y="12" width="8" height="8" rx="1.6" fill="${f2}" ${st}/>`;
+        break;
+      case "gamepad":
+        b += `<rect x="3.5" y="9" width="25" height="14" rx="6" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.8 13.4v5.2M7.2 16h5.2" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`;
+        b += `<circle cx="20.4" cy="14.6" r="1.5" fill="${a1}"/>`;
+        b += `<circle cx="23.4" cy="17.4" r="1.5" fill="${a2}"/>`;
+        break;
+      case "github":
+        b += `<circle cx="16" cy="16" r="12" fill="${f1}" ${st}/>`;
+        b += `<path d="M12.2 26v-3.2c-2.6.6-3.2-1.2-3.2-1.2-.5-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.1-.2-4.3-1.1-4.3-4.7 0-1 .4-1.9 1-2.6-.1-.2-.4-1.2.1-2.5 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.3.2 2.3.1 2.5.6.7 1 1.6 1 2.6 0 3.6-2.2 4.5-4.3 4.7.3.3.7.9.7 1.9V26" fill="#0b1022"/>`;
+        break;
+      case "globe":
+        b += `<circle cx="16" cy="16" r="11.6" fill="${f1}" ${st}/>`;
+        b += `<ellipse cx="16" cy="16" rx="5.2" ry="11.4" fill="none" stroke="#ffffff" stroke-opacity="0.82" stroke-width="1.3"/>`;
+        b += `<path d="M4.8 16h22.4M6.6 10.6h18.8M6.6 21.4h18.8" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.2"/>`;
+        break;
+      case "grid":
+        b += `<rect x="4.5" y="4.5" width="9.8" height="9.8" rx="2.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="17.7" y="4.5" width="9.8" height="9.8" rx="2.4" fill="${f2}" ${st}/>`;
+        b += `<rect x="4.5" y="17.7" width="9.8" height="9.8" rx="2.4" fill="${f3}" ${st}/>`;
+        b += `<rect x="17.7" y="17.7" width="9.8" height="9.8" rx="2.4" fill="${f1}" ${st}/>`;
+        break;
+      case "heart":
+        b += `<path d="M16 26.8C16 26.8 5 19.6 5 12.1a6.2 6.2 0 0 1 11-3.9 6.2 6.2 0 0 1 11 3.9c0 7.5-11 14.7-11 14.7z" fill="${f1}" ${st}/>`;
+        b += `<path d="M9.6 11.4a2.8 2.8 0 0 1 3-2.6" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>`;
+        break;
+      case "hotkeys":
+        b += `<rect x="3.5" y="7.5" width="25" height="17" rx="3" fill="${f1}" ${st}/>`;
+        b += `<rect x="7" y="11" width="3.2" height="3.2" rx="0.8" fill="#ffffff"/>`;
+        b += `<rect x="11.8" y="11" width="3.2" height="3.2" rx="0.8" fill="#ffffff"/>`;
+        b += `<rect x="16.6" y="11" width="3.2" height="3.2" rx="0.8" fill="#ffffff"/>`;
+        b += `<rect x="21.4" y="11" width="3.6" height="3.2" rx="0.8" fill="${a1}"/>`;
+        b += `<rect x="8.5" y="16.6" width="15" height="3.6" rx="1" fill="${f2}"/>`;
+        break;
+      case "info":
+        b += `<circle cx="16" cy="16" r="11.6" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="10.2" r="2" fill="#ffffff"/>`;
+        b += `<rect x="14.2" y="14" width="3.6" height="10" rx="1.6" fill="#ffffff"/>`;
+        break;
+      case "layout":
+        b += `<rect x="4" y="4.5" width="24" height="23" rx="3" fill="${f3}" ${st}/>`;
+        b += `<rect x="6.6" y="7" width="6.4" height="18" rx="1.6" fill="${f2}" ${st}/>`;
+        b += `<rect x="15.2" y="7" width="10.2" height="8" rx="1.6" fill="${f1}" ${st}/>`;
+        b += `<rect x="15.2" y="17" width="10.2" height="8" rx="1.6" fill="${a1}" fill-opacity="0.85" ${st}/>`;
+        break;
+      case "menu":
+        b += `<rect x="4.5" y="6.8" width="23" height="3.8" rx="1.8" fill="${f1}" ${st}/>`;
+        b += `<rect x="4.5" y="14.1" width="23" height="3.8" rx="1.8" fill="${f2}" ${st}/>`;
+        b += `<rect x="4.5" y="21.4" width="23" height="3.8" rx="1.8" fill="${f1}" ${st}/>`;
+        break;
+      case "more":
+        b += `<circle cx="7.5" cy="16" r="3" fill="${f1}" ${st}/>`;
+        b += `<circle cx="16" cy="16" r="3" fill="${f2}" ${st}/>`;
+        b += `<circle cx="24.5" cy="16" r="3" fill="${f3}" ${st}/>`;
+        break;
+      case "pause":
+        b += `<rect x="7" y="5.5" width="6.8" height="21" rx="2.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="18.2" y="5.5" width="6.8" height="21" rx="2.4" fill="${f2}" ${st}/>`;
+        break;
+      case "pkg":
+        b += `<path d="M16 3.5l11.2 6.2v12.6L16 28.5 4.8 22.3V9.7z" fill="${f1}" ${st}/>`;
+        b += `<path d="M16 3.5l11.2 6.2L16 16 4.8 9.7z" fill="${f2}" ${st}/>`;
+        b += `<path d="M16 16v12.5" stroke="#ffffff" stroke-width="1.4" stroke-opacity="0.85"/>`;
+        b += `<path d="M10.4 6.6L21.6 13" stroke="${a1}" stroke-width="2" stroke-linecap="round"/>`;
+        break;
+      case "plus":
+        b += `<path d="M16 5.8v20.4M5.8 16h20.4" fill="none" stroke="${f1}" stroke-width="4.6" stroke-linecap="round"/>`;
+        b += `<path d="M16 8.2v15.6M8.2 16h15.6" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="1.1" stroke-linecap="round"/>`;
+        break;
+      case "ps4":
+        b += `<path d="M4 11.2l22-3.2 2 10.6-22 3.4z" fill="${f1}" ${st}/>`;
+        b += `<path d="M5 18.8l21.6-3.2" stroke="${a1}" stroke-width="1.8" stroke-linecap="round"/>`;
+        b += `<rect x="5" y="21.5" width="22" height="3.2" rx="1.2" fill="${f2}" ${st}/>`;
+        break;
+      case "refresh":
+        b += `<path d="M6.8 14.5A9.6 9.6 0 0 1 23.4 9.2l2.1-2.1v7h-7l2.5-2.5a6.6 6.6 0 0 0-11 4.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M25.2 17.5a9.6 9.6 0 0 1-16.6 5.3l-2.1 2.1v-7h7l-2.5 2.5a6.6 6.6 0 0 0 11-4.2z" fill="${f2}" ${st}/>`;
+        break;
+      case "send":
+        b += `<path d="M27.6 4.4L4.2 14.2l9.2 4.4 4.4 9.2z" fill="${f1}" ${st}/>`;
+        b += `<path d="M13.4 18.6l14.2-14.2" stroke="${a1}" stroke-width="1.8" stroke-linecap="round"/>`;
+        break;
+      case "stop":
+        b += `<rect x="6.2" y="6.2" width="19.6" height="19.6" rx="3.4" fill="${f1}" ${st}/>`;
+        b += `<rect x="9.5" y="9.5" width="13" height="5" rx="1.5" fill="#ffffff" fill-opacity="0.28"/>`;
+        break;
+      case "table":
+        b += `<rect x="4" y="5" width="24" height="22" rx="2.6" fill="${f3}" ${st}/>`;
+        b += `<rect x="4" y="5" width="24" height="6.2" rx="2.2" fill="${f1}" ${st}/>`;
+        b += `<path d="M4 16.5h24M4 21.8h24M12.5 11.2V27M20.5 11.2V27" stroke="#ffffff" stroke-opacity="0.8" stroke-width="1.2"/>`;
+        break;
+      case "winMin":
+        b += `<rect x="6" y="19.5" width="20" height="3.8" rx="1.6" fill="${f1}" ${st}/>`;
+        break;
+      case "winMax":
+        b += `<rect x="6.5" y="6.5" width="19" height="19" rx="2.6" fill="${f1}" fill-opacity="0.22" stroke="${f1}" stroke-width="3.2"/>`;
+        break;
+      case "winRestore":
+        b += `<rect x="10.2" y="5.6" width="15.8" height="15.8" rx="2.2" fill="none" stroke="${f2}" stroke-width="2.6"/>`;
+        b += `<rect x="6" y="10.2" width="15.8" height="15.8" rx="2.2" fill="${f1}" fill-opacity="0.24" stroke="${f1}" stroke-width="2.8"/>`;
+        break;
+      case "winClose":
+        b += `<path d="M7.6 7.6l16.8 16.8M24.4 7.6L7.6 24.4" fill="none" stroke="${f1}" stroke-width="4.2" stroke-linecap="round"/>`;
+        break;
+      default:
+        b += `<circle cx="16" cy="16" r="10.5" fill="${f1}" ${st}/>`;
+    }
+
+    if (s.useGlint) b += `<path d="M9.5 8.5l4-2.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.88"/>`;
+    if (s.useSlash) b += `<path d="M8.5 23.5L15 10" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" opacity="0.58"/>`;
+    if (s.useNeon) b += `<circle cx="16" cy="16" r="12.6" fill="none" stroke="${a1}" stroke-width="0.9" stroke-dasharray="3.5 4" opacity="0.85"/>`;
+    if (s.useChrome) b += `<circle cx="23.5" cy="8.5" r="1.15" fill="#ffffff"/>`;
+    if (s.useCel) b += `<circle cx="24.5" cy="7.5" r="1.1" fill="#ffffff"/>`;
+    return b;
+  }
 
   const UI_ICON_ALIASES = {
     x: "close",
@@ -2839,376 +4248,14 @@ const StormPrismIcons = (function () {
     folderOpen: "folder"
   };
 
-  function uiStudio3D(key, p, onAccent) {
-    if (onAccent) {
-      if (key === "bolt") return `<polygon points="13 2.5 4 13.5 11.8 13.5 10.6 21.5 20 10.5 12.2 10.5 13 2.5" fill="#ffffff" fill-opacity="0.34" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>`;
-      if (key === "play") return `<path d="M8 5.8 18.2 12 8 18.2V5.8Z" fill="#ffffff" fill-opacity="0.90"/>`;
-      if (key === "upload") return `<path d="M12 18.5v-10m0 0-3.5 3.5M12 8.5l3.5 3.5M5 5h14" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`;
-    }
-    const m = {
-      pause: `<rect x="5.2" y="4" width="5.2" height="16" rx="1.8" fill="url(#${p}a)"/><rect x="13.6" y="4" width="5.2" height="16" rx="1.8" fill="url(#${p}b)"/><rect x="6" y="5" width="3.6" height="4" rx="1" fill="#ffffff" fill-opacity="0.35"/><rect x="14.4" y="5" width="3.6" height="4" rx="1" fill="#ffffff" fill-opacity="0.35"/>`,
-      stop: `<rect x="4.5" y="4.5" width="15" height="15" rx="3.4" fill="url(#${p}a)"/><rect x="6" y="5.8" width="12" height="4" rx="1.6" fill="#ffffff" fill-opacity="0.28"/><rect x="8.8" y="8.8" width="6.4" height="6.4" rx="1.2" fill="#fee2e2"/>`,
-      info: `<circle cx="12" cy="12" r="9" fill="url(#${p}a)"/><path d="M12 4.5a7.5 7.5 0 0 0-6.8 4.4h13.6A7.5 7.5 0 0 0 12 4.5Z" fill="#bae6fd" fill-opacity="0.32"/><circle cx="12" cy="7.8" r="1.4" fill="#ffffff"/><rect x="10.7" y="10.8" width="2.6" height="6.4" rx="1.3" fill="#ffffff"/>`,
-      edit: `<path d="M16.2 3.8a2.4 2.4 0 0 1 3.4 3.4l-9.2 9.2-4.6 1.2 1.2-4.6 9.2-9.2Z" fill="url(#${p}a)"/><path d="M14.4 5.6l3.4 3.4-1.5 1.5-3.4-3.4 1.5-1.5Z" fill="#fef08a"/><path d="M5.8 17.6 7 13l3.4 3.4-4.6 1.2Z" fill="#e2e8f0"/><path d="M4.5 20h15" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>`,
-      more: `<circle cx="5.8" cy="12" r="2.4" fill="#38bdf8"/><circle cx="12" cy="12" r="2.4" fill="#a855f7"/><circle cx="18.2" cy="12" r="2.4" fill="#22d3ee"/><circle cx="5.2" cy="11.3" r="0.7" fill="#ffffff" fill-opacity="0.7"/><circle cx="11.4" cy="11.3" r="0.7" fill="#ffffff" fill-opacity="0.7"/><circle cx="17.6" cy="11.3" r="0.7" fill="#ffffff" fill-opacity="0.7"/>`,
-      close: `<path d="M6.2 6.2 17.8 17.8" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round"/><path d="M17.8 6.2 6.2 17.8" stroke="url(#${p}b)" stroke-width="3.2" stroke-linecap="round"/><path d="M6.6 6.2 17.4 17.8" stroke="#fecdd3" stroke-opacity="0.55" stroke-width="0.9" stroke-linecap="round"/>`,
-      chevRight: `<path d="M9.5 6 15.5 12l-6 6" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-      chevUp: `<path d="M6 15 12 9l6 6" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-      chevDown: `<path d="M6 9 12 15l6-6" stroke="url(#${p}a)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-      file: `<path d="M6 3h7.5L19 8.5V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" fill="url(#${p}a)"/><path d="M13.5 3v4a1.5 1.5 0 0 0 1.5 1.5H19L13.5 3Z" fill="#bae6fd"/><path d="M7.5 12h9M7.5 15.5h6.5" stroke="#e0f2fe" stroke-width="1.6" stroke-linecap="round"/>`,
-      arrowRight: `<path d="M4.5 12h13" stroke="url(#${p}a)" stroke-width="3" stroke-linecap="round"/><path d="M12.5 6.5 19 12l-6.5 5.5" stroke="url(#${p}b)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
-      arrowLeft: `<path d="M19.5 12h-13" stroke="url(#${p}a)" stroke-width="3" stroke-linecap="round"/><path d="M11.5 6.5 5 12l6.5 5.5" stroke="url(#${p}b)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
-      ext: `<path d="M18 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4.5" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 4h6v6" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.5 13.5 20 4" stroke="url(#${p}a)" stroke-width="2.4" stroke-linecap="round"/>`,
-      bolt: `<g class="si-pulse"><path d="M13.2 2.4 4.2 13.4h7.4L10.4 21.6 19.8 10.6h-7.4l.8-8.2Z" fill="url(#${p}a)" stroke="#fef08a" stroke-width="0.7" stroke-linejoin="round"/><path d="M12.6 4.4 6.5 12.2h4.8l1.3-7.8Z" fill="#ffffff" fill-opacity="0.45"/></g>`,
-      menu: `<rect x="3.5" y="5" width="17" height="3" rx="1.5" fill="url(#${p}a)"/><rect x="3.5" y="10.5" width="17" height="3" rx="1.5" fill="url(#${p}b)"/><rect x="3.5" y="16" width="17" height="3" rx="1.5" fill="#38bdf8"/>`,
-      grid: `<rect x="3.5" y="3.5" width="7.2" height="7.2" rx="1.8" fill="url(#${p}a)"/><rect x="13.3" y="3.5" width="7.2" height="7.2" rx="1.8" fill="url(#${p}b)"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="1.8" fill="#8b5cf6"/><rect x="13.3" y="13.3" width="7.2" height="7.2" rx="1.8" fill="#10b981"/>`,
-      table: `<rect x="3" y="3.8" width="18" height="16.4" rx="2.6" fill="#1e293b" stroke="url(#${p}a)" stroke-width="1.5"/><rect x="3.8" y="4.6" width="16.4" height="4.2" rx="1.8" fill="url(#${p}a)"/><path d="M4 13.6h16M9.6 8.8v10.6" stroke="#38bdf8" stroke-width="1.5"/>`,
-      sort: `<path d="M8.5 5v14M8.5 5 5.2 8.3M8.5 5l3.3 3.3" stroke="url(#${p}a)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 19V5M15.5 19l-3.3-3.3M15.5 19l3.3-3.3" stroke="url(#${p}b)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-      up: `<path d="M12 19V6.5" stroke="url(#${p}a)" stroke-width="2.8" stroke-linecap="round"/><path d="M6.5 11.5 12 6l5.5 5.5" stroke="url(#${p}b)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-      gamepad: `<rect x="2.8" y="7" width="18.4" height="10.6" rx="5" fill="url(#${p}a)"/><rect x="4.5" y="8" width="15" height="3" rx="1.5" fill="#ddd6fe" fill-opacity="0.28"/><path d="M7.6 10.2v4.2M5.5 12.3h4.2" stroke="#f8fafc" stroke-width="1.9" stroke-linecap="round"/><circle cx="15.4" cy="10.8" r="1.2" fill="#34d399"/><circle cx="17.8" cy="12.3" r="1.2" fill="#fb7185"/><circle cx="15.4" cy="13.8" r="1.2" fill="#38bdf8"/><circle cx="13.1" cy="12.3" r="1.2" fill="#fbbf24"/>`,
-      globe: `<circle cx="12" cy="12" r="8.6" fill="url(#${p}a)"/><path d="M3.8 12h16.4M12 3.4c2.8 2.6 2.8 14.6 0 17.2M12 3.4c-2.8 2.6-2.8 14.6 0 17.2" stroke="#e0f2fe" stroke-width="1.35"/><path d="M5.2 7.8h13.6M5.2 16.2h13.6" stroke="#a7f3d0" stroke-width="1" stroke-opacity="0.8"/>`,
-      github: `<circle cx="12" cy="12" r="8.8" fill="url(#${p}a)"/><path d="M9.5 18.2v-2c-2.4.5-2.9-1.1-2.9-1.1-.4-1-.9-1.2-.9-1.2-.8-.5.1-.5.1-.5.8.1 1.3.9 1.3.9.7 1.3 1.9.9 2.4.7.1-.5.3-.9.5-1.1-1.9-.2-3.9-.9-3.9-4.1 0-.9.3-1.7.9-2.2-.1-.2-.4-1.1.1-2.2 0 0 .7-.2 2.3.9.7-.2 1.4-.3 2.1-.3s1.4.1 2.1.3c1.6-1.1 2.3-.9 2.3-.9.5 1.1.2 2 .1 2.2.5.6.9 1.3.9 2.2 0 3.2-2 3.9-3.9 4.1.3.3.5.8.5 1.6v2.4" fill="#f8fafc"/>`,
-      heart: `<path d="M12 20.2S4 15.2 4 9.2A4.6 4.6 0 0 1 12 6.1a4.6 4.6 0 0 1 8 3.1c0 6-8 11-8 11Z" fill="url(#${p}a)"/><ellipse cx="8.6" cy="8.8" rx="2" ry="1.3" transform="rotate(-25 8.6 8.8)" fill="#ffffff" fill-opacity="0.45"/>`,
-      check: `<circle cx="12" cy="12" r="8.8" fill="url(#${p}a)"/><path d="M8 12.2l2.8 2.8 5.4-5.6" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`,
-      plus: `<circle cx="12" cy="12" r="8.8" fill="url(#${p}a)"/><path d="M12 7.5v9M7.5 12h9" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>`,
-      refresh: `<g class="si-orbit"><path d="M5.5 11.4A6.6 6.6 0 0 1 17.5 8" stroke="url(#${p}a)" stroke-width="2.6" stroke-linecap="round"/><path d="M14.8 8h3.4V4.6" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M18.5 12.6A6.6 6.6 0 0 1 6.5 16" stroke="url(#${p}b)" stroke-width="2.6" stroke-linecap="round"/><path d="M9.2 16H5.8v3.4" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-      ps4: `<rect x="2.8" y="6.8" width="18.4" height="10.4" rx="2.4" fill="url(#${p}a)"/><path d="M2.8 11.2h18.4v1.8H2.8v-1.8Z" fill="#0f172a" fill-opacity="0.55"/><rect x="4.8" y="11.6" width="14.4" height="1" rx="0.5" fill="#38bdf8"/><path d="M9.5 10.1v4.4m0-4.4 2.4 1c.9.4.9 1.4 0 1.8l-1 .4" stroke="#ffffff" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M12.8 13.8c1.2-.5 2.4-.5 3.3-.2" stroke="#bae6fd" stroke-width="1.25" stroke-linecap="round"/>`,
-      winMin: `<rect x="5" y="10.8" width="14" height="2.6" rx="1.3" fill="url(#${p}a)"/>`,
-      winMax: `<rect x="5.2" y="5.2" width="13.6" height="13.6" rx="2.4" fill="#38bdf8" fill-opacity="0.18" stroke="url(#${p}a)" stroke-width="2.2"/>`,
-      winRestore: `<rect x="7.4" y="4.6" width="11.6" height="11.6" rx="2" fill="#8b5cf6" fill-opacity="0.14" stroke="#a78bfa" stroke-width="2"/><rect x="4.8" y="7.8" width="11.6" height="11.6" rx="2" fill="#38bdf8" fill-opacity="0.22" stroke="url(#${p}a)" stroke-width="2"/>`,
-      winClose: `<path d="M6.4 6.4 17.6 17.6" stroke="url(#${p}a)" stroke-width="2.7" stroke-linecap="round"/><path d="M17.6 6.4 6.4 17.6" stroke="url(#${p}b)" stroke-width="2.7" stroke-linecap="round"/>`,
-      copy: `<rect x="8.8" y="8.6" width="11.4" height="11.6" rx="2.4" fill="url(#${p}a)"/><rect x="4" y="4" width="11.2" height="11.4" rx="2.4" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="1.8"/><path d="M11.6 12.6h5.8M11.6 15.8h4.2" stroke="#e0f2fe" stroke-width="1.4" stroke-linecap="round"/>`,
-      paste: `<rect x="5" y="5.4" width="14" height="15" rx="2.4" fill="url(#${p}a)"/><rect x="8.4" y="3.2" width="7.2" height="3.8" rx="1.2" fill="#fde047"/><path d="M8.5 11.8h7M8.5 15.2h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`,
-      hotkeys: `<rect x="2.6" y="5.2" width="18.8" height="13.6" rx="2.8" fill="url(#${p}a)"/><rect x="5.4" y="8.2" width="2.2" height="2" rx="0.5" fill="#e0e7ff"/><rect x="8.8" y="8.2" width="2.2" height="2" rx="0.5" fill="#e0e7ff"/><rect x="12.2" y="8.2" width="2.2" height="2" rx="0.5" fill="#e0e7ff"/><rect x="15.6" y="8.2" width="2.8" height="2" rx="0.5" fill="#fde047"/><rect x="6.6" y="13.2" width="10.8" height="2.2" rx="0.9" fill="#38bdf8"/>`,
-      fullscreen: `<path d="M8.5 4H5a1.5 1.5 0 0 0-1.5 1.5v3.5M20.5 9V5.5A1.5 1.5 0 0 0 19 4h-3.5M3.5 15v3.5A1.5 1.5 0 0 0 5 20h3.5M15.5 20H19a1.5 1.5 0 0 0 1.5-1.5V15" stroke="url(#${p}a)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="8.2" y="8.2" width="7.6" height="7.6" rx="1.5" fill="#22d3ee" fill-opacity="0.28" stroke="#34d399" stroke-width="1.2"/>`,
-      layout: `<rect x="3" y="3.8" width="18" height="16.4" rx="2.6" fill="#1e293b" stroke="url(#${p}a)" stroke-width="1.5"/><rect x="4" y="4.8" width="5.4" height="14.4" rx="1.6" fill="url(#${p}a)"/><rect x="10.6" y="4.8" width="9.4" height="6.6" rx="1.4" fill="#38bdf8" fill-opacity="0.55"/><rect x="10.6" y="12.6" width="9.4" height="6.6" rx="1.4" fill="#a855f7" fill-opacity="0.45"/>`,
-      pkg: `<path d="M12 3 20 7.4v9.2L12 21l-8-4.4V7.4L12 3Z" fill="url(#${p}a)"/><path d="M12 3 20 7.4l-8 4.4-8-4.4L12 3Z" fill="#ddd6fe" fill-opacity="0.55"/><path d="M12 11.8V21l8-4.4V7.4l-8 4.4Z" fill="#0ea5e9" fill-opacity="0.45"/><path d="M4 12.2l8 4.4 8-4.4" stroke="#34d399" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`,
-      book: `<path d="M4.2 6.8C7 5.8 9.6 6.2 12 7.6v11.2c-2.4-1.4-5-1.8-7.8-.8V6.8Z" fill="url(#${p}a)"/><path d="M19.8 6.8c-2.8-1-5.4-.6-7.8.8v11.2c2.4-1.4 5-1.8 7.8-.8V6.8Z" fill="#f1f5f9"/><path d="M12 7.6v11.2" stroke="#fbbf24" stroke-width="1.6"/>`,
-      send: `<path d="M4.2 5.4 20 12 4.2 18.6l2.6-6.6-2.6-6.6Z" fill="url(#${p}a)"/><path d="M6.8 12H19" stroke="#e0f2fe" stroke-width="1.6" stroke-linecap="round"/>`,
-      stats: `<rect x="4" y="13" width="4" height="7" rx="1.2" fill="#38bdf8"/><rect x="10" y="6" width="4" height="14" rx="1.2" fill="url(#${p}a)"/><rect x="16" y="9.5" width="4" height="10.5" rx="1.2" fill="#a855f7"/>`,
-      upload: `<path d="M12 16.5V7m0 0-3.8 3.8M12 7l3.8 3.8" stroke="url(#${p}a)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 18.2h14" stroke="url(#${p}b)" stroke-width="2.4" stroke-linecap="round"/>`
-    };
-    return m[key] || "";
-  }
-
-  /* 5 RESTORED STORM MONOLITH PACKS (studio_3d default; prism_* / sovereign_3d normalized to studio_3d) */
-  const APPROVED_PACK_IDS = [
-    "minimal",
-    "studio_3d",
-    "neo_enamel",
-    "vector_ink",
-    "duotone_pro"
-  ];
-
-  function normalizePackId(packId) {
-    const raw = String(packId || "studio_3d");
-    return APPROVED_PACK_IDS.indexOf(raw) >= 0 ? raw : "studio_3d";
-  }
-
-  function coreStudio3D(key) {
-    const m = {
-    home: `<g class="si-flap"><path d="M4.5 11.2 12 5l7.5 6.2V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20v-8.8Z" fill="#2563eb"/><path d="M12 5l7.5 6.2V20a1.5 1.5 0 0 1-1.5 1.5H12V5Z" fill="#1d4ed8"/><path d="M16 4.5h2.6v4.4L16 6.8V4.5Z" fill="#f97316"/><path d="M2.2 11.4 12 3.2l9.8 8.2-1.5 1.8L12 6.3 3.7 13.2l-1.5-1.8Z" fill="#f59e0b"/><path d="M12 3.2l9.8 8.2-1.5 1.8L12 6.3V3.2Z" fill="#ea580c"/><path d="M9.3 14.5a2.7 2.7 0 0 1 5.4 0v7H9.3v-7Z" fill="#fbbf24"/><path d="M12 11.8a2.7 2.7 0 0 1 2.7 2.7v7H12v-9.7Z" fill="#d97706"/><circle cx="12" cy="9.4" r="1.7" fill="#bae6fd" stroke="#ffffff" stroke-width="0.9"/><circle cx="13.4" cy="17.6" r="0.7" fill="#ffffff"/></g>`,
-    folder: `<g transform="translate(0,-0.5)"><g class="si-flap"><path d="M2.5 6.5A2 2 0 0 1 4.5 4.5h4.8l2.2 2.2h8a2 2 0 0 1 2 2v9.8a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-12Z" fill="#d97706"/><rect x="5" y="7.5" width="14" height="5.5" rx="1.2" fill="#f8fafc"/><path d="M7.2 9.2h6.8M7.2 11h4.6" stroke="#38bdf8" stroke-width="1.2" stroke-linecap="round"/><path d="M2.5 10.2h19v8.3a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-8.3Z" fill="#f59e0b"/><path d="M2.5 10.2h19v2.2h-19v-2.2Z" fill="#fde68a" fill-opacity="0.55"/><rect x="8.8" y="13.8" width="6.4" height="2.4" rx="1.2" fill="#2563eb"/><rect x="9.6" y="14.4" width="4.8" height="0.9" rx="0.45" fill="#93c5fd"/></g></g>`,
-    layers: `<g transform="translate(0,1.1)"><g class="si-flap"><path d="m12 13.8 9.2-4.6v2.2L12 16l-9.2-4.6V9.2l9.2 4.6Z" fill="#0d9488"/><path d="m12 17.8 9.2-4.6v2.2L12 20l-9.2-4.6v-2.2l9.2 4.6Z" fill="#10b981"/><path d="m12 10.4 9.2-4.5L12 1.8 2.8 5.9 12 10.4Z" fill="#8b5cf6"/><path d="m12 10.4 9.2-4.5L12 1.8v8.6Z" fill="#6d28d9"/><path d="m12 14.4 9.2-4.5-2.6-1.3L12 11.9 5.4 8.6 2.8 9.9 12 14.4Z" fill="#38bdf8"/><path d="m12 14.4 9.2-4.5-2.6-1.3L12 11.9v2.5Z" fill="#0284c7"/><path d="m7.2 5.9 4.8-2.2 4.8 2.2-4.8 2.2-4.8-2.2Z" fill="#ddd6fe" fill-opacity="0.55"/></g></g>`,
-    chart: `<g class="si-sheen"><rect x="2.5" y="3.5" width="19" height="17" rx="3.2" fill="#1e293b"/><rect x="3.5" y="4.5" width="17" height="15" rx="2.4" fill="#0f172a"/><path d="M5 16.5h14M5 12h14M5 7.5h14" stroke="#334155" stroke-width="0.9"/><rect x="5.5" y="12.5" width="2.8" height="5.5" rx="0.9" fill="#38bdf8"/><rect x="9.6" y="9.2" width="2.8" height="8.8" rx="0.9" fill="#f59e0b"/><rect x="13.7" y="10.8" width="2.8" height="7.2" rx="0.9" fill="#a855f7"/><rect x="17.2" y="6.8" width="2.2" height="11.2" rx="0.9" fill="#10b981"/><path d="M5.5 11.8 10.4 7.8l4 2.4 4.2-4.2" stroke="#fb7185" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="18.6" cy="6" r="1.8" fill="#fbbf24" stroke="#ffffff" stroke-width="0.9"/></g>`,
-    shield: `<g class="si-sheen"><path d="M12 2.4 4.2 5.6v5.8c0 5.1 3.3 9.2 7.8 10.6 4.5-1.4 7.8-5.5 7.8-10.6V5.6L12 2.4Z" fill="#059669"/><path d="M12 2.4v19.6c4.5-1.4 7.8-5.5 7.8-10.6V5.6L12 2.4Z" fill="#047857"/><path d="M12 4.1 5.8 6.6v4.6c0 4 2.5 7.3 6.2 8.6 3.7-1.3 6.2-4.6 6.2-8.6V6.6L12 4.1Z" fill="#10b981"/><path d="M12 4.1v15.7c3.7-1.3 6.2-4.6 6.2-8.6V6.6L12 4.1Z" fill="#0d9488"/><path d="M12 2.4 4.2 5.6v1.6L12 4.1l7.8 3.1V5.6L12 2.4Z" fill="#fbbf24"/><path d="m8.4 12.1 2.5 2.5 5-5.2" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></g>`,
-    settings: `<g class="si-spin"><path d="M10.65,5.95 L10.83,3.68 L13.17,3.68 L13.35,5.95 L15.32,6.76 L17.05,5.29 L18.71,6.95 L17.24,8.68 L18.05,10.65 L20.32,10.83 L20.32,13.17 L18.05,13.35 L17.24,15.32 L18.71,17.05 L17.05,18.71 L15.32,17.24 L13.35,18.05 L13.17,20.32 L10.83,20.32 L10.65,18.05 L8.68,17.24 L6.95,18.71 L5.29,17.05 L6.76,15.32 L5.95,13.35 L3.68,13.17 L3.68,10.83 L5.95,10.65 L6.76,8.68 L5.29,6.95 L6.95,5.29 L8.68,6.76 Z" fill="#4f46e5"/><circle cx="12" cy="12" r="5.6" fill="#818cf8"/><circle cx="12" cy="12" r="3.8" fill="#f59e0b"/><circle cx="12" cy="12" r="2.1" fill="#ffffff"/><circle cx="12" cy="12" r="1" fill="#ef4444"/></g>`,
-    search: `<g transform="translate(-0.1,-1.2)"><g class="si-zoom"><path d="m14.8 14.8 6.4 6.4-2.2 2.2-6.4-6.4 2.2-2.2Z" fill="#ea580c"/><path d="m16.6 16.6 4.6 4.6-1.1 1.1-4.6-4.6 1.1-1.1Z" fill="#fbbf24"/><circle cx="10.4" cy="10.4" r="7.4" fill="#2563eb"/><circle cx="10.4" cy="10.4" r="5.4" fill="#38bdf8"/><circle cx="10.4" cy="10.4" r="4.2" fill="#e0f2fe"/><path d="M7.6 8.2a3.6 3.6 0 0 1 4.6-1.1" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/></g></g>`,
-    play: `<g class="si-nudge"><rect x="2.5" y="3.5" width="19" height="17" rx="4.5" fill="#db2777"/><path d="M12 3.5h5A4.5 4.5 0 0 1 21.5 8v8a4.5 4.5 0 0 1-4.5 4.5h-5v-17Z" fill="#be185d"/><path d="M4.5 7.5A2.5 2.5 0 0 1 7 5h10a2.5 2.5 0 0 1 2.5 2.5v2H4.5v-2Z" fill="#fbcfe8" fill-opacity="0.32"/><path d="M9.4 7.8 17.2 12 9.4 16.2V7.8Z" fill="#fde047"/><path d="M9.4 7.8 17.2 12H9.4V7.8Z" fill="#ffffff" fill-opacity="0.72"/></g>`,
-    cloud: `<g transform="translate(0.5,-0.25)"><g class="si-dip"><path d="M6.8 17.5H5.8a4.3 4.3 0 0 1-.4-8.6 5.8 5.8 0 0 1 11.4-1.2 4 4 0 0 1 1.8 7.8H17" fill="#0284c7"/><path d="M6.8 16.3H6a3.6 3.6 0 0 1-.3-7.2 5 5 0 0 1 9.9-1 3.3 3.3 0 0 1 1.5 6.4" fill="#38bdf8"/><circle cx="12" cy="16.2" r="5" fill="#10b981" stroke="#ffffff" stroke-width="1.1"/><path d="M12 13.4v5.2m0 0-2.1-2.1M12 18.6l2.1-2.1" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></g></g>`,
-    cpu: `<g class="si-pulse"><path d="M8.5 2.5v3.2M12 2.5v3.2M15.5 2.5v3.2M8.5 18.3v3.2M12 18.3v3.2M15.5 18.3v3.2M2.5 8.5h3.2M2.5 12h3.2M2.5 15.5h3.2M18.3 8.5h3.2M18.3 12h3.2M18.3 15.5h3.2" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/><rect x="5.4" y="5.4" width="13.2" height="13.2" rx="2.6" fill="#1e293b" stroke="#38bdf8" stroke-width="1.3"/><rect x="7.8" y="7.8" width="8.4" height="8.4" rx="1.6" fill="#84cc16"/><rect x="9.6" y="9.6" width="4.8" height="4.8" rx="0.9" fill="#0ea5e9"/><circle cx="12" cy="12" r="1.2" fill="#fde047"/></g>`,
-    lock: `<g transform="translate(0,-0.4)"><g class="si-shackle"><path d="M7.8 10.5V7.8a4.2 4.2 0 1 1 8.4 0v2.7" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/><rect x="4.5" y="10" width="15" height="11.2" rx="2.8" fill="#2563eb"/><path d="M12 10h4.7a2.8 2.8 0 0 1 2.8 2.8v5.6a2.8 2.8 0 0 1-2.8 2.8H12V10Z" fill="#1d4ed8"/><rect x="4.5" y="10" width="15" height="2.4" rx="1.2" fill="#93c5fd" fill-opacity="0.45"/><circle cx="12" cy="14.8" r="1.8" fill="#fde047"/><path d="M12 16v2.4" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></g></g>`,
-    palette: `<g transform="translate(-0.25,1.35)"><g class="si-sheen"><path d="M12 2.8a9.2 9.2 0 1 0 0 18.4h1.6a2.2 2.2 0 0 0 0-4.4h-.8a1.7 1.7 0 0 1 0-3.4h2.5a5.8 5.8 0 0 0 5.9-5.8A4.8 4.8 0 0 0 12 2.8Z" fill="#f59e0b"/><path d="M12 2.8a9.2 9.2 0 0 0-8.6 6h17.5a5.4 5.4 0 0 0-8.9-6Z" fill="#fde68a" fill-opacity="0.42"/><circle cx="7.6" cy="11.2" r="1.8" fill="#ef4444" stroke="#ffffff" stroke-width="0.7"/><circle cx="10.4" cy="7.2" r="1.8" fill="#3b82f6" stroke="#ffffff" stroke-width="0.7"/><circle cx="15.2" cy="7.6" r="1.8" fill="#10b981" stroke="#ffffff" stroke-width="0.7"/><circle cx="8.2" cy="15.6" r="1.6" fill="#a855f7" stroke="#ffffff" stroke-width="0.7"/></g></g>`
-    };
-    return m[key] || "";
-  }
-
-  function coreNeoEnamel(key, pal) {
-    const m = {
-    home: `<path d="M6 12.2 12 7l6 5.2v6.3h-4.2v-4h-3.6v4H6v-6.3Z" fill="#ffffff"/><path d="M5 12.2 12 6.2l7 6" stroke="${pal.a}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    folder: `<path d="M5.5 8.5A1.5 1.5 0 0 1 7 7h3.5l1.5 1.6H17a1.5 1.5 0 0 1 1.5 1.5v6.4A1.5 1.5 0 0 1 17 18H7a1.5 1.5 0 0 1-1.5-1.5v-8Z" fill="#ffffff"/><rect x="8" y="12.2" width="8" height="2" rx="1" fill="${pal.a}"/>`,
-    layers: `<path d="m12 6.2 6.8 3.4L12 13 5.2 9.6 12 6.2Z" fill="#ffffff"/><path d="m5.6 12.8 6.4 3.2 6.4-3.2M5.6 15.8 12 19l6.4-3.2" stroke="${pal.a}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    chart: `<rect x="6" y="12.8" width="2.6" height="5.2" rx="0.9" fill="#ffffff"/><rect x="10.7" y="9.2" width="2.6" height="8.8" rx="0.9" fill="${pal.a}"/><rect x="15.4" y="6.8" width="2.6" height="11.2" rx="0.9" fill="#ffffff"/>`,
-    shield: `<path d="M12 5.6 6.8 7.8v4.2c0 3.4 2.2 6.1 5.2 7.1 3-1 5.2-3.7 5.2-7.1V7.8L12 5.6Z" fill="#ffffff"/><path d="m9.4 12.1 1.8 1.8 3.6-3.7" stroke="${pal.dark}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    settings: `<circle cx="12" cy="12" r="4.8" stroke="#ffffff" stroke-width="2.4" stroke-dasharray="3.2 2"/><circle cx="12" cy="12" r="2.2" fill="${pal.a}"/>`,
-    search: `<circle cx="10.8" cy="10.8" r="4.6" fill="#ffffff" fill-opacity="0.25" stroke="#ffffff" stroke-width="2.1"/><path d="m14.5 14.5 3.6 3.6" stroke="${pal.a}" stroke-width="2.4" stroke-linecap="round"/>`,
-    play: `<path d="M9 7.2 17.5 12 9 16.8V7.2Z" fill="#ffffff"/><circle cx="16.5" cy="7.2" r="1.4" fill="${pal.a}"/>`,
-    cloud: `<path d="M8 15.5H7.2a3 3 0 0 1-.3-6 4.2 4.2 0 0 1 8.2-.9 2.9 2.9 0 0 1 1.3 5.6" fill="#ffffff"/><path d="M12 11.8v6m0 0-2-2m2 2 2-2" stroke="${pal.a}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cpu: `<rect x="7.5" y="7.5" width="9" height="9" rx="1.8" fill="#ffffff"/><rect x="10" y="10" width="4" height="4" rx="0.8" fill="${pal.a}"/><path d="M10 5v2.2M14 5v2.2M10 16.8V19M14 16.8V19M5 10h2.2M5 14h2.2M16.8 10H19M16.8 14H19" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`,
-    lock: `<path d="M9 11V8.8a3 3 0 1 1 6 0V11" stroke="${pal.a}" stroke-width="2.1" stroke-linecap="round"/><rect x="6.8" y="10.8" width="10.4" height="7.6" rx="2" fill="#ffffff"/><circle cx="12" cy="14.5" r="1.3" fill="${pal.dark}"/>`,
-    palette: `<path d="M12 6a6 6 0 1 0 0 12h1a1.5 1.5 0 0 0 0-3h-.5a1.2 1.2 0 0 1 0-2.4H14a4 4 0 0 0 4-4A3.4 3.4 0 0 0 12 6Z" fill="#ffffff"/><circle cx="9.2" cy="11.2" r="1.1" fill="${pal.bg}"/><circle cx="11.4" cy="8.6" r="1.1" fill="${pal.a}"/><circle cx="14.5" cy="9.2" r="1.1" fill="#10b981"/>`
-    };
-    return m[key] || "";
-  }
-
-  function coreVectorInk(key) {
-    const ink = "#0f172a";
-    const m = {
-    home: `<path d="M4.5 11 12 4.5 19.5 11v9.5h-15V11Z" fill="#60a5fa" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M2.5 11.5 12 3.2l9.5 8.3" stroke="#f97316" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 11.5 12 3.2l9.5 8.3" stroke="${ink}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/><rect x="9.5" y="13.5" width="5" height="7" rx="1" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/><circle cx="12" cy="9.5" r="1.8" fill="#fef08a" stroke="${ink}" stroke-width="1.2"/>`,
-    folder: `<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-12Z" fill="#fbbf24" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><rect x="6" y="7.8" width="12" height="4.2" rx="1" fill="#ffffff" stroke="${ink}" stroke-width="1.2"/><path d="M3 10.5h18v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-8Z" fill="#fb923c" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="15" r="1.4" fill="#38bdf8" stroke="${ink}" stroke-width="1.1"/><path d="M11.5 15h6" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/>`,
-    layers: `<path d="m12 14.5 9-4.5-9-4.5-9 4.5 9 4.5Z" fill="#34d399" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="m12 19 9-4.5-9-4.5-9 4.5 9 4.5Z" fill="#38bdf8" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><path d="m12 11 9-4.5L12 2 3 6.5 12 11Z" fill="#c084fc" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="6.5" r="1.5" fill="#fde047" stroke="${ink}" stroke-width="1"/>`,
-    chart: `<rect x="3" y="4" width="18" height="16" rx="2.6" fill="#f8fafc" stroke="${ink}" stroke-width="1.5"/><rect x="5.5" y="12.5" width="3" height="5.5" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><rect x="10.5" y="9" width="3" height="9" fill="#fbbf24" stroke="${ink}" stroke-width="1.2"/><rect x="15.5" y="6.5" width="3" height="11.5" fill="#34d399" stroke="${ink}" stroke-width="1.2"/><path d="M5.5 10.5 11.5 6.5l5.5 2" stroke="#f43f5e" stroke-width="1.8" stroke-linecap="round"/>`,
-    shield: `<path d="M12 2.8 4.5 6v5.5c0 4.8 3.2 8.7 7.5 10 4.3-1.3 7.5-5.2 7.5-10V6L12 2.8Z" fill="#34d399" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 2.8v18.7c4.3-1.3 7.5-5.2 7.5-10V6L12 2.8Z" fill="#10b981" stroke="${ink}" stroke-width="1.2" stroke-linejoin="round"/><path d="m8.5 12 2.4 2.4 4.8-5" stroke="#fde047" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-    settings: `<circle cx="12" cy="12" r="8.2" fill="#818cf8" stroke="${ink}" stroke-width="1.5"/><circle cx="12" cy="12" r="4.6" fill="#fbbf24" stroke="${ink}" stroke-width="1.4"/><circle cx="12" cy="12" r="1.8" fill="#ffffff" stroke="${ink}" stroke-width="1.2"/><circle cx="12" cy="5.5" r="1.2" fill="#34d399"/><circle cx="18.5" cy="12" r="1.2" fill="#f43f5e"/><circle cx="12" cy="18.5" r="1.2" fill="#38bdf8"/><circle cx="5.5" cy="12" r="1.2" fill="#fde047"/>`,
-    search: `<path d="m15 15 5.8 5.8-2 2-5.8-5.8 2-2Z" fill="#fb923c" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/><circle cx="10.5" cy="10.5" r="7" fill="#38bdf8" stroke="${ink}" stroke-width="1.5"/><circle cx="10.5" cy="10.5" r="4.5" fill="#e0f2fe" stroke="${ink}" stroke-width="1.2"/><circle cx="8.8" cy="8.8" r="1.2" fill="#ffffff"/>`,
-    play: `<circle cx="12" cy="12" r="9" fill="#f472b6" stroke="${ink}" stroke-width="1.5"/><path d="M9.5 7.5 17 12l-7.5 4.5v-9Z" fill="#fde047" stroke="${ink}" stroke-width="1.4" stroke-linejoin="round"/>`,
-    cloud: `<path d="M6.8 16.5H5.8a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.6-1.1 3.7 3.7 0 0 1 1.7 7.1H17" fill="#38bdf8" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="12" cy="16.2" r="4.5" fill="#34d399" stroke="${ink}" stroke-width="1.4"/><path d="M12 13.8v4.6m0 0-1.9-1.9M12 18.4l1.9-1.9" stroke="${ink}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cpu: `<path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/><rect x="5.5" y="5.5" width="13" height="13" rx="2.2" fill="#a3e635" stroke="${ink}" stroke-width="1.5"/><rect x="8.8" y="8.8" width="6.4" height="6.4" rx="1" fill="#38bdf8" stroke="${ink}" stroke-width="1.3"/><circle cx="12" cy="12" r="1.3" fill="#fde047"/>`,
-    lock: `<path d="M8 10.5V7.8a4 4 0 1 1 8 0v2.7" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round"/><rect x="4.5" y="10" width="15" height="11" rx="2.5" fill="#fbbf24" stroke="${ink}" stroke-width="1.5"/><rect x="7" y="12.5" width="10" height="6" rx="1.2" fill="#38bdf8" stroke="${ink}" stroke-width="1.2"/><circle cx="12" cy="15.5" r="1.4" fill="${ink}"/>`,
-    palette: `<path d="M12 3a9 9 0 1 0 0 18h1.5a2.1 2.1 0 0 0 0-4.2h-.7a1.6 1.6 0 0 1 0-3.2H15a5.6 5.6 0 0 0 5.6-5.6A4.5 4.5 0 0 0 12 3Z" fill="#fde68a" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="7.8" cy="11" r="1.7" fill="#ef4444" stroke="${ink}" stroke-width="1.1"/><circle cx="10.8" cy="7.2" r="1.7" fill="#3b82f6" stroke="${ink}" stroke-width="1.1"/><circle cx="15.2" cy="7.8" r="1.7" fill="#10b981" stroke="${ink}" stroke-width="1.1"/><circle cx="8.5" cy="15.4" r="1.5" fill="#a855f7" stroke="${ink}" stroke-width="1.1"/>`
-    };
-    return m[key] || "";
-  }
-
-  function progMinimal(key, col) {
-    const m = {
-    home: `<path d="M4 11 12 4.5 20 11v8.5h-5.5v-5h-5v5H4V11Z" fill="${col}"/>`,
-    folder: `<path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.5l2 2H19A1.5 1.5 0 0 1 20.5 9v9A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7Z" fill="${col}"/>`,
-    layers: `<path d="m12 3.5 9 4.8-9 4.8-9-4.8 9-4.8Z" fill="${col}"/><path d="m3 12.6 9 4.8 9-4.8M3 16.4l9 4.8 9-4.8" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
-    chart: `<rect x="3" y="4.5" width="18" height="15" rx="3" fill="${col}"/><path d="M6.5 14h2.5l2-5 2.5 7 1.8-3.6H17.5" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`,
-    shield: `<path d="M12 3 5 6v5.5c0 4.6 3 8.2 7 9.5 4-1.3 7-4.9 7-9.5V6l-7-3Z" fill="${col}"/><path d="m9 12 2.2 2.2 4.2-4.4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    settings: `<path d="M4 7.5h16M4 12h16M4 16.5h16" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/><circle cx="9" cy="7.5" r="2.4" fill="${col}"/><circle cx="15.5" cy="12" r="2.4" fill="${col}"/><circle cx="10.5" cy="16.5" r="2.4" fill="${col}"/>`,
-    search: `<circle cx="10.5" cy="10.5" r="6.5" fill="${col}"/><path d="m15.5 15.5 4.5 4.5" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    play: `<path d="M7 5.2 19 12 7 18.8V5.2Z" fill="${col}"/>`,
-    cloud: `<path d="M7 16.5H6a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.6-1.1A3.7 3.7 0 0 1 17.5 16H16" fill="${col}"/><path d="M12 11v8.5m0 0-3-3m3 3 3-3" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    cpu: `<rect x="6" y="6" width="12" height="12" rx="2.4" fill="${col}"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="#ffffff"/>`,
-    lock: `<path d="M8 10.5V7.8a4 4 0 1 1 8 0v2.7" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><rect x="5" y="10" width="14" height="10.5" rx="2.5" fill="${col}"/>`,
-    palette: `<path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.4a2.1 2.1 0 0 0 0-4.2h-.7a1.6 1.6 0 0 1 0-3.2H15a5.5 5.5 0 0 0 5.5-5.5A4.1 4.1 0 0 0 12 3.5Z" fill="${col}"/>`,
-    torrent: `<path d="M12 4a8 8 0 1 1-6.9 4" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><path d="M5 4.8v3.6h3.6" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5v7.5m0 0-3-3m3 3 3-3" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    reader: `<path d="M4 7c2.8-1 5.6-.6 8 .8v11c-2.4-1.4-5.2-1.8-8-.8V7Zm16 0c-2.8-1-5.6-.6-8 .8v11c2.4-1.4 5.2-1.8 8-.8V7Z" fill="${col}"/>`,
-    launcher: `<path d="M15 4c3 0 5 1 5 5-1.5 3-4 5.5-7 7L8 11c1.5-3 4-5.5 7-7Z" fill="${col}"/><path d="M7.5 16.5c-2 .4-2.8 1.4-3 3.2 1.8-.2 2.8-1 3.2-3l-.2-.2Z" fill="${col}"/>`,
-    music: `<path d="M5 13.5V11a7 7 0 0 1 14 0v2.5" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/><rect x="4" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${col}"/><rect x="16.5" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${col}"/><rect x="9.5" y="12" width="1.8" height="6" rx="0.9" fill="${col}"/><rect x="12.7" y="10" width="1.8" height="8" rx="0.9" fill="${col}"/>`,
-    tags: `<path d="M4.5 11.4 11.4 4.5H19v7.6l-6.9 6.9a1.5 1.5 0 0 1-2.1 0l-5.5-5.5a1.5 1.5 0 0 1 0-2.1Z" fill="${col}"/><circle cx="15.3" cy="8.7" r="1.5" fill="#ffffff"/>`,
-    remote: `<rect x="3.5" y="5.5" width="13.5" height="9.5" rx="1.8" fill="${col}"/><rect x="14.2" y="10" width="6.2" height="9" rx="1.2" fill="${col}" stroke="#0f172a" stroke-width="1"/>`,
-    archive: `<rect x="4" y="8.5" width="16" height="11" rx="2" fill="${col}"/><rect x="3" y="4.5" width="18" height="4" rx="1.2" fill="${col}"/><rect x="10.5" y="5" width="3" height="14" fill="#ffffff" fill-opacity="0.6"/>`,
-    installer: `<path d="M12 3.5 19.5 7.8v8.4L12 20.5 4.5 16.2V7.8L12 3.5Z" fill="${col}"/><path d="M12 8.2v6.6m0 0-2.6-2.6m2.6 2.6 2.6-2.6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    emulator: `<rect x="3" y="7.5" width="18" height="10" rx="4.5" fill="${col}"/><path d="M7.8 10.6v3.8M5.9 12.5h3.8" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="15.4" cy="11.2" r="1" fill="#ffffff"/><circle cx="17.2" cy="13.6" r="1" fill="#ffffff"/>`,
-    vpn: `<circle cx="12" cy="12" r="7.5" fill="${col}"/><path d="M5 12h14M12 4.5c2.2 2 2.2 13 0 15M12 4.5c-2.2 2-2.2 13 0 15" stroke="#ffffff" stroke-width="1.4"/>`,
-    minerva: `<path d="M12 3.2 4.8 6.2v5.4c0 4.6 3.1 8.3 7.2 9.6 4.1-1.3 7.2-5 7.2-9.6V6.2L12 3.2Z" fill="${col}"/><path d="M13 6.8 8.6 13h3.2l-1 4.6L15.4 11h-3.2l.8-4.2Z" fill="#ffffff"/>`,
-    keys: `<circle cx="8" cy="12" r="4" fill="${col}"/><circle cx="8" cy="12" r="1.4" fill="#ffffff"/><path d="M12 12h8.2M16.5 12v3M19 12v2.2" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/>`,
-    terminal: `<rect x="3" y="4.8" width="18" height="14.4" rx="2.4" fill="${col}"/><path d="m7 9.4 3 2.6-3 2.6M12.2 14.6h4.8" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`,
-    database: `<ellipse cx="12" cy="7" rx="7" ry="2.8" fill="${col}"/><path d="M5 7v10c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V7" fill="${col}"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8" stroke="#ffffff" stroke-width="1.3"/>`,
-    legal: `<path d="M12 4.5v14.2M8 19h8M5.2 8h13.6" stroke="${col}" stroke-width="2" stroke-linecap="round"/><path d="M6 8 4 13h4L6 8Zm12 0-2 5h4l-2-5Z" fill="${col}"/>`,
-    bell: `<path d="M12 4a5 5 0 0 0-5 5v3.6L5 15.8h14l-2-3.2V9a5 5 0 0 0-5-5Z" fill="${col}"/><circle cx="12" cy="18.2" r="1.9" fill="${col}"/>`,
-    trash: `<path d="M5.5 7h13M9.2 7V5h5.6v2" stroke="${col}" stroke-width="2" stroke-linecap="round"/><path d="M7 8.4h10l-.9 10.8a1.5 1.5 0 0 1-1.5 1.3H9.4a1.5 1.5 0 0 1-1.5-1.3L7 8.4Z" fill="${col}"/>`,
-    sync: `<path d="M6.8 9.6A5.6 5.6 0 0 1 16.8 9M14 9h3V6M17.2 14.4A5.6 5.6 0 0 1 7.2 15M10 15H7v3" stroke="${col}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-    download: `<path d="M12 4.5v10m0 0-3.6-3.6M12 14.5l3.6-3.6" stroke="${col}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`,
-    sparkles: `<path d="M12 3.8 13.8 9 19 10.8 13.8 12.6 12 17.8 10.2 12.6 5 10.8 10.2 9 12 3.8Z" fill="${col}"/><path d="M18.2 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="${col}"/>`,
-    };
-    return m[key] || m.home;
-  }
-
-  function progDuotone(key, col, acc) {
-    const m = {
-    home: `<path d="M4 10.5 12 4l8 6.5V19.5H4v-9Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M9.5 19.5v-5.5h5v5.5" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
-    folder: `<path d="M3.5 6.5h6l2 2h9v11h-17v-13Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    layers: `<path d="M12 4 3.5 8.5 12 13l8.5-4.5L12 4Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M3.5 13 12 17.5 20.5 13M3.5 17 12 21.5 20.5 17" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
-    chart: `<path d="M4 19.5h16M6.5 16v-4M12 16V7.5M17.5 16v-7" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.6" fill="${acc}"/>`,
-    shield: `<path d="M12 3.5 5 6.2v5.3c0 4.4 2.9 8 7 9.3 4.1-1.3 7-4.9 7-9.3V6.2L12 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="m9.2 12 2 2 3.8-4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    settings: `<circle cx="12" cy="12" r="3" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
-    search: `<circle cx="10.8" cy="10.8" r="6.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m15.8 15.8 4.4 4.4" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    play: `<path d="M7 5.5 18.5 12 7 18.5v-13Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    cloud: `<path d="M7 16.5H6a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.6-1.1 3.7 3.7 0 0 1 1.7 7.1" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M12 11.5v7.5m0 0-2.5-2.5M12 19l2.5-2.5" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    cpu: `<rect x="6" y="6" width="12" height="12" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="9.5" y="9.5" width="5" height="5" fill="${acc}"/>`,
-    lock: `<path d="M8 10.5V7.8a4 4 0 1 1 8 0v2.7" stroke="${acc}" stroke-width="1.75"/><rect x="5" y="10.5" width="14" height="10" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/>`,
-    palette: `<path d="M12 3.5a8.5 8.5 0 1 0 0 17h1.4a2.1 2.1 0 0 0 0-4.2h-.7a1.6 1.6 0 0 1 0-3.2H15a5.5 5.5 0 0 0 5.5-5.5A4.1 4.1 0 0 0 12 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/>`,
-    torrent: `<path d="M12 4a8 8 0 1 1-6.9 4" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M5 4.8v3.6h3.6" stroke="${acc}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5v7.5m0 0-3-3m3 3 3-3" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-    reader: `<path d="M4 7c2.8-1 5.6-.6 8 .8v11c-2.4-1.4-5.2-1.8-8-.8V7Zm16 0c-2.8-1-5.6-.6-8 .8v11c2.4-1.4 5.2-1.8 8-.8V7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/>`,
-    launcher: `<path d="M15 4c3 0 5 1 5 5-1.5 3-4 5.5-7 7L8 11c1.5-3 4-5.5 7-7Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M7.5 16.5c-2 .4-2.8 1.4-3 3.2 1.8-.2 2.8-1 3.2-3" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/>`,
-    music: `<path d="M5 13.5V11a7 7 0 0 1 14 0v2.5" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><rect x="4" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="16.5" y="12.5" width="3.5" height="6.5" rx="1.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M10.4 13v5M13.6 10.5v7.5" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    tags: `<path d="M4.5 11.4 11.4 4.5H19v7.6l-6.9 6.9a1.5 1.5 0 0 1-2.1 0l-5.5-5.5a1.5 1.5 0 0 1 0-2.1Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="15.3" cy="8.7" r="1.4" fill="${acc}"/>`,
-    remote: `<rect x="3.5" y="5.5" width="13.5" height="9.5" rx="1.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="14.2" y="10" width="6.2" height="9" rx="1.2" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.75"/>`,
-    archive: `<rect x="4" y="8.5" width="16" height="11" rx="2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><rect x="3" y="4.5" width="18" height="4" rx="1.2" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M12 5v14" stroke="${acc}" stroke-width="1.8"/>`,
-    installer: `<path d="M12 3.5 19.5 7.8v8.4L12 20.5 4.5 16.2V7.8L12 3.5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M12 8.2v6.6m0 0-2.6-2.6m2.6 2.6 2.6-2.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
-    emulator: `<rect x="3" y="7.5" width="18" height="10" rx="4.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M7.8 10.6v3.8M5.9 12.5h3.8" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><circle cx="15.4" cy="11.2" r="1.1" fill="${acc}"/><circle cx="17.2" cy="13.6" r="1.1" fill="${acc}"/>`,
-    vpn: `<circle cx="12" cy="12" r="7.5" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M5 12h14M12 4.5c2.2 2 2.2 13 0 15M12 4.5c-2.2 2-2.2 13 0 15" stroke="${acc}" stroke-width="1.5"/>`,
-    minerva: `<path d="M12 3.2 4.8 6.2v5.4c0 4.6 3.1 8.3 7.2 9.6 4.1-1.3 7.2-5 7.2-9.6V6.2L12 3.2Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M13 6.8 8.6 13h3.2l-1 4.6L15.4 11h-3.2l.8-4.2Z" stroke="${acc}" stroke-width="1.6" stroke-linejoin="round"/>`,
-    keys: `<circle cx="8" cy="12" r="4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M12 12h8.2M16.5 12v3M19 12v2.2" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    terminal: `<rect x="3" y="4.8" width="18" height="14.4" rx="2.4" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="m7 9.4 3 2.6-3 2.6" stroke="${col}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.2 14.6h4.8" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`,
-    database: `<ellipse cx="12" cy="7" rx="7" ry="2.8" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/><path d="M5 7v10c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V7" stroke="${col}" stroke-width="1.75"/><path d="M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8" stroke="${acc}" stroke-width="1.75"/>`,
-    legal: `<path d="M12 4.5v14.2M8 19h8M5.2 8h13.6" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/><path d="M6 8 4 13h4L6 8Zm12 0-2 5h4l-2-5Z" fill="${acc}" fill-opacity="0.22" stroke="${acc}" stroke-width="1.5" stroke-linejoin="round"/>`,
-    bell: `<path d="M12 4a5 5 0 0 0-5 5v3.6L5 15.8h14l-2-3.2V9a5 5 0 0 0-5-5Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><circle cx="12" cy="18.2" r="1.6" fill="${acc}"/>`,
-    trash: `<path d="M5.5 7h13M9.2 7V5h5.6v2" stroke="${acc}" stroke-width="1.75" stroke-linecap="round"/><path d="M7 8.4h10l-.9 10.8a1.5 1.5 0 0 1-1.5 1.3H9.4a1.5 1.5 0 0 1-1.5-1.3L7 8.4Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75"/>`,
-    sync: `<path d="M6.8 9.6A5.6 5.6 0 0 1 16.8 9M14 9h3V6" stroke="${col}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.2 14.4A5.6 5.6 0 0 1 7.2 15M10 15H7v3" stroke="${acc}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>`,
-    download: `<path d="M12 4.5v10m0 0-3.6-3.6M12 14.5l3.6-3.6" stroke="${acc}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 16.8v2a1.4 1.4 0 0 0 1.4 1.4h11.2a1.4 1.4 0 0 0 1.4-1.4v-2" stroke="${col}" stroke-width="1.75" stroke-linecap="round"/>`,
-    sparkles: `<path d="M12 3.8 13.8 9 19 10.8 13.8 12.6 12 17.8 10.2 12.6 5 10.8 10.2 9 12 3.8Z" fill="${acc}" fill-opacity="0.22" stroke="${col}" stroke-width="1.75" stroke-linejoin="round"/><path d="M18.2 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="${acc}"/>`,
-    };
-    return m[key] || m.home;
-  }
-
-  function renderPackShell(pack, p, key, c1, c2, c3, glyphInner, extraDefs, onAccent) {
-    const defs = extraDefs ? `<defs>${extraDefs}</defs>` : "";
-    if (pack === "minimal") {
-      if (onAccent) {
-        const rawMin = progMinimal(key, "__STORM_FG__");
-        return rawMin.replace(/#ffffff/gi, "#0f172a").replace(/__STORM_FG__/g, "#ffffff");
-      }
-      const col = MINIMAL_COLORS[key] || c1 || "#3b82f6";
-      return progMinimal(key, col);
-    }
-    if (pack === "duotone_pro") {
-      const col = onAccent ? "#ffffff" : "currentColor";
-      const acc = onAccent ? "#ffffff" : "var(--accent, " + (c1 || "#8b5cf6") + ")";
-      return progDuotone(key, col, acc);
-    }
-    if (pack === "neo_enamel") {
-      const pal = ENAMEL_PAL[key] || ENAMEL_PAL.home;
-      const coreEnamel = coreNeoEnamel(key, pal);
-      const inner = coreEnamel
-        ? coreEnamel
-        : `<g transform="translate(12,12) scale(0.76) translate(-12,-12)">${glyphInner}</g>`;
-      return (
-        `${defs}` +
-        `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${pal.bg}"/>` +
-        `<path d="M1.5 15.5h21v1a6 6 0 0 1-6 6h-9a6 6 0 0 1-6-6v-1Z" fill="${pal.dark}" fill-opacity="0.45"/>` +
-        `<path d="M3 7a4.5 4.5 0 0 1 4.5-4.5h9A4.5 4.5 0 0 1 21 7v4.2C17.5 12.6 6.5 12.6 3 11.2V7Z" fill="#ffffff" fill-opacity="0.24" class="si-sheen"/>` +
-        `<rect x="2" y="2" width="20" height="20" rx="5.6" stroke="${pal.hi}" stroke-opacity="0.58" stroke-width="1"/>` +
-        inner
-      );
-    }
-    if (pack === "vector_ink") {
-      const coreVec = coreVectorInk(key).replace(/#0f172a/gi, "var(--monolith-ink, #0f172a)");
-      if (coreVec) return `<g class="si-sheen">${coreVec}</g>`;
-      return (
-        `${defs}` +
-        `<circle cx="12" cy="12" r="9.4" fill="${c1}" fill-opacity="0.18" stroke="var(--monolith-ink, #0f172a)" stroke-width="1.35"/>` +
-        `<g transform="translate(12,12) scale(0.92) translate(-12,-12)" stroke="var(--monolith-ink, #0f172a)" stroke-width="0.35" stroke-linejoin="round">${glyphInner}</g>`
-      );
-    }
-    // Default: studio_3d (STORM MONOLITH full-color volumetric vector, unboxed)
-    const core3d = coreStudio3D(key);
-    if (core3d) return core3d;
-    return `${defs}${glyphInner}`;
-  }
-
-  function buildVolumetric(key, uid, packId, onAccent) {
+  function render(key, size = 20, packId = "sculpted_toy_hd", onAccent = false) {
     const pk = normalizePackId(packId);
-    const p = "sg-" + pk + "-" + key + "-" + uid;
-    const pal = ICON_PAL[key] || ICON_PAL.home;
-    switch (key) {
-      case "home": return renderPackShell(pk, p, "home", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "folder": return renderPackShell(pk, p, "folder", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "layers": return renderPackShell(pk, p, "layers", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "chart": return renderPackShell(pk, p, "chart", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "shield": return renderPackShell(pk, p, "shield", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "settings": return renderPackShell(pk, p, "settings", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "search": return renderPackShell(pk, p, "search", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "play": return renderPackShell(pk, p, "play", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "cloud": return renderPackShell(pk, p, "cloud", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "cpu": return renderPackShell(pk, p, "cpu", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "lock": return renderPackShell(pk, p, "lock", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "palette": return renderPackShell(pk, p, "palette", pal[0], pal[1], pal[2], "", "", onAccent);
-      case "torrent": return renderPackShell(pk, p, "torrent", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M12 4.2a7.8 7.8 0 1 1-6.8 4" stroke="url(#${p}r)" stroke-width="2.2" stroke-linecap="round"/><path d="M5.2 4.8v3.6h3.6" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g><g class="si-dip"><path d="M12 8.2v7.6m0 0-3-3m3 3 3-3" stroke="url(#${p}a)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#1e1b4b","#090d16")}${lg(p+"r","#22d3ee","#8b5cf6")}${lg(p+"a","#34d399","#059669")}`, onAccent);
-      case "reader": return renderPackShell(pk, p, "reader", pal[0], pal[1], pal[2], `<g transform="translate(0,-0.8)"><g class="si-pages"><path d="M4.2 7.4C6.8 6.4 9.6 6.8 12 8.2V18.8C9.6 17.4 6.8 17 4.2 18V7.4Z" fill="url(#${p}p)" stroke="url(#${p}c)" stroke-width="0.9"/><path d="M19.8 7.4c-2.6-1-5.4-.6-7.8.8v10.6c2.4-1.4 5.2-1.8 7.8-.8V7.4Z" fill="#f1f5f9" stroke="url(#${p}c)" stroke-width="0.9"/><path d="M12 8.2v10.6" stroke="#f59e0b" stroke-width="1.4"/><path d="M6.4 10.6h3.8M6.4 13.2h3.4M13.8 10.6h3.8M13.8 13.2h3.2" stroke="#0284c7" stroke-width="1" stroke-linecap="round"/></g></g>`, `${lg(p+"b","#064e3b","#0f172a")}${lg(p+"c","#34d399","#0284c7")}${lg(p+"p","#ffffff","#dbeafe")}`, onAccent);
-      case "launcher": return renderPackShell(pk, p, "launcher", pal[0], pal[1], pal[2], `<g class="si-rocket"><path d="M14.8 4.4c2.8-.2 4.8.6 4.8 4.8-1.4 2.8-3.8 5.2-6.6 6.6L8.2 11c1.4-2.8 3.8-5.2 6.6-6.6Z" fill="url(#${p}r)" stroke="#2563eb" stroke-width="0.7"/><circle cx="14.2" cy="9.8" r="1.7" fill="#6366f1" stroke="#ffffff" stroke-width="0.7"/><path d="M8.2 11 5.2 11.4l2.4 2.4L8.2 11Zm4.8 4.8-.4 3-2.4-2.4 2.8-.6Z" fill="#f97316"/><path d="M7.6 16.4c-1.8.4-2.6 1.4-2.8 3.2 1.8-.2 2.8-1 3.2-2.8l-.4-.4Z" fill="url(#${p}f)"/></g>`, `${lg(p+"b","#172554","#1e1b4b")}${lg(p+"r","#e0f2fe","#38bdf8")}${lg(p+"f","#fde047","#ef4444")}`, onAccent);
-      case "music": return renderPackShell(pk, p, "music", pal[0], pal[1], pal[2], `<g transform="translate(0,0.4)"><path d="M5.4 13.4V11a6.6 6.6 0 0 1 13.2 0v2.4" stroke="url(#${p}h)" stroke-width="2" stroke-linecap="round"/><rect x="4.4" y="12.6" width="3.2" height="6.2" rx="1.2" fill="#ec4899"/><rect x="16.4" y="12.6" width="3.2" height="6.2" rx="1.2" fill="#8b5cf6"/><rect class="si-bar-1" x="9.2" y="12.8" width="1.6" height="5.4" rx="0.8" fill="url(#${p}e)"/><rect class="si-bar-2" x="11.2" y="10.2" width="1.6" height="8" rx="0.8" fill="#38bdf8"/><rect class="si-bar-3" x="13.2" y="12" width="1.6" height="6.2" rx="0.8" fill="#34d399"/></g>`, `${lg(p+"b","#500724","#1e1b4b")}${lg(p+"h","#f472b6","#7c3aed")}${lg(p+"e","#fde047","#fb923c")}`, onAccent);
-      case "tags": return renderPackShell(pk, p, "tags", pal[0], pal[1], pal[2], `<g transform="translate(0.6,0.4)"><g class="si-swing"><path d="M4.8 11.4 11.6 4.6h6.8v6.8l-6.8 6.8a1.4 1.4 0 0 1-2 0l-4.8-4.8a1.4 1.4 0 0 1 0-2Z" fill="url(#${p}t)" stroke="#fff7ed" stroke-width="0.7"/><circle cx="15.2" cy="8.6" r="1.6" fill="#1e1b4b"/><path d="M8.6 12.2 12 15.6" stroke="#7c2d12" stroke-width="1.3" stroke-linecap="round"/></g></g>`, `${lg(p+"b","#451a03","#3b0764")}${lg(p+"t","#fde047","#ea580c")}`, onAccent);
-      case "remote": return renderPackShell(pk, p, "remote", pal[0], pal[1], pal[2], `<g transform="translate(0,-0.3)"><rect x="4.2" y="5.8" width="12.6" height="9" rx="1.6" fill="#1e293b" stroke="url(#${p}s)" stroke-width="1.2"/><rect x="5.6" y="7.2" width="9.8" height="6.2" rx="0.9" fill="url(#${p}s)" fill-opacity="0.35"/><path d="M8.4 17.6h4.2" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/><g class="si-pulse"><rect x="14.4" y="10.4" width="5.4" height="8.4" rx="1.1" fill="#0f172a" stroke="url(#${p}w)" stroke-width="1.1"/><circle cx="17.1" cy="17.1" r="0.6" fill="#34d399"/></g></g>`, `${lg(p+"b","#0f172a","#082f49")}${lg(p+"s","#38bdf8","#2563eb")}${lg(p+"w","#34d399","#06b6d4")}`, onAccent);
-      case "archive": return renderPackShell(pk, p, "archive", pal[0], pal[1], pal[2], `<rect x="4.8" y="8.2" width="14.4" height="11" rx="1.8" fill="url(#${p}c)"/><g class="si-flap"><rect x="3.8" y="5.2" width="16.4" height="4" rx="1.2" fill="#fde68a"/></g><rect x="10.4" y="5.2" width="3.2" height="14" fill="url(#${p}z)"/><rect x="11" y="11" width="2" height="3.2" rx="0.6" fill="#1e293b"/>`, `${lg(p+"b","#422006","#0f172a")}${lg(p+"c","#f59e0b","#b45309")}${lg(p+"z","#e2e8f0","#94a3b8")}`, onAccent);
-      case "installer": return renderPackShell(pk, p, "installer", pal[0], pal[1], pal[2], `<path d="M12 4 19 8v8l-7 4-7-4V8l7-4Z" fill="url(#${p}c)"/><path d="M12 4 19 8l-7 4-7-4 7-4Z" fill="#c7d2fe" fill-opacity="0.55"/><g class="si-dip"><path d="M12 8.2v6.6m0 0-2.6-2.6m2.6 2.6 2.6-2.6" stroke="url(#${p}a)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#1e1b4b","#0a091c")}${lg(p+"c","#818cf8","#4f46e5")}${lg(p+"a","#34d399","#059669")}`, onAccent);
-      case "emulator": return renderPackShell(pk, p, "emulator", pal[0], pal[1], pal[2], `<g transform="translate(0,-0.6)"><g class="si-nudge"><rect x="3.4" y="8" width="17.2" height="9.2" rx="4.2" fill="url(#${p}g)" stroke="#a78bfa" stroke-width="0.9"/><path d="M7.8 10.6v4M5.8 12.6h4" stroke="#f8fafc" stroke-width="1.6" stroke-linecap="round"/><circle cx="15.2" cy="11.4" r="1" fill="#ef4444"/><circle cx="17.2" cy="12.6" r="1" fill="#38bdf8"/><circle cx="15.2" cy="13.8" r="1" fill="#10b981"/><circle cx="13.2" cy="12.6" r="1" fill="#fbbf24"/></g></g>`, `${lg(p+"b","#2e1065","#0f172a")}${lg(p+"g","#475569","#1e293b")}`, onAccent);
-      case "vpn": return renderPackShell(pk, p, "vpn", pal[0], pal[1], pal[2], `<circle cx="12" cy="12" r="5.6" fill="url(#${p}g)"/><path d="M7 12h10M12 6.4c1.8 1.6 1.8 9.6 0 11.2M12 6.4c-1.8 1.6-1.8 9.6 0 11.2" stroke="#e0f2fe" stroke-width="0.9"/><g class="si-orbit"><ellipse cx="12" cy="12" rx="8.4" ry="3.2" transform="rotate(-24 12 12)" stroke="url(#${p}r)" stroke-width="1.4"/></g>`, `${lg(p+"b","#082f49","#1e1b4b")}${lg(p+"g","#38bdf8","#1d4ed8")}${lg(p+"r","#34d399","#10b981")}`, onAccent);
-      case "minerva": return renderPackShell(pk, p, "minerva", pal[0], pal[1], pal[2], `<path d="M12 3.8 5.2 6.6v5c0 4.4 2.9 7.9 6.8 9.2 3.9-1.3 6.8-4.8 6.8-9.2v-5L12 3.8Z" fill="#0f172a" stroke="url(#${p}s)" stroke-width="1.5"/><path class="si-sheen" d="M13 6.8 8.6 13h3.2l-1 4.8L15.4 11h-3.2l.8-4.2Z" fill="url(#${p}z)"/>`, `${lg(p+"b","#1e1b4b","#0c0a24")}${lg(p+"s","#a855f7","#06b6d4")}${lg(p+"z","#38bdf8","#34d399")}`, onAccent);
-      case "keys": return renderPackShell(pk, p, "keys", pal[0], pal[1], pal[2], `<g class="si-nudge"><circle cx="8.4" cy="12" r="3.6" stroke="url(#${p}k)" stroke-width="2"/><circle cx="8.4" cy="12" r="1.2" fill="#38bdf8"/><path d="M12 12h7.6M16.2 12v2.8M18.6 12v2" stroke="url(#${p}k)" stroke-width="2" stroke-linecap="round"/></g>`, `${lg(p+"b","#451a03","#0f172a")}${lg(p+"k","#fde047","#d97706")}`, onAccent);
-      case "terminal": return renderPackShell(pk, p, "terminal", pal[0], pal[1], pal[2], `<rect x="3.8" y="5.4" width="16.4" height="13.2" rx="1.8" fill="#020617" stroke="#475569" stroke-width="1"/><path d="m7.2 9.4 3 2.6-3 2.6" stroke="url(#${p}t)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect class="si-cursor" x="11.8" y="13.8" width="5" height="1.8" rx="0.6" fill="#34d399"/>`, `${lg(p+"b","#020617","#0f172a")}${lg(p+"t","#34d399","#06b6d4")}`, onAccent);
-      case "database": return renderPackShell(pk, p, "database", pal[0], pal[1], pal[2], `<path d="M5.4 7.4v9.2c0 1.6 3 2.8 6.6 2.8s6.6-1.2 6.6-2.8V7.4" fill="url(#${p}d)"/><ellipse cx="12" cy="7.4" rx="6.6" ry="2.6" fill="#bae6fd"/><path d="M5.4 12c0 1.6 3 2.8 6.6 2.8s6.6-1.2 6.6-2.8" stroke="#e0f2fe" stroke-width="0.9"/><g class="si-pulse"><circle cx="15.8" cy="10.4" r="0.9" fill="#34d399"/><circle cx="15.8" cy="15" r="0.9" fill="#fde047"/></g>`, `${lg(p+"b","#0c4a6e","#0f172a")}${lg(p+"d","#38bdf8","#1d4ed8")}`, onAccent);
-      case "legal": return renderPackShell(pk, p, "legal", pal[0], pal[1], pal[2], `<path d="M12 5v13.2M8.4 18.6h7.2" stroke="url(#${p}g)" stroke-width="1.8" stroke-linecap="round"/><g class="si-swing"><path d="M5.8 7.8h12.4" stroke="url(#${p}g)" stroke-width="1.5" stroke-linecap="round"/><path d="M6.4 7.8 4.4 12.6h4L6.4 7.8Zm11.2 0-2 4.8h4l-2-4.8Z" fill="#fde68a" fill-opacity="0.82"/></g>`, `${lg(p+"b","#064e3b","#1e1b4b")}${lg(p+"g","#fde047","#b45309")}`, onAccent);
-      case "bell": return renderPackShell(pk, p, "bell", pal[0], pal[1], pal[2], `<g class="si-swing"><path d="M12 4.6a4.8 4.8 0 0 0-4.8 4.8v3.4L5.6 15.6h12.8l-1.6-2.8V9.4A4.8 4.8 0 0 0 12 4.6Z" fill="url(#${p}g)"/><circle cx="12" cy="17.8" r="1.7" fill="#fef08a"/><circle cx="16.8" cy="6.6" r="2.2" fill="#ef4444" stroke="#ffffff" stroke-width="0.7"/></g>`, `${lg(p+"b","#451a03","#1e1b4b")}${lg(p+"g","#fde047","#ea580c")}`, onAccent);
-      case "trash": return renderPackShell(pk, p, "trash", pal[0], pal[1], pal[2], `<g transform="translate(0,-0.85)"><g class="si-lid"><path d="M5.8 7.2h12.4M9.4 7.2V5.4h5.2v1.8" stroke="url(#${p}l)" stroke-width="1.8" stroke-linecap="round"/></g><path d="M7.2 8.4h9.6l-.8 10.6a1.4 1.4 0 0 1-1.4 1.3H9.4A1.4 1.4 0 0 1 8 19L7.2 8.4Z" fill="url(#${p}c)"/><path d="M10.2 11v6.2M13.8 11v6.2" stroke="#0f172a" stroke-opacity="0.55" stroke-width="1.3" stroke-linecap="round"/></g>`, `${lg(p+"b","#3b0764","#0f172a")}${lg(p+"c","#94a3b8","#475569")}${lg(p+"l","#fb7185","#dc2626")}`, onAccent);
-      case "sync": return renderPackShell(pk, p, "sync", pal[0], pal[1], pal[2], `<g class="si-orbit"><path d="M6.4 11A5.8 5.8 0 0 1 16.8 7.8" stroke="url(#${p}1)" stroke-width="2.2" stroke-linecap="round"/><path d="M14.4 7.8h2.9V4.9" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M17.6 13A5.8 5.8 0 0 1 7.2 16.2" stroke="url(#${p}2)" stroke-width="2.2" stroke-linecap="round"/><path d="M9.6 16.2H6.7v2.9" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g>`, `${lg(p+"b","#064e3b","#082f49")}${lg(p+"1","#34d399","#06b6d4")}${lg(p+"2","#38bdf8","#6366f1")}`, onAccent);
-      case "download": return renderPackShell(pk, p, "download", pal[0], pal[1], pal[2], `<g transform="translate(0,-0.4)"><g class="si-dip"><path d="M12 5.2v9m0 0-3.4-3.4M12 14.2l3.4-3.4" stroke="url(#${p}a)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></g><path d="M5.6 16.4v1.8a1.4 1.4 0 0 0 1.4 1.4h10a1.4 1.4 0 0 0 1.4-1.4v-1.8" stroke="#0ea5e9" stroke-width="1.8" stroke-linecap="round"/></g>`, `${lg(p+"b","#082f49","#064e3b")}${lg(p+"a","#34d399","#22d3ee")}`, onAccent);
-      case "sparkles": return renderPackShell(pk, p, "sparkles", pal[0], pal[1], pal[2], `<g transform="translate(-1.1,0)"><g class="si-twinkle"><path d="M12 4.2l1.6 4.8L18.4 10.6l-4.8 1.6L12 17l-1.6-4.8-4.8-1.6 4.8-1.6L12 4.2Z" fill="url(#${p}s)"/><path d="M17.8 14.2l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8.8-2Z" fill="url(#${p}c)"/></g></g>`, `${lg(p+"b","#3b0764","#1e1b4b")}${lg(p+"s","#fde047","#f472b6")}${lg(p+"c","#38bdf8","#818cf8")}`, onAccent);
-      default: {
-        const uiInner = uiStudio3D(key, p, onAccent);
-        if (uiInner) {
-          if (onAccent && (key === "bolt" || key === "play" || key === "upload")) {
-            return uiInner;
-          }
-          const uiDefs = `${lg(p+"a", pal[0], pal[1])}${lg(p+"b", pal[1], pal[2])}`;
-          if (pk === "minimal") {
-            const col = onAccent ? "__STORM_FG__" : (MINIMAL_COLORS[key] || pal[0]);
-            const recolored = uiInner
-              .replace(/fill="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `fill="${col}"`)
-              .replace(/stroke="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `stroke="${col}"`);
-            const finalized = onAccent
-              ? recolored
-                  .replace(/fill="#(?:ffffff|fff)"/gi, `fill="#0f172a"`)
-                  .replace(/stroke="#(?:ffffff|fff)"/gi, `stroke="#0f172a"`)
-                  .replace(/__STORM_FG__/g, "#ffffff")
-              : recolored;
-            return `<g opacity="0.96">${finalized}</g>`;
-          }
-          if (pk === "duotone_pro") {
-            const col = onAccent ? "#ffffff" : "currentColor";
-            const acc = onAccent ? "#ffffff" : "var(--accent, " + pal[0] + ")";
-            const recolored = uiInner
-              .replace(/\s+fill-opacity="[^"]*"/gi, "")
-              .replace(/fill="(?!none"|transparent"|url\()[^"]+"/g, `fill="${acc}" fill-opacity="0.28"`)
-              .replace(/fill="url\(#[^"]+a\)"/g, `fill="${acc}" fill-opacity="0.32" stroke="${col}" stroke-width="1.35"`)
-              .replace(/fill="url\(#[^"]+b\)"/g, `fill="${acc}" fill-opacity="0.20" stroke="${col}" stroke-width="1.35"`)
-              .replace(/stroke="(?!none"|transparent")[^"]+"/g, `stroke="${col}"`);
-            return `<g fill-opacity="0.90">${recolored}</g>`;
-          }
-          if (onAccent) {
-            const whiteOut = uiInner
-              .replace(/\s+fill-opacity="[^"]*"/gi, "")
-              .replace(/\s+stroke-opacity="[^"]*"/gi, "")
-              .replace(/fill="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `fill="__STORM_FG__" fill-opacity="0.88"`)
-              .replace(/stroke="(?!none"|transparent"|#ffffff"|#fff")[^"]+"/gi, `stroke="__STORM_FG__" stroke-opacity="0.90"`)
-              .replace(/fill="#(?:ffffff|fff)"/gi, `fill="#0f172a" fill-opacity="0.80"`)
-              .replace(/stroke="#(?:ffffff|fff)"/gi, `stroke="#0f172a" stroke-opacity="0.80"`)
-              .replace(/__STORM_FG__/g, "#ffffff");
-            return `${whiteOut}`;
-          }
-          if (pk === "neo_enamel") {
-            const ep = ENAMEL_PAL[key] || ENAMEL_PAL.home;
-            return (
-              `${uiDefs}` +
-              `<rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="${ep.bg}"/>` +
-              `<path d="M1.5 15.5h21v1a6 6 0 0 1-6 6h-9a6 6 0 0 1-6-6v-1Z" fill="${ep.dark}" fill-opacity="0.45"/>` +
-              `<path d="M3 7a4.5 4.5 0 0 1 4.5-4.5h9A4.5 4.5 0 0 1 21 7v4.2C17.5 12.6 6.5 12.6 3 11.2V7Z" fill="#ffffff" fill-opacity="0.24" class="si-sheen"/>` +
-              `<rect x="2" y="2" width="20" height="20" rx="5.6" stroke="${ep.hi}" stroke-opacity="0.58" stroke-width="1"/>` +
-              `<g transform="translate(12,12) scale(0.72) translate(-12,-12)">${uiInner}</g>`
-            );
-          }
-          if (pk === "vector_ink") {
-            return (
-              `${uiDefs}` +
-              `<circle cx="12" cy="12" r="9.8" fill="${pal[0]}" fill-opacity="0.18" stroke="var(--monolith-ink, #0f172a)" stroke-width="1.35"/>` +
-              `<g transform="translate(12,12) scale(0.84) translate(-12,-12)" stroke="var(--monolith-ink, #0f172a)" stroke-width="0.35" stroke-linejoin="round">${uiInner}</g>`
-            );
-          }
-          return `${uiDefs}${uiInner}`;
-        }
-        return buildVolumetric("home", uid, pk, onAccent);
-      }
-    }
-  }
-
-  function render(key, size = 20, packId = "studio_3d", onAccent = false) {
-    const pk = normalizePackId(packId);
-    const sz = Math.max(8, Math.min(128, Math.round(Number(size) || 20)));
     const mapped = UI_ICON_ALIASES[key] || key;
-    const isKnown = PROGRAM_ICON_CATALOG.some(function (x) { return x.key === mapped; }) || !!ICON_PAL[mapped];
-    const k = isKnown ? mapped : "home";
+    const k = PAL[mapped] ? mapped : "home";
     const uid = nextUid(pk);
-    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="none" style="flex-shrink:0;display:block" aria-hidden="true">${buildVolumetric(k, uid, pk, !!onAccent)}</svg>`;
-  }
-
-  function hydrateDom(root, packId) {
-    const scope = root && typeof root.querySelectorAll === "function" ? root : document;
-    const pk = normalizePackId(packId);
-    scope.querySelectorAll("[data-monolith-icon]").forEach(function (el) {
-      const key = el.getAttribute("data-monolith-icon") || "home";
-      const sz = Math.max(8, Math.min(128, Math.round(Number(el.getAttribute("data-monolith-size")) || 16)));
-      const onAcc = el.getAttribute("data-monolith-on-accent") === "1";
-      const markup = render(key, sz, pk, onAcc);
-      if (typeof StormSafeHtml !== "undefined" && StormSafeHtml && typeof StormSafeHtml.setSafeHtml === "function") {
-        StormSafeHtml.setSafeHtml(el, markup);
-      } else {
-        el.innerHTML = markup;
-      }
-    });
+    const s = buildStyleDefs(pk, k, uid, PAL[k]);
+    const body = buildBody(k, s);
+    return `<svg class="storm-ico si-pack-${pk}" data-storm-icon="${k}" data-storm-pack="${pk}" width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" shape-rendering="geometricPrecision" style="flex-shrink:0;display:inline-block" aria-hidden="true"><defs>${s.defs}</defs>${body}</svg>`;
   }
 
   function getProgramIconKey(appName) {
@@ -3231,8 +4278,24 @@ const StormPrismIcons = (function () {
     return "shield";
   }
 
-  return { CATALOG: PROGRAM_ICON_CATALOG, APPROVED_PACKS: APPROVED_PACK_IDS, normalizePackId: normalizePackId, render: render, hydrateDom: hydrateDom, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
-})();
+  function hydrateDom(root, packId) {
+    const scope = root && typeof root.querySelectorAll === "function" ? root : document;
+    const pk = normalizePackId(packId);
+    scope.querySelectorAll("[data-monolith-icon]").forEach(function (el) {
+      const key = el.getAttribute("data-monolith-icon") || "home";
+      const sz = Math.max(8, Math.min(128, Math.round(Number(el.getAttribute("data-monolith-size")) || 16)));
+      const onAcc = el.getAttribute("data-monolith-on-accent") === "1";
+      const markup = render(key, sz, pk, onAcc);
+      if (typeof StormSafeHtml !== "undefined" && StormSafeHtml && typeof StormSafeHtml.setSafeHtml === "function") {
+        StormSafeHtml.setSafeHtml(el, markup);
+      } else {
+        el.innerHTML = markup;
+      }
+    });
+  }
+
+  return { CATALOG: PROGRAM_ICON_CATALOG, APPROVED_PACKS: APPROVED_PACK_IDS, ALIASES: UI_ICON_ALIASES, normalizePackId: normalizePackId, render: render, hydrateDom: hydrateDom, getProgramIconKey: getProgramIconKey, nextUid: nextUid };
+})();;
 
 /* =========================================================================
    LAW 87 (DEF-041): StormSafeHtml (Trusted Types + Sanitizer), Integrity,
@@ -3535,9 +4598,548 @@ const StormToast = (function () {
   return { show: show, MAX_QUEUE: 3 };
 })();
 
+const StormModalStack = (function () {
+  function _getArr() {
+    if (typeof globalScope !== "undefined") {
+      if (!Array.isArray(globalScope.__STORM_ESCAPE_STACK__)) {
+        globalScope.__STORM_ESCAPE_STACK__ = [];
+      }
+      return globalScope.__STORM_ESCAPE_STACK__;
+    }
+    return [];
+  }
+  function remove(id) {
+    const arr = _getArr();
+    for (let i = arr.length - 1; i >= 0; i -= 1) {
+      if (arr[i] && arr[i].id === id) arr.splice(i, 1);
+    }
+  }
+  function push(id, closeFn, meta) {
+    if (!id || typeof closeFn !== "function") return;
+    remove(id);
+    _getArr().push({ id: id, closeFn: closeFn, meta: meta || null, ts: Date.now() });
+  }
+  function peek() {
+    const arr = _getArr();
+    return arr.length > 0 ? arr[arr.length - 1] : null;
+  }
+  function popTop() {
+    const arr = _getArr();
+    while (arr.length > 0) {
+      const top = arr.pop();
+      if (top && typeof top.closeFn === "function") {
+        let res = true;
+        try { res = top.closeFn(); } catch (err) {
+          if (typeof console !== "undefined" && console.debug) console.debug("[StormModalStack:popTop]", err);
+        }
+        if (res !== false) return top.id;
+      }
+    }
+    return null;
+  }
+  function getStack() {
+    return _getArr().map(function (x) { return x && x.id; });
+  }
+  let _escBound = false;
+  function installGlobalEscapeListener() {
+    if (_escBound || typeof window === "undefined") return;
+    _escBound = true;
+    window.addEventListener("keydown", function (e) {
+      if (!e || (e.key !== "Escape" && e.keyCode !== 27) || e._stormEscHandled) return;
+      if (typeof document !== "undefined") {
+        const ctxOpen = document.querySelector(".storm-ctx-menu:not([hidden])");
+        if (ctxOpen && ctxOpen.style.display !== "none") {
+          if (globalScope.StormContextMenu && typeof globalScope.StormContextMenu.close === "function") {
+            globalScope.StormContextMenu.close();
+          } else {
+            ctxOpen.hidden = true;
+          }
+          remove("storm-context-menu");
+          e._stormEscHandled = true;
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+          return;
+        }
+      }
+      if (_getArr().length > 0) {
+        const closedId = popTop();
+        if (closedId) {
+          e._stormEscHandled = true;
+          e.preventDefault();
+          e.stopPropagation();
+          if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
+        }
+      }
+    }, true);
+  }
+  return { push: push, remove: remove, popTop: popTop, peek: peek, getStack: getStack, installGlobalEscapeListener: installGlobalEscapeListener };
+})();
+
+const StormLivePreview = (function () {
+  const THEMES = [
+    { id: "t01", key: "day",       name: "STORM DAY",            light: true,  bg: "#f1f5fb", surf: "#ffffff", fg: "#000000", border: "rgba(15,23,42,0.22)",  accent: "#2563eb" },
+    { id: "t02", key: "night",     name: "STORM NIGHT",          light: false, bg: "#06070a", surf: "#10131a", fg: "#ffffff", border: "rgba(148,163,184,0.28)", accent: "#06b6d4" },
+    { id: "t03", key: "midnight",  name: "STORM MIDNIGHT",       light: false, bg: "#0a091c", surf: "#13122b", fg: "#ffffff", border: "rgba(139,92,246,0.34)", accent: "#8b5cf6" },
+    { id: "t04", key: "day",       name: "STORM DREAM",          light: true,  bg: "#e4d2fc", surf: "#f6efff", fg: "#000000", border: "rgba(109,40,217,0.26)", accent: "#7c3aed" },
+    { id: "t05", key: "day",       name: "STORM ELEMENTS",       light: true,  bg: "#efede4", surf: "#faf9f4", fg: "#000000", border: "rgba(15,118,110,0.28)", accent: "#0f766e" },
+    { id: "t06", key: "midnight",  name: "STORM GOTHIC",         light: false, bg: "#100b14", surf: "#1a1122", fg: "#ffffff", border: "rgba(168,85,247,0.32)", accent: "#a855f7" },
+    { id: "t07", key: "storm",     name: "STORM ENERGY",         light: false, bg: "#09121e", surf: "#101e31", fg: "#ffffff", border: "rgba(56,189,248,0.34)", accent: "#38bdf8" },
+    { id: "t08", key: "dark",      name: "STORM BLADE",          light: false, bg: "#0f1216", surf: "#181d24", fg: "#ffffff", border: "rgba(59,130,246,0.30)", accent: "#3b82f6" },
+    { id: "t09", key: "elemental", name: "STORM ELECTRO",        light: false, bg: "#061522", surf: "#0c2235", fg: "#ffffff", border: "rgba(34,211,238,0.34)", accent: "#22d3ee" },
+    { id: "t10", key: "fantasy",   name: "STORM FANTASY",        light: false, bg: "#130e24", surf: "#1f1638", fg: "#ffffff", border: "rgba(245,158,11,0.34)", accent: "#f59e0b" },
+    { id: "t11", key: "cyberpunk", name: "STORM CYBERPUNK 2077", light: false, bg: "#08070c", surf: "#15111e", fg: "#ffffff", border: "rgba(236,72,153,0.42)", accent: "#ec4899" },
+    { id: "t12", key: "warhammer", name: "STORM WARHAMMER 40K",  light: false, bg: "#0b0908", surf: "#1a1410", fg: "#ffffff", border: "rgba(217,119,6,0.40)",  accent: "#d97706" },
+    { id: "t13", key: "day",       name: "STORM CITY",           light: true,  bg: "#b9c3d1", surf: "#dbe2ec", fg: "#000000", border: "rgba(51,65,85,0.30)",   accent: "#475569" }
+  ];
+  const ACCENTS = {
+    default:  { label: "По теме",  hex: null },
+    violet:   { label: "Violet",   hex: "#8b5cf6" },
+    cyan:     { label: "Cyan",     hex: "#06b6d4" },
+    blue:     { label: "Blue",     hex: "#3b82f6" },
+    indigo:   { label: "Indigo",   hex: "#6366f1" },
+    teal:     { label: "Teal",     hex: "#14b8a6" },
+    emerald:  { label: "Emerald",  hex: "#10b981" },
+    lime:     { label: "Lime",     hex: "#84cc16" },
+    amber:    { label: "Amber",    hex: "#f59e0b" },
+    orange:   { label: "Orange",   hex: "#f97316" },
+    crimson:  { label: "Crimson",  hex: "#ef4444" },
+    rose:     { label: "Rose",     hex: "#f43f5e" },
+    pink:     { label: "Pink",     hex: "#ec4899" },
+    platinum: { label: "Platinum", hex: "#e2e8f0" }
+  };
+  const FONTS = {
+    "Century Gothic":    { css: '"Century Gothic", "URW Gothic", "AppleGothic", sans-serif', desc: "Канонический геометрический гротеск STORM" },
+    "Inter Variable":    { css: '"Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif', desc: "Нейтральный UI-гротеск с четкой кириллицей" },
+    "Plus Jakarta Sans": { css: '"Plus Jakarta Sans", "Segoe UI", sans-serif', desc: "Современный мягкий продуктовый гротеск" },
+    "Geist Sans":        { css: '"Geist Sans", "Inter", "Segoe UI", sans-serif', desc: "Контрастный минималистичный нео-гротеск" },
+    "Manrope":           { css: '"Manrope", "Segoe UI", sans-serif', desc: "Полугеометрический, удобный для плотных таблиц" },
+    "Outfit":            { css: '"Outfit", "Century Gothic", sans-serif', desc: "Открытые округлые формы заголовков" },
+    "Montserrat":        { css: '"Montserrat", "Segoe UI", sans-serif', desc: "Широкие выразительные акценты витрины" },
+    "Rubik":             { css: '"Rubik", "Segoe UI", sans-serif', desc: "Чуть скругленные углы для комфортного чтения" },
+    "Orbitron":          { css: '"Orbitron", "Segoe UI", sans-serif', desc: "Футуристичный техно-шрифт для заголовков" },
+    "JetBrains Mono":    { css: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace', desc: "Моноширинный для цифр, логов и кода" },
+    "Fira Code":         { css: '"Fira Code", "Cascadia Code", Consolas, monospace', desc: "Технический моноширинный с балансом знаков" }
+  };
+  const LANGUAGES = {
+    auto:    { label: "Авто (Язык системы)", dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Смотреть", sampleNum: "1 250 400,50", sampleTag: "АВТО" },
+    ru:      { label: "Русский",             dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Смотреть", sampleNum: "1 250 400,50", sampleTag: "RU" },
+    en:      { label: "English",             dir: "ltr", sampleTitle: "STORM Catalog", sampleBtn: "Watch",    sampleNum: "1,250,400.50", sampleTag: "EN" },
+    de:      { label: "Deutsch",             dir: "ltr", sampleTitle: "STORM Katalog", sampleBtn: "Ansehen",  sampleNum: "1.250.400,50", sampleTag: "DE" },
+    es:      { label: "Español",             dir: "ltr", sampleTitle: "Catálogo STORM",sampleBtn: "Ver",      sampleNum: "1.250.400,50", sampleTag: "ES" },
+    fr:      { label: "Français",            dir: "ltr", sampleTitle: "Catalogue STORM",sampleBtn: "Regarder",sampleNum: "1 250 400,50", sampleTag: "FR" },
+    it:      { label: "Italiano",            dir: "ltr", sampleTitle: "Catalogo STORM",sampleBtn: "Guarda",   sampleNum: "1.250.400,50", sampleTag: "IT" },
+    "pt-BR": { label: "Português (Brasil)",  dir: "ltr", sampleTitle: "Catálogo STORM",sampleBtn: "Assistir", sampleNum: "1.250.400,50", sampleTag: "PT-BR" },
+    vi:      { label: "Tiếng Việt",          dir: "ltr", sampleTitle: "Danh mục STORM",sampleBtn: "Xem",      sampleNum: "1.250.400,50", sampleTag: "VI" },
+    be:      { label: "Беларуская",          dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Глядзець", sampleNum: "1 250 400,50", sampleTag: "BE" },
+    uk:      { label: "Українська",          dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Дивитись", sampleNum: "1 250 400,50", sampleTag: "UK" },
+    ur:      { label: "اردو (RTL)",          dir: "rtl", sampleTitle: "کیٹلاگ STORM",  sampleBtn: "دیکھیں",   sampleNum: "1,250,400.50", sampleTag: "RTL" },
+    ar:      { label: "العربية (RTL)",       dir: "rtl", sampleTitle: "كتالوج STORM",  sampleBtn: "مشاهدة",   sampleNum: "1,250,400.50", sampleTag: "RTL" },
+    hi:      { label: "हिन्दी",               dir: "ltr", sampleTitle: "STORM सूची",    sampleBtn: "देखें",    sampleNum: "12,50,400.50", sampleTag: "HI" },
+    bn:      { label: "বাংলা",                dir: "ltr", sampleTitle: "STORM তালিকা",  sampleBtn: "দেখুন",    sampleNum: "12,50,400.50", sampleTag: "BN" },
+    ja:      { label: "日本語",              dir: "ltr", sampleTitle: "STORM カタログ",sampleBtn: "再生",     sampleNum: "1,250,400.50", sampleTag: "JA" },
+    zh:      { label: "简体中文",            dir: "ltr", sampleTitle: "STORM 目录",    sampleBtn: "观看",     sampleNum: "1,250,400.50", sampleTag: "ZH" }
+  };
+  const VIEW_LABELS = {
+    flagship: "Флагман Призма",
+    compact: "Компакт",
+    minimal: "Минимал",
+    cybergrid: "Киберсетка",
+    "grid-1": "1 колонка",
+    "grid-2": "2 колонки",
+    "grid-3": "3 колонки",
+    "grid-4": "4 колонки",
+    "compact-list": "Компактный список",
+    "detailed-list": "Подробный список"
+  };
+  const STRUCT_LABELS = {
+    s1: "Боковая панель",
+    s2: "Верхняя панель",
+    s3: "Нижний док",
+    s4: "Двойная панель",
+    s5: "Остров"
+  };
+  const PACK_LABELS = {
+    sculpted_toy_hd: "Точеная 3D-Миниатюра HD",
+    ultra_gloss_3d: "Ультра-четкий Нео-3D Глянец",
+    jewel_enamel_chrome: "Ювелирная Эмаль и Хром",
+    hyper_vector_25d: "Кристальный Гипер-Вектор 2.5D",
+    studio_cel_vivid: "Нео-Поп Цел-Шейдинг 3D",
+    anodized_neon_precision: "Анодированный Титан и Неон",
+    crisp_optical_glass: "Оптический Кристалл",
+    vivid_porcelain_3d: "Глазурованная 3D-Керамика HD",
+    premium_ink_vivid: "Премиум Иллюстрация (Ink & Vivid)",
+    luxe_electro_3d: "Кибер-Золото и Электро"
+  };
+
+  function getThemeMeta(idOrKey) {
+    const raw = String(idOrKey || "t03").trim().toLowerCase();
+    for (let i = 0; i < THEMES.length; i += 1) {
+      if (THEMES[i].id === raw || THEMES[i].name.toLowerCase() === raw || THEMES[i].key === raw) return THEMES[i];
+    }
+    return THEMES[2];
+  }
+  function getAccentMeta(accentKey) {
+    const k = String(accentKey || "default").trim().toLowerCase();
+    return ACCENTS[k === "magenta" ? "pink" : k] || ACCENTS.default;
+  }
+  function getFontMeta(fontName) {
+    const f = String(fontName || "Century Gothic").trim();
+    return FONTS[f] || FONTS["Century Gothic"];
+  }
+  function getLangMeta(code) {
+    const c = String(code || "ru").trim();
+    return LANGUAGES[c] || LANGUAGES.ru;
+  }
+  function formatScalePct(scaleVal) {
+    if (String(scaleVal) === "auto") return "AUTO";
+    const num = parseFloat(scaleVal);
+    if (!Number.isFinite(num) || num <= 0) return "100%";
+    return Math.round(num * 100) + "%";
+  }
+
+  function renderStructWireframe(structId) {
+    const id = String(structId || "s1");
+    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/>';
+    if (id === "s2") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="3" y="3" width="30" height="4" rx="1" fill="var(--t-accent,#8b5cf6)"/>' +
+        '<rect x="3" y="9" width="30" height="12" rx="1.5" fill="currentColor" fill-opacity="0.16"/></svg>';
+    }
+    if (id === "s3") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="3" y="3" width="30" height="13" rx="1.5" fill="currentColor" fill-opacity="0.16"/>' +
+        '<rect x="9" y="17.5" width="18" height="3.5" rx="1.5" fill="var(--t-accent,#8b5cf6)"/></svg>';
+    }
+    if (id === "s4") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="3" y="3" width="6" height="18" rx="1" fill="var(--t-accent,#8b5cf6)"/>' +
+        '<rect x="11" y="3" width="22" height="4" rx="1" fill="var(--t-accent,#8b5cf6)" fill-opacity="0.68"/>' +
+        '<rect x="11" y="9" width="22" height="12" rx="1.5" fill="currentColor" fill-opacity="0.16"/></svg>';
+    }
+    if (id === "s5") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="5" y="4" width="26" height="16" rx="2" fill="currentColor" fill-opacity="0.14" stroke="var(--t-accent,#8b5cf6)" stroke-width="1"/>' +
+        '<rect x="11" y="16" width="14" height="2.8" rx="1" fill="var(--t-accent,#8b5cf6)"/></svg>';
+    }
+    return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+      '<rect x="3" y="3" width="8" height="18" rx="1" fill="var(--t-accent,#8b5cf6)"/>' +
+      '<rect x="13" y="3" width="20" height="18" rx="1.5" fill="currentColor" fill-opacity="0.16"/></svg>';
+  }
+
+  function renderViewWireframe(viewId) {
+    const id = String(viewId || "flagship");
+    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.4" stroke-width="1.1"/>';
+    if (id === "compact" || id === "grid-4") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="3" y="4" width="6.5" height="7" rx="1" fill="var(--t-accent,#8b5cf6)" fill-opacity="0.8"/>' +
+        '<rect x="10.8" y="4" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="18.6" y="4" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="26.4" y="4" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="3" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/>' +
+        '<rect x="10.8" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/>' +
+        '<rect x="18.6" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/>' +
+        '<rect x="26.4" y="13" width="6.5" height="7" rx="1" fill="currentColor" fill-opacity="0.22"/></svg>';
+    }
+    if (id === "minimal" || id === "compact-list") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="4" y="5" width="28" height="3" rx="1" fill="var(--t-accent,#8b5cf6)"/>' +
+        '<rect x="4" y="10.5" width="28" height="3" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="4" y="16" width="22" height="3" rx="1" fill="currentColor" fill-opacity="0.22"/></svg>';
+    }
+    if (id === "cybergrid") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="3" y="4" width="14" height="16" rx="1.2" fill="var(--t-accent,#8b5cf6)" fill-opacity="0.45" stroke="var(--t-accent,#8b5cf6)" stroke-width="0.9"/>' +
+        '<rect x="19" y="4" width="14" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/>' +
+        '<rect x="19" y="13" width="14" height="7" rx="1" fill="currentColor" fill-opacity="0.28"/></svg>';
+    }
+    if (id === "grid-2") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="4" y="4" width="13" height="16" rx="1.5" fill="var(--t-accent,#8b5cf6)" fill-opacity="0.8"/>' +
+        '<rect x="19" y="4" width="13" height="16" rx="1.5" fill="currentColor" fill-opacity="0.28"/></svg>';
+    }
+    if (id === "grid-1" || id === "detailed-list") {
+      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+        '<rect x="4" y="4" width="9" height="16" rx="1.5" fill="var(--t-accent,#8b5cf6)"/>' +
+        '<rect x="15" y="5" width="17" height="3.2" rx="1" fill="currentColor" fill-opacity="0.42"/>' +
+        '<rect x="15" y="10.5" width="14" height="2.4" rx="1" fill="currentColor" fill-opacity="0.26"/>' +
+        '<rect x="15" y="15" width="10" height="4" rx="1" fill="var(--t-accent,#8b5cf6)" fill-opacity="0.65"/></svg>';
+    }
+    return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
+      '<rect x="3" y="4" width="9" height="16" rx="1.5" fill="var(--t-accent,#8b5cf6)" fill-opacity="0.85"/>' +
+      '<rect x="13.5" y="4" width="9" height="16" rx="1.5" fill="currentColor" fill-opacity="0.28"/>' +
+      '<rect x="24" y="4" width="9" height="16" rx="1.5" fill="currentColor" fill-opacity="0.22"/></svg>';
+  }
+
+  function renderPackSwatches(packId, size) {
+    const s = Number(size) || 16;
+    const icoMod = (typeof StormPrismIcons !== "undefined" && StormPrismIcons && typeof StormPrismIcons.render === "function") ? StormPrismIcons : null;
+    if (!icoMod) return "";
+    const keys = ["home", "sparkles", "play"];
+    let out = '<span class="storm-pack-swatches">';
+    for (let i = 0; i < keys.length; i += 1) {
+      out += icoMod.render(keys[i], s, packId);
+    }
+    out += "</span>";
+    return out;
+  }
+
+  function _setSafeMarkup(el, htmlStr) {
+    if (!el) return;
+    if (typeof StormSafeHtml !== "undefined" && StormSafeHtml && typeof StormSafeHtml.setSafeHtml === "function") {
+      StormSafeHtml.setSafeHtml(el, htmlStr);
+    } else {
+      el.replaceChildren();
+    }
+  }
+
+  function renderStage(host, stateInput, opts) {
+    if (!host || typeof document === "undefined") return;
+    const st = stateInput || {};
+    const o = opts || {};
+    const th = getThemeMeta(st.theme || "t03");
+    const acc = getAccentMeta(st.accent || "default");
+    const effectiveAccent = acc.hex || th.accent;
+    const fontMeta = getFontMeta(st.font || "Century Gothic");
+    const langMeta = getLangMeta(st.lang || "ru");
+    const scaleNum = String(st.scale) === "auto" ? 1 : Math.max(0.75, Math.min(2, parseFloat(st.scale) || 1));
+    const visualScale = Math.max(0.84, Math.min(1.22, 0.85 + (scaleNum - 0.75) * 0.28));
+    const structId = STRUCT_LABELS[st.structId] ? st.structId : "s1";
+    const viewId = VIEW_LABELS[st.viewMode] ? st.viewMode : "flagship";
+    const packId = PACK_LABELS[st.iconPack] ? st.iconPack : "sculpted_toy_hd";
+    const badgeLabel = o.isPreview ? ("Предпросмотр: " + (o.previewLabel || "")) : "Активно сейчас";
+
+    const stage = document.createElement("div");
+    stage.className = "storm-live-stage";
+    stage.setAttribute("dir", langMeta.dir);
+    stage.setAttribute("data-preview-state", o.isPreview ? "hover" : "active");
+    stage.setAttribute("data-live-theme", th.id);
+    stage.setAttribute("data-live-accent", String(st.accent || "default"));
+    stage.setAttribute("data-live-font", String(st.font || "Century Gothic"));
+    stage.setAttribute("data-live-scale", formatScalePct(st.scale));
+    stage.setAttribute("data-live-struct", structId);
+    stage.setAttribute("data-live-view", viewId);
+    stage.setAttribute("data-live-pack", packId);
+    stage.setAttribute("data-live-lang", String(st.lang || "ru"));
+    stage.style.background = th.bg;
+    stage.style.color = th.fg;
+    stage.style.borderColor = th.border;
+    stage.style.fontFamily = fontMeta.css;
+
+    const head = document.createElement("div");
+    head.className = "storm-live-stage-head";
+    const statusBadge = document.createElement("span");
+    statusBadge.className = "storm-live-status" + (o.isPreview ? " is-previewing" : "");
+    statusBadge.style.borderColor = effectiveAccent;
+    statusBadge.style.color = th.fg;
+    statusBadge.style.background = o.isPreview ? effectiveAccent : th.surf;
+    if (o.isPreview) statusBadge.style.color = "#ffffff";
+    statusBadge.textContent = badgeLabel;
+    head.appendChild(statusBadge);
+
+    const chips = document.createElement("div");
+    chips.className = "storm-live-meta-chips";
+    const chipSpecs = [
+      ["Тема", th.name, "data-preview-theme"],
+      ["Акцент", acc.label, "data-preview-accent"],
+      ["Шрифт", String(st.font || "Century Gothic"), "data-preview-font"],
+      ["Масштаб", formatScalePct(st.scale), "data-preview-scale"]
+    ];
+    for (let i = 0; i < chipSpecs.length; i += 1) {
+      const sp = document.createElement("span");
+      sp.className = "storm-live-chip";
+      sp.style.borderColor = th.border;
+      sp.style.background = th.surf;
+      sp.style.color = th.fg;
+      const b = document.createElement("strong");
+      b.textContent = chipSpecs[i][0] + ": ";
+      const v = document.createElement("span");
+      v.setAttribute(chipSpecs[i][2], "");
+      v.textContent = chipSpecs[i][1];
+      sp.appendChild(b);
+      sp.appendChild(v);
+      chips.appendChild(sp);
+    }
+    head.appendChild(chips);
+    stage.appendChild(head);
+
+    const mini = document.createElement("div");
+    mini.className = "storm-live-mini-app is-struct-" + structId + " is-view-" + viewId;
+    mini.style.background = th.surf;
+    mini.style.borderColor = th.border;
+    mini.style.color = th.fg;
+
+    const nav = document.createElement("div");
+    nav.className = "storm-live-mini-nav";
+    nav.style.borderColor = th.border;
+    const navIcoWrap = document.createElement("div");
+    navIcoWrap.className = "storm-live-mini-icons";
+    _setSafeMarkup(navIcoWrap, renderPackSwatches(packId, 16));
+    nav.appendChild(navIcoWrap);
+    const navPill = document.createElement("span");
+    navPill.className = "storm-live-nav-pill";
+    navPill.style.background = effectiveAccent;
+    navPill.textContent = STRUCT_LABELS[structId];
+    nav.appendChild(navPill);
+
+    const body = document.createElement("div");
+    body.className = "storm-live-mini-body";
+
+    const rowTop = document.createElement("div");
+    rowTop.className = "storm-live-mini-top";
+    const flagSlot = document.createElement("span");
+    flagSlot.className = "storm-live-flag-slot";
+    if (typeof StormLanguageFlags !== "undefined" && StormLanguageFlags && typeof StormLanguageFlags.renderLanguageFlag === "function") {
+      _setSafeMarkup(flagSlot, StormLanguageFlags.renderLanguageFlag(st.lang || "ru", 16));
+    }
+    const titleEl = document.createElement("span");
+    titleEl.className = "storm-live-sample-title";
+    titleEl.style.fontSize = Math.round(13.5 * visualScale) + "px";
+    titleEl.textContent = langMeta.sampleTitle + " - " + langMeta.sampleNum;
+    const cta = document.createElement("span");
+    cta.className = "storm-live-mini-cta";
+    cta.style.background = effectiveAccent;
+    cta.style.fontSize = Math.round(11 * visualScale) + "px";
+    cta.textContent = langMeta.sampleBtn;
+    rowTop.appendChild(flagSlot);
+    rowTop.appendChild(titleEl);
+    rowTop.appendChild(cta);
+    body.appendChild(rowTop);
+
+    const cards = document.createElement("div");
+    cards.className = "storm-live-mini-cards";
+    const cardCount = viewId === "compact" || viewId === "grid-4" ? 4 : (viewId === "grid-2" ? 2 : (viewId === "grid-1" ? 1 : 3));
+    for (let c = 0; c < cardCount; c += 1) {
+      const card = document.createElement("div");
+      card.className = "storm-live-mini-card";
+      card.style.borderColor = c === 0 ? effectiveAccent : th.border;
+      card.style.background = th.bg;
+      const bar = document.createElement("span");
+      bar.className = "storm-live-mini-bar";
+      bar.style.background = c === 0 ? effectiveAccent : th.fg;
+      bar.style.opacity = c === 0 ? "1" : "0.28";
+      const lbl = document.createElement("span");
+      lbl.className = "storm-live-mini-card-lbl";
+      lbl.style.fontSize = Math.round(10 * visualScale) + "px";
+      lbl.textContent = c === 0 ? (VIEW_LABELS[viewId] || viewId) : (langMeta.sampleTag + " #" + (c + 1));
+      card.appendChild(bar);
+      card.appendChild(lbl);
+      cards.appendChild(card);
+    }
+    body.appendChild(cards);
+
+    if (structId === "s3" || structId === "s5") {
+      mini.appendChild(body);
+      mini.appendChild(nav);
+    } else {
+      mini.appendChild(nav);
+      mini.appendChild(body);
+    }
+    stage.appendChild(mini);
+
+    const footerInfo = document.createElement("div");
+    footerInfo.className = "storm-live-stage-foot";
+    footerInfo.textContent = "Иконки: " + (PACK_LABELS[packId] || packId) + " | Структура: " + STRUCT_LABELS[structId] + " | Макет: " + (VIEW_LABELS[viewId] || viewId) + " | Язык: " + langMeta.label;
+    stage.appendChild(footerInfo);
+
+    host.replaceChildren(stage);
+  }
+
+  function renderFocusedPreview(host, kind, value, baseState) {
+    if (!host || typeof document === "undefined") return;
+    const st = Object.assign({}, baseState || {});
+    let previewLabel = String(value || "");
+    if (kind === "font") { st.font = value; previewLabel = value; }
+    else if (kind === "scale") { st.scale = value; previewLabel = formatScalePct(value); }
+    else if (kind === "lang") { st.lang = value; previewLabel = getLangMeta(value).label; }
+    else if (kind === "theme") { st.theme = value; previewLabel = getThemeMeta(value).name; }
+    else if (kind === "accent") { st.accent = value; previewLabel = getAccentMeta(value).label; }
+    else if (kind === "view") { st.viewMode = value; previewLabel = VIEW_LABELS[value] || value; }
+    else if (kind === "struct") { st.structId = value; previewLabel = STRUCT_LABELS[value] || value; }
+    else if (kind === "icon-pack") { st.iconPack = value; previewLabel = PACK_LABELS[value] || value; }
+
+    const wrap = document.createElement("div");
+    wrap.className = "storm-focused-preview";
+    const stageHost = document.createElement("div");
+    renderStage(stageHost, st, { isPreview: true, previewLabel: previewLabel });
+    wrap.appendChild(stageHost);
+
+    if (kind === "font") {
+      const fm = getFontMeta(value);
+      const spec = document.createElement("div");
+      spec.className = "storm-font-specimen";
+      spec.style.fontFamily = fm.css;
+      const big = document.createElement("div");
+      big.className = "storm-font-specimen-big";
+      big.textContent = "Аа Бб Вв - Aa Bb Cc";
+      const pangram = document.createElement("div");
+      pangram.className = "storm-font-specimen-line";
+      pangram.textContent = "Съешь еще этих мягких французских булок, да выпей чаю.";
+      const nums = document.createElement("div");
+      nums.className = "storm-font-specimen-nums";
+      nums.textContent = "1 250 400,50 | 4K UHD 60 FPS | 0123456789";
+      const desc = document.createElement("div");
+      desc.className = "storm-font-specimen-desc";
+      desc.textContent = fm.desc;
+      spec.appendChild(big);
+      spec.appendChild(pangram);
+      spec.appendChild(nums);
+      spec.appendChild(desc);
+      wrap.appendChild(spec);
+    } else if (kind === "scale") {
+      const pct = formatScalePct(value);
+      const scNum = String(value) === "auto" ? 1 : Math.max(0.75, Math.min(2, parseFloat(value) || 1));
+      const box = document.createElement("div");
+      box.className = "storm-scale-specimen";
+      const lbl = document.createElement("div");
+      lbl.className = "storm-scale-specimen-lbl";
+      lbl.textContent = "Масштаб интерфейса: " + pct + " (базовый текст " + Math.round(14 * scNum) + "px)";
+      const sample = document.createElement("div");
+      sample.className = "storm-scale-specimen-sample";
+      sample.style.fontSize = Math.round(14 * scNum) + "px";
+      sample.textContent = "STORM MULTIMEDIA - Пример размера текста";
+      box.appendChild(lbl);
+      box.appendChild(sample);
+      wrap.appendChild(box);
+    } else if (kind === "lang") {
+      const lm = getLangMeta(value);
+      const box = document.createElement("div");
+      box.className = "storm-lang-specimen";
+      box.setAttribute("dir", lm.dir);
+      const lbl = document.createElement("div");
+      lbl.textContent = lm.label + " | Направление: " + lm.dir.toUpperCase() + " | Числа: " + lm.sampleNum;
+      box.appendChild(lbl);
+      wrap.appendChild(box);
+    }
+
+    host.replaceChildren(wrap);
+  }
+
+  return {
+    THEMES: THEMES,
+    ACCENTS: ACCENTS,
+    FONTS: FONTS,
+    LANGUAGES: LANGUAGES,
+    VIEW_LABELS: VIEW_LABELS,
+    STRUCT_LABELS: STRUCT_LABELS,
+    PACK_LABELS: PACK_LABELS,
+    getThemeMeta: getThemeMeta,
+    getAccentMeta: getAccentMeta,
+    getFontMeta: getFontMeta,
+    getLangMeta: getLangMeta,
+    formatScalePct: formatScalePct,
+    renderStructWireframe: renderStructWireframe,
+    renderViewWireframe: renderViewWireframe,
+    renderPackSwatches: renderPackSwatches,
+    renderStage: renderStage,
+    renderFocusedPreview: renderFocusedPreview
+  };
+})();
+
 const StormDialog = (function () {
   let _openBackdrop = null;
   function close() {
+    StormModalStack.remove("storm-dialog");
     if (_openBackdrop && _openBackdrop.parentNode) _openBackdrop.parentNode.removeChild(_openBackdrop);
     _openBackdrop = null;
   }
@@ -3581,6 +5183,11 @@ const StormDialog = (function () {
       back.appendChild(box);
       document.body.appendChild(back);
       _openBackdrop = back;
+      StormModalStack.push("storm-dialog", function () {
+        if (!_openBackdrop) return false;
+        finish(false);
+        return true;
+      });
       okBtn.focus();
     });
   }
@@ -3647,7 +5254,17 @@ const StormCombobox = (function () {
       const next = pop.hidden;
       pop.hidden = !next;
       btn.setAttribute("aria-expanded", next ? "true" : "false");
-      if (next) { renderList(""); search.value = ""; search.focus(); }
+      if (next) {
+        StormModalStack.push("storm-combobox-" + (host.id || "anon"), function () {
+          if (pop.hidden) return false;
+          pop.hidden = true;
+          btn.setAttribute("aria-expanded", "false");
+          return true;
+        });
+        renderList(""); search.value = ""; search.focus();
+      } else {
+        StormModalStack.remove("storm-combobox-" + (host.id || "anon"));
+      }
     });
     search.addEventListener("input", function () { renderList(search.value); });
     syncLabel();
@@ -3661,7 +5278,11 @@ const StormCommandPalette = (function () {
   let _back = null;
   let _commands = [];
   function register(cmds) { _commands = Array.isArray(cmds) ? cmds.slice() : []; }
-  function close() { if (_back && _back.parentNode) _back.parentNode.removeChild(_back); _back = null; }
+  function close() {
+    StormModalStack.remove("storm-command-palette");
+    if (_back && _back.parentNode) _back.parentNode.removeChild(_back);
+    _back = null;
+  }
   function open(cmds) {
     const src = Array.isArray(cmds) ? cmds : _commands;
     close();
@@ -3706,6 +5327,11 @@ const StormCommandPalette = (function () {
     box.appendChild(list);
     _back.appendChild(box);
     document.body.appendChild(_back);
+    StormModalStack.push("storm-command-palette", function () {
+      if (!_back) return false;
+      close();
+      return true;
+    });
     draw("");
     inp.focus();
   }
@@ -4031,537 +5657,6 @@ const StormCrashShield = (function () {
   return { install: install, record: record, setSafeMode: setSafeMode, isSafeMode: isSafeMode, exportDiagnostics: exportDiagnostics, saveAtomic: saveAtomic, FREEZE_WATCHDOG_MS: 250 };
 })();
 
-
-const StormModalStack = (function () {
-  function _getArr() {
-    if (typeof globalScope !== "undefined") {
-      if (!Array.isArray(globalScope.__STORM_ESCAPE_STACK__)) {
-        globalScope.__STORM_ESCAPE_STACK__ = [];
-      }
-      return globalScope.__STORM_ESCAPE_STACK__;
-    }
-    return [];
-  }
-  function remove(id) {
-    const arr = _getArr();
-    for (let i = arr.length - 1; i >= 0; i -= 1) {
-      if (arr[i] && arr[i].id === id) arr.splice(i, 1);
-    }
-  }
-  function push(id, closeFn, meta) {
-    if (!id || typeof closeFn !== "function") return;
-    remove(id);
-    _getArr().push({ id: id, closeFn: closeFn, meta: meta || null, ts: Date.now() });
-  }
-  function peek() {
-    const arr = _getArr();
-    return arr.length > 0 ? arr[arr.length - 1] : null;
-  }
-  function popTop() {
-    const arr = _getArr();
-    while (arr.length > 0) {
-      const top = arr.pop();
-      if (top && typeof top.closeFn === "function") {
-        let res = true;
-        try { res = top.closeFn(); } catch (err) {
-          if (typeof console !== "undefined" && console.debug) console.debug("[StormModalStack:popTop]", err);
-        }
-        if (res !== false) return top.id;
-      }
-    }
-    return null;
-  }
-  function getStack() {
-    return _getArr().map(function (x) { return x && x.id; });
-  }
-  let _escBound = false;
-  function installGlobalEscapeListener() {
-    if (_escBound || typeof window === "undefined") return;
-    _escBound = true;
-    window.addEventListener("keydown", function (e) {
-      if (!e || (e.key !== "Escape" && e.keyCode !== 27) || e._stormEscHandled) return;
-      if (typeof document !== "undefined") {
-        const ctxOpen = document.querySelector(".storm-ctx-menu:not([hidden])");
-        if (ctxOpen && typeof StormContextMenu !== "undefined" && ctxOpen.style.display !== "none") {
-          if (typeof StormContextMenu.close === "function") StormContextMenu.close();
-          else ctxOpen.hidden = true;
-          e._stormEscHandled = true;
-          e.preventDefault();
-          e.stopPropagation();
-          if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
-          return;
-        }
-      }
-      if (_getArr().length > 0) {
-        const closedId = popTop();
-        if (closedId) {
-          e._stormEscHandled = true;
-          e.preventDefault();
-          e.stopPropagation();
-          if (typeof e.stopImmediatePropagation === "function") e.stopImmediatePropagation();
-        }
-      }
-    }, true);
-  }
-  return { push: push, remove: remove, popTop: popTop, peek: peek, getStack: getStack, installGlobalEscapeListener: installGlobalEscapeListener };
-})();
-
-const StormLivePreview = (function () {
-  const THEMES = [
-    { id: "t01", key: "day",       name: "STORM DAY",            light: true,  bg: "#f1f5fb", surf: "#ffffff", fg: "#000000", border: "rgba(15,23,42,0.22)",  accent: "#2563eb" },
-    { id: "t02", key: "night",     name: "STORM NIGHT",          light: false, bg: "#06070a", surf: "#10131a", fg: "#ffffff", border: "rgba(148,163,184,0.28)", accent: "#06b6d4" },
-    { id: "t03", key: "midnight",  name: "STORM MIDNIGHT",       light: false, bg: "#0a091c", surf: "#13122b", fg: "#ffffff", border: "rgba(139,92,246,0.34)", accent: "#8b5cf6" },
-    { id: "t04", key: "day",       name: "STORM DREAM",          light: true,  bg: "#e4d2fc", surf: "#f6efff", fg: "#000000", border: "rgba(109,40,217,0.26)", accent: "#7c3aed" },
-    { id: "t05", key: "day",       name: "STORM ELEMENTS",       light: true,  bg: "#efede4", surf: "#faf9f4", fg: "#000000", border: "rgba(15,118,110,0.28)", accent: "#0f766e" },
-    { id: "t06", key: "midnight",  name: "STORM GOTHIC",         light: false, bg: "#100b14", surf: "#1a1122", fg: "#ffffff", border: "rgba(168,85,247,0.32)", accent: "#a855f7" },
-    { id: "t07", key: "storm",     name: "STORM ENERGY",         light: false, bg: "#09121e", surf: "#101e31", fg: "#ffffff", border: "rgba(56,189,248,0.34)", accent: "#38bdf8" },
-    { id: "t08", key: "dark",      name: "STORM BLADE",          light: false, bg: "#0f1216", surf: "#181d24", fg: "#ffffff", border: "rgba(59,130,246,0.30)", accent: "#3b82f6" },
-    { id: "t09", key: "elemental", name: "STORM ELECTRO",        light: false, bg: "#061522", surf: "#0c2235", fg: "#ffffff", border: "rgba(34,211,238,0.34)", accent: "#22d3ee" },
-    { id: "t10", key: "fantasy",   name: "STORM FANTASY",        light: false, bg: "#130e24", surf: "#1f1638", fg: "#ffffff", border: "rgba(245,158,11,0.34)", accent: "#f59e0b" },
-    { id: "t11", key: "cyberpunk", name: "STORM CYBERPUNK 2077", light: false, bg: "#08070c", surf: "#15111e", fg: "#ffffff", border: "rgba(236,72,153,0.42)", accent: "#ec4899" },
-    { id: "t12", key: "warhammer", name: "STORM WARHAMMER 40K",  light: false, bg: "#0b0908", surf: "#1a1410", fg: "#ffffff", border: "rgba(217,119,6,0.40)",  accent: "#d97706" },
-    { id: "t13", key: "day",       name: "STORM CITY",           light: true,  bg: "#b9c3d1", surf: "#dbe2ec", fg: "#000000", border: "rgba(51,65,85,0.30)",   accent: "#475569" }
-  ];
-  const ACCENTS = {
-    default:  { label: "По теме",  hex: null },
-    violet:   { label: "Violet",   hex: "#8b5cf6" },
-    cyan:     { label: "Cyan",     hex: "#06b6d4" },
-    blue:     { label: "Blue",     hex: "#3b82f6" },
-    indigo:   { label: "Indigo",   hex: "#6366f1" },
-    teal:     { label: "Teal",     hex: "#14b8a6" },
-    emerald:  { label: "Emerald",  hex: "#10b981" },
-    lime:     { label: "Lime",     hex: "#84cc16" },
-    amber:    { label: "Amber",    hex: "#f59e0b" },
-    orange:   { label: "Orange",   hex: "#f97316" },
-    crimson:  { label: "Crimson",  hex: "#ef4444" },
-    rose:     { label: "Rose",     hex: "#f43f5e" },
-    pink:     { label: "Pink",     hex: "#ec4899" },
-    platinum: { label: "Platinum", hex: "#e2e8f0" }
-  };
-  const FONTS = {
-    "Century Gothic":    { css: '"Century Gothic", "URW Gothic", "AppleGothic", sans-serif', desc: "Канонический геометрический гротеск STORM" },
-    "Inter Variable":    { css: '"Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif', desc: "Нейтральный UI-гротеск с четкой кириллицей" },
-    "Plus Jakarta Sans": { css: '"Plus Jakarta Sans", "Segoe UI", sans-serif', desc: "Современный мягкий продуктовый гротеск" },
-    "Geist Sans":        { css: '"Geist Sans", "Inter", "Segoe UI", sans-serif', desc: "Контрастный минималистичный нео-гротеск" },
-    "Manrope":           { css: '"Manrope", "Segoe UI", sans-serif', desc: "Полугеометрический, удобный для плотных таблиц" },
-    "Outfit":            { css: '"Outfit", "Century Gothic", sans-serif', desc: "Открытые округлые формы заголовков" },
-    "Montserrat":        { css: '"Montserrat", "Segoe UI", sans-serif', desc: "Широкие выразительные акценты витрины" },
-    "Rubik":             { css: '"Rubik", "Segoe UI", sans-serif', desc: "Чуть скругленные углы для комфортного чтения" },
-    "Orbitron":          { css: '"Orbitron", "Segoe UI", sans-serif', desc: "Футуристичный техно-шрифт для заголовков" },
-    "JetBrains Mono":    { css: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace', desc: "Моноширинный для цифр, логов и кода" },
-    "Fira Code":         { css: '"Fira Code", "Cascadia Code", Consolas, monospace', desc: "Технический моноширинный с балансом знаков" }
-  };
-  const LANGUAGES = {
-    auto:    { label: "Авто (Язык системы)", dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Смотреть", sampleNum: "1 250 400,50", sampleTag: "АВТО" },
-    ru:      { label: "Русский",             dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Смотреть", sampleNum: "1 250 400,50", sampleTag: "RU" },
-    en:      { label: "English",             dir: "ltr", sampleTitle: "STORM Catalog", sampleBtn: "Watch",    sampleNum: "1,250,400.50", sampleTag: "EN" },
-    de:      { label: "Deutsch",             dir: "ltr", sampleTitle: "STORM Katalog", sampleBtn: "Ansehen",  sampleNum: "1.250.400,50", sampleTag: "DE" },
-    es:      { label: "Español",             dir: "ltr", sampleTitle: "Catálogo STORM",sampleBtn: "Ver",      sampleNum: "1.250.400,50", sampleTag: "ES" },
-    fr:      { label: "Français",            dir: "ltr", sampleTitle: "Catalogue STORM",sampleBtn: "Regarder",sampleNum: "1 250 400,50", sampleTag: "FR" },
-    it:      { label: "Italiano",            dir: "ltr", sampleTitle: "Catalogo STORM",sampleBtn: "Guarda",   sampleNum: "1.250.400,50", sampleTag: "IT" },
-    "pt-BR": { label: "Português (Brasil)",  dir: "ltr", sampleTitle: "Catálogo STORM",sampleBtn: "Assistir", sampleNum: "1.250.400,50", sampleTag: "PT-BR" },
-    vi:      { label: "Tiếng Việt",          dir: "ltr", sampleTitle: "Danh mục STORM",sampleBtn: "Xem",      sampleNum: "1.250.400,50", sampleTag: "VI" },
-    be:      { label: "Беларуская",          dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Глядзець", sampleNum: "1 250 400,50", sampleTag: "BE" },
-    uk:      { label: "Українська",          dir: "ltr", sampleTitle: "Каталог STORM", sampleBtn: "Дивитись", sampleNum: "1 250 400,50", sampleTag: "UK" },
-    ur:      { label: "اردو (RTL)",          dir: "rtl", sampleTitle: "کیٹلاگ STORM",  sampleBtn: "دیکھیں",   sampleNum: "1,250,400.50", sampleTag: "RTL" },
-    ar:      { label: "العربية (RTL)",       dir: "rtl", sampleTitle: "كتالوج STORM",  sampleBtn: "مشاهدة",   sampleNum: "1,250,400.50", sampleTag: "RTL" },
-    hi:      { label: "हिन्दी",               dir: "ltr", sampleTitle: "STORM सूची",    sampleBtn: "देखें",    sampleNum: "12,50,400.50", sampleTag: "HI" },
-    bn:      { label: "বাংলা",                dir: "ltr", sampleTitle: "STORM তালিকা",  sampleBtn: "দেখুন",    sampleNum: "12,50,400.50", sampleTag: "BN" },
-    ja:      { label: "日本語",              dir: "ltr", sampleTitle: "STORM カタログ",sampleBtn: "再生",     sampleNum: "1,250,400.50", sampleTag: "JA" },
-    zh:      { label: "简体中文",            dir: "ltr", sampleTitle: "STORM 目录",    sampleBtn: "观看",     sampleNum: "1,250,400.50", sampleTag: "ZH" }
-  };
-  const VIEW_LABELS = {
-    flagship: "Флагман Призма",
-    compact: "Компакт",
-    minimal: "Минимал",
-    cybergrid: "Киберсетка",
-    "grid-1": "1 колонка",
-    "grid-2": "2 колонки",
-    "grid-3": "3 колонки",
-    "grid-4": "4 колонки",
-    "compact-list": "Компактный список",
-    "detailed-list": "Подробный список"
-  };
-  const STRUCT_LABELS = {
-    s1: "Боковая панель",
-    s2: "Верхняя панель",
-    s3: "Нижний док",
-    s4: "Двойная панель",
-    s5: "Остров"
-  };
-  const PACK_LABELS = {
-    minimal: "Простой минимал",
-    studio_3d: "Цветной объем (Деталь 3D)",
-    neo_enamel: "Цветной бейдж (Стекло)",
-    vector_ink: "Цветной вектор (Контур)",
-    duotone_pro: "Архитектурный дуотон"
-  };
-
-  function getThemeMeta(idOrKey) {
-    const raw = String(idOrKey || "t03").trim().toLowerCase();
-    for (let i = 0; i < THEMES.length; i += 1) {
-      if (THEMES[i].id === raw || THEMES[i].name.toLowerCase() === raw || THEMES[i].key === raw) return THEMES[i];
-    }
-    return THEMES[2];
-  }
-  function getAccentMeta(accentKey) {
-    const k = String(accentKey || "default").trim().toLowerCase();
-    return ACCENTS[k === "magenta" ? "pink" : k] || ACCENTS.default;
-  }
-  function getFontMeta(fontName) {
-    const f = String(fontName || "Century Gothic").trim();
-    return FONTS[f] || FONTS["Century Gothic"];
-  }
-  function getLangMeta(code) {
-    const c = String(code || "ru").trim();
-    return LANGUAGES[c] || LANGUAGES.ru;
-  }
-  function formatScalePct(scaleVal) {
-    if (String(scaleVal) === "auto") return "AUTO";
-    const num = parseFloat(scaleVal);
-    if (!Number.isFinite(num) || num <= 0) return "100%";
-    return Math.round(num * 100) + "%";
-  }
-
-  function renderStructWireframe(structId) {
-    const id = String(structId || "s1");
-    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="var(--ico-sky)" stroke-opacity="0.55" stroke-width="1.2"/>';
-    if (id === "s2") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="3" width="30" height="4" rx="1" fill="var(--ico-violet)"/>' +
-        '<rect x="3" y="9" width="30" height="12" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>';
-    }
-    if (id === "s3") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="3" width="30" height="13" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/>' +
-        '<rect x="9" y="17.5" width="18" height="3.5" rx="1.5" fill="var(--ico-violet)"/></svg>';
-    }
-    if (id === "s4") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="3" width="6" height="18" rx="1" fill="var(--ico-violet)"/>' +
-        '<rect x="11" y="3" width="22" height="4" rx="1" fill="var(--ico-violet)" fill-opacity="0.68"/>' +
-        '<rect x="11" y="9" width="22" height="12" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>';
-    }
-    if (id === "s5") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="5" y="4" width="26" height="16" rx="2" fill="var(--ico-cyan)" fill-opacity="0.20" stroke="var(--ico-cyan)" stroke-width="1"/>' +
-        '<rect x="11" y="16" width="14" height="2.8" rx="1" fill="var(--ico-violet)"/></svg>';
-    }
-    return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-      '<rect x="3" y="3" width="8" height="18" rx="1" fill="var(--ico-violet)"/>' +
-      '<rect x="13" y="3" width="20" height="18" rx="1.5" fill="var(--ico-cyan)" fill-opacity="0.22"/></svg>';
-  }
-
-  function renderViewWireframe(viewId) {
-    const id = String(viewId || "flagship");
-    const frame = '<rect x="1" y="1" width="34" height="22" rx="3" fill="none" stroke="var(--ico-sky)" stroke-opacity="0.52" stroke-width="1.1"/>';
-    if (id === "compact" || id === "grid-4") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="4" width="6.5" height="7" rx="1" fill="var(--ico-violet)" fill-opacity="0.8"/>' +
-        '<rect x="10.8" y="4" width="6.5" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.34"/>' +
-        '<rect x="18.6" y="4" width="6.5" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.34"/>' +
-        '<rect x="26.4" y="4" width="6.5" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.34"/>' +
-        '<rect x="3" y="13" width="6.5" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.28"/>' +
-        '<rect x="10.8" y="13" width="6.5" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.28"/>' +
-        '<rect x="18.6" y="13" width="6.5" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.28"/>' +
-        '<rect x="26.4" y="13" width="6.5" height="7" rx="1" fill="var(--ico-emerald)" fill-opacity="0.28"/></svg>';
-    }
-    if (id === "minimal" || id === "compact-list") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="4" y="5" width="28" height="3" rx="1" fill="var(--ico-violet)"/>' +
-        '<rect x="4" y="10.5" width="28" height="3" rx="1" fill="var(--ico-sky)" fill-opacity="0.34"/>' +
-        '<rect x="4" y="16" width="22" height="3" rx="1" fill="var(--ico-emerald)" fill-opacity="0.28"/></svg>';
-    }
-    if (id === "cybergrid") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="3" y="4" width="14" height="16" rx="1.2" fill="var(--ico-violet)" fill-opacity="0.45" stroke="var(--ico-cyan)" stroke-width="0.9"/>' +
-        '<rect x="19" y="4" width="14" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.34"/>' +
-        '<rect x="19" y="13" width="14" height="7" rx="1" fill="var(--ico-sky)" fill-opacity="0.34"/></svg>';
-    }
-    if (id === "grid-2") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="4" y="4" width="13" height="16" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.8"/>' +
-        '<rect x="19" y="4" width="13" height="16" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.34"/></svg>';
-    }
-    if (id === "grid-1" || id === "detailed-list") {
-      return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-        '<rect x="4" y="4" width="9" height="16" rx="1.5" fill="var(--ico-violet)"/>' +
-        '<rect x="15" y="5" width="17" height="3.2" rx="1" fill="var(--ico-sky)" fill-opacity="0.48"/>' +
-        '<rect x="15" y="10.5" width="14" height="2.4" rx="1" fill="var(--ico-cyan)" fill-opacity="0.32"/>' +
-        '<rect x="15" y="15" width="10" height="4" rx="1" fill="var(--ico-violet)" fill-opacity="0.65"/></svg>';
-    }
-    return '<svg class="storm-wf-svg" width="36" height="24" viewBox="0 0 36 24" aria-hidden="true">' + frame +
-      '<rect x="3" y="4" width="9" height="16" rx="1.5" fill="var(--ico-violet)" fill-opacity="0.85"/>' +
-      '<rect x="13.5" y="4" width="9" height="16" rx="1.5" fill="var(--ico-sky)" fill-opacity="0.34"/>' +
-      '<rect x="24" y="4" width="9" height="16" rx="1.5" fill="var(--ico-emerald)" fill-opacity="0.28"/></svg>';
-  }
-
-  function renderPackSwatches(packId, size) {
-    const s = Number(size) || 16;
-    const icoMod = (typeof StormPrismIcons !== "undefined" && StormPrismIcons && typeof StormPrismIcons.render === "function") ? StormPrismIcons : null;
-    if (!icoMod) return "";
-    const keys = ["home", "sparkles", "play"];
-    let out = '<span class="storm-pack-swatches">';
-    for (let i = 0; i < keys.length; i += 1) {
-      out += icoMod.render(keys[i], s, packId);
-    }
-    out += "</span>";
-    return out;
-  }
-
-  function _setSafeMarkup(el, htmlStr) {
-    if (!el) return;
-    if (typeof StormSafeHtml !== "undefined" && StormSafeHtml && typeof StormSafeHtml.setSafeHtml === "function") {
-      StormSafeHtml.setSafeHtml(el, htmlStr);
-    } else {
-      el.replaceChildren();
-    }
-  }
-
-  function renderStage(host, stateInput, opts) {
-    if (!host || typeof document === "undefined") return;
-    const st = stateInput || {};
-    const o = opts || {};
-    const th = getThemeMeta(st.theme || "t03");
-    const acc = getAccentMeta(st.accent || "default");
-    const effectiveAccent = acc.hex || th.accent;
-    const fontMeta = getFontMeta(st.font || "Century Gothic");
-    const langMeta = getLangMeta(st.lang || "ru");
-    const scaleNum = String(st.scale) === "auto" ? 1 : Math.max(0.75, Math.min(2, parseFloat(st.scale) || 1));
-    const visualScale = Math.max(0.84, Math.min(1.22, 0.85 + (scaleNum - 0.75) * 0.28));
-    const structId = STRUCT_LABELS[st.structId] ? st.structId : "s1";
-    const viewId = VIEW_LABELS[st.viewMode] ? st.viewMode : "flagship";
-    const packId = PACK_LABELS[st.iconPack] ? st.iconPack : "studio_3d";
-    const badgeLabel = o.isPreview ? ("Предпросмотр: " + (o.previewLabel || "")) : "Активно сейчас";
-
-    const stage = document.createElement("div");
-    stage.className = "storm-live-stage";
-    stage.setAttribute("dir", langMeta.dir);
-    stage.setAttribute("data-preview-state", o.isPreview ? "hover" : "active");
-    stage.setAttribute("data-live-theme", th.id);
-    stage.setAttribute("data-live-accent", String(st.accent || "default"));
-    stage.setAttribute("data-live-font", String(st.font || "Century Gothic"));
-    stage.setAttribute("data-live-scale", formatScalePct(st.scale));
-    stage.setAttribute("data-live-struct", structId);
-    stage.setAttribute("data-live-view", viewId);
-    stage.setAttribute("data-live-pack", packId);
-    stage.setAttribute("data-live-lang", String(st.lang || "ru"));
-    stage.style.background = th.bg;
-    stage.style.color = th.fg;
-    stage.style.borderColor = th.border;
-    stage.style.fontFamily = fontMeta.css;
-
-    const head = document.createElement("div");
-    head.className = "storm-live-stage-head";
-    const statusBadge = document.createElement("span");
-    statusBadge.className = "storm-live-status" + (o.isPreview ? " is-previewing" : "");
-    statusBadge.style.borderColor = effectiveAccent;
-    statusBadge.style.color = th.fg;
-    statusBadge.style.background = o.isPreview ? effectiveAccent : th.surf;
-    if (o.isPreview) statusBadge.style.color = "#ffffff";
-    statusBadge.textContent = badgeLabel;
-    head.appendChild(statusBadge);
-
-    const chips = document.createElement("div");
-    chips.className = "storm-live-meta-chips";
-    const chipSpecs = [
-      ["Тема", th.name, "data-preview-theme"],
-      ["Акцент", acc.label, "data-preview-accent"],
-      ["Шрифт", String(st.font || "Century Gothic"), "data-preview-font"],
-      ["Масштаб", formatScalePct(st.scale), "data-preview-scale"]
-    ];
-    for (let i = 0; i < chipSpecs.length; i += 1) {
-      const sp = document.createElement("span");
-      sp.className = "storm-live-chip";
-      sp.style.borderColor = th.border;
-      sp.style.background = th.surf;
-      sp.style.color = th.fg;
-      const b = document.createElement("strong");
-      b.textContent = chipSpecs[i][0] + ": ";
-      const v = document.createElement("span");
-      v.setAttribute(chipSpecs[i][2], "");
-      v.textContent = chipSpecs[i][1];
-      sp.appendChild(b);
-      sp.appendChild(v);
-      chips.appendChild(sp);
-    }
-    head.appendChild(chips);
-    stage.appendChild(head);
-
-    const mini = document.createElement("div");
-    mini.className = "storm-live-mini-app is-struct-" + structId + " is-view-" + viewId;
-    mini.style.background = th.surf;
-    mini.style.borderColor = th.border;
-    mini.style.color = th.fg;
-
-    const nav = document.createElement("div");
-    nav.className = "storm-live-mini-nav";
-    nav.style.borderColor = th.border;
-    const navIcoWrap = document.createElement("div");
-    navIcoWrap.className = "storm-live-mini-icons";
-    _setSafeMarkup(navIcoWrap, renderPackSwatches(packId, 16));
-    nav.appendChild(navIcoWrap);
-    const navPill = document.createElement("span");
-    navPill.className = "storm-live-nav-pill";
-    navPill.style.background = effectiveAccent;
-    navPill.textContent = STRUCT_LABELS[structId];
-    nav.appendChild(navPill);
-
-    const body = document.createElement("div");
-    body.className = "storm-live-mini-body";
-
-    const rowTop = document.createElement("div");
-    rowTop.className = "storm-live-mini-top";
-    const flagSlot = document.createElement("span");
-    flagSlot.className = "storm-live-flag-slot";
-    if (typeof StormLanguageFlags !== "undefined" && StormLanguageFlags && typeof StormLanguageFlags.renderLanguageFlag === "function") {
-      _setSafeMarkup(flagSlot, StormLanguageFlags.renderLanguageFlag(st.lang || "ru", 16));
-    }
-    const titleEl = document.createElement("span");
-    titleEl.className = "storm-live-sample-title";
-    titleEl.style.fontSize = Math.round(13.5 * visualScale) + "px";
-    titleEl.textContent = langMeta.sampleTitle + " - " + langMeta.sampleNum;
-    const cta = document.createElement("span");
-    cta.className = "storm-live-mini-cta";
-    cta.style.background = effectiveAccent;
-    cta.style.fontSize = Math.round(11 * visualScale) + "px";
-    cta.textContent = langMeta.sampleBtn;
-    rowTop.appendChild(flagSlot);
-    rowTop.appendChild(titleEl);
-    rowTop.appendChild(cta);
-    body.appendChild(rowTop);
-
-    const cards = document.createElement("div");
-    cards.className = "storm-live-mini-cards";
-    const cardCount = viewId === "compact" || viewId === "grid-4" ? 4 : (viewId === "grid-2" ? 2 : (viewId === "grid-1" ? 1 : 3));
-    for (let c = 0; c < cardCount; c += 1) {
-      const card = document.createElement("div");
-      card.className = "storm-live-mini-card";
-      card.style.borderColor = c === 0 ? effectiveAccent : th.border;
-      card.style.background = th.bg;
-      const bar = document.createElement("span");
-      bar.className = "storm-live-mini-bar";
-      bar.style.background = c === 0 ? effectiveAccent : th.fg;
-      bar.style.opacity = c === 0 ? "1" : "0.28";
-      const lbl = document.createElement("span");
-      lbl.className = "storm-live-mini-card-lbl";
-      lbl.style.fontSize = Math.round(10 * visualScale) + "px";
-      lbl.textContent = c === 0 ? (VIEW_LABELS[viewId] || viewId) : (langMeta.sampleTag + " #" + (c + 1));
-      card.appendChild(bar);
-      card.appendChild(lbl);
-      cards.appendChild(card);
-    }
-    body.appendChild(cards);
-
-    if (structId === "s3" || structId === "s5") {
-      mini.appendChild(body);
-      mini.appendChild(nav);
-    } else {
-      mini.appendChild(nav);
-      mini.appendChild(body);
-    }
-    stage.appendChild(mini);
-
-    const footerInfo = document.createElement("div");
-    footerInfo.className = "storm-live-stage-foot";
-    footerInfo.textContent = "Иконки: " + (PACK_LABELS[packId] || packId) + " | Структура: " + STRUCT_LABELS[structId] + " | Макет: " + (VIEW_LABELS[viewId] || viewId) + " | Язык: " + langMeta.label;
-    stage.appendChild(footerInfo);
-
-    host.replaceChildren(stage);
-  }
-
-  function renderFocusedPreview(host, kind, value, baseState) {
-    if (!host || typeof document === "undefined") return;
-    const st = Object.assign({}, baseState || {});
-    let previewLabel = String(value || "");
-    if (kind === "font") { st.font = value; previewLabel = value; }
-    else if (kind === "scale") { st.scale = value; previewLabel = formatScalePct(value); }
-    else if (kind === "lang") { st.lang = value; previewLabel = getLangMeta(value).label; }
-    else if (kind === "theme") { st.theme = value; previewLabel = getThemeMeta(value).name; }
-    else if (kind === "accent") { st.accent = value; previewLabel = getAccentMeta(value).label; }
-    else if (kind === "view") { st.viewMode = value; previewLabel = VIEW_LABELS[value] || value; }
-    else if (kind === "struct") { st.structId = value; previewLabel = STRUCT_LABELS[value] || value; }
-    else if (kind === "icon-pack") { st.iconPack = value; previewLabel = PACK_LABELS[value] || value; }
-
-    const wrap = document.createElement("div");
-    wrap.className = "storm-focused-preview";
-    const stageHost = document.createElement("div");
-    renderStage(stageHost, st, { isPreview: true, previewLabel: previewLabel });
-    wrap.appendChild(stageHost);
-
-    if (kind === "font") {
-      const fm = getFontMeta(value);
-      const spec = document.createElement("div");
-      spec.className = "storm-font-specimen";
-      spec.style.fontFamily = fm.css;
-      const big = document.createElement("div");
-      big.className = "storm-font-specimen-big";
-      big.textContent = "Аа Бб Вв - Aa Bb Cc";
-      const pangram = document.createElement("div");
-      pangram.className = "storm-font-specimen-line";
-      pangram.textContent = "Съешь еще этих мягких французских булок, да выпей чаю.";
-      const nums = document.createElement("div");
-      nums.className = "storm-font-specimen-nums";
-      nums.textContent = "1 250 400,50 | 4K UHD 60 FPS | 0123456789";
-      const desc = document.createElement("div");
-      desc.className = "storm-font-specimen-desc";
-      desc.textContent = fm.desc;
-      spec.appendChild(big);
-      spec.appendChild(pangram);
-      spec.appendChild(nums);
-      spec.appendChild(desc);
-      wrap.appendChild(spec);
-    } else if (kind === "scale") {
-      const pct = formatScalePct(value);
-      const scNum = String(value) === "auto" ? 1 : Math.max(0.75, Math.min(2, parseFloat(value) || 1));
-      const box = document.createElement("div");
-      box.className = "storm-scale-specimen";
-      const lbl = document.createElement("div");
-      lbl.className = "storm-scale-specimen-lbl";
-      lbl.textContent = "Масштаб интерфейса: " + pct + " (базовый текст " + Math.round(14 * scNum) + "px)";
-      const sample = document.createElement("div");
-      sample.className = "storm-scale-specimen-sample";
-      sample.style.fontSize = Math.round(14 * scNum) + "px";
-      sample.textContent = "STORM PS4 PKG SENDER - Пример размера текста";
-      box.appendChild(lbl);
-      box.appendChild(sample);
-      wrap.appendChild(box);
-    } else if (kind === "lang") {
-      const lm = getLangMeta(value);
-      const box = document.createElement("div");
-      box.className = "storm-lang-specimen";
-      box.setAttribute("dir", lm.dir);
-      const lbl = document.createElement("div");
-      lbl.textContent = lm.label + " | Направление: " + lm.dir.toUpperCase() + " | Числа: " + lm.sampleNum;
-      box.appendChild(lbl);
-      wrap.appendChild(box);
-    }
-
-    host.replaceChildren(wrap);
-  }
-
-  return {
-    THEMES: THEMES,
-    ACCENTS: ACCENTS,
-    FONTS: FONTS,
-    LANGUAGES: LANGUAGES,
-    VIEW_LABELS: VIEW_LABELS,
-    STRUCT_LABELS: STRUCT_LABELS,
-    PACK_LABELS: PACK_LABELS,
-    getThemeMeta: getThemeMeta,
-    getAccentMeta: getAccentMeta,
-    getFontMeta: getFontMeta,
-    getLangMeta: getLangMeta,
-    formatScalePct: formatScalePct,
-    renderStructWireframe: renderStructWireframe,
-    renderViewWireframe: renderViewWireframe,
-    renderPackSwatches: renderPackSwatches,
-    renderStage: renderStage,
-    renderFocusedPreview: renderFocusedPreview
-  };
-})();
-
-
   const _stormPrismApi = {
     DESIGN_SYSTEM_NAME: 'STORM PRISM',
     DESIGN_SYSTEM_VERSION: '5.0.0',
@@ -4569,7 +5664,7 @@ const StormLivePreview = (function () {
     DEFAULT_THEME_ID: 't03',
     DEFAULT_THEME_NAME: 'STORM MIDNIGHT',
     DEFAULT_INSTALLER_THEME: 'STORM MIDNIGHT',
-    DEFAULT_ICON_PACK: 'studio_3d',
+    DEFAULT_ICON_PACK: 'sculpted_toy_hd',
     OPTICAL_DOT_GRID_STEP_PX: 22,
     version: '5.0.0',
     preset: 'STORM PRISM',
@@ -4590,6 +5685,8 @@ const StormLivePreview = (function () {
     STRUCTURES: STRUCTURES,
     ICON_PACKS: ICON_PACKS,
     PROGRAM_ICON_CATALOG: PROGRAM_ICON_CATALOG,
+    APP_ICON_STYLE: "sculpted_toy_hd",
+    APP_ICON_STYLE_NAME: "Точеная 3D-Миниатюра HD (STORM PRISM)",
     VIEW_MODES: VIEW_MODES,
     SNAP_ZONES: SNAP_ZONES,
     fmt: fmt,
@@ -4608,6 +5705,7 @@ const StormLivePreview = (function () {
     SiteShield: StormSiteShield,
     PrismIcons: StormPrismIcons,
     SovereignIcons: StormPrismIcons,
+    MonolithIcons: StormPrismIcons,
     Motion: StormMotion,
     Tooltip: StormTooltip,
     Combobox: StormCombobox,
@@ -4642,9 +5740,9 @@ const StormLivePreview = (function () {
     WorkerPool: StormWorkerPool,
     OfflineCache: StormOfflineCache,
     EcoPerf: StormEcoPerf,
+    CrashShield: StormCrashShield,
     ModalStack: StormModalStack,
-    LivePreview: StormLivePreview,
-    CrashShield: StormCrashShield
+    LivePreview: StormLivePreview
   };
   globalScope.STORM_PRISM = _stormPrismApi;
   globalScope.StormPrism = _stormPrismApi;
@@ -4664,6 +5762,7 @@ const StormLivePreview = (function () {
   globalScope.StormSiteShield = StormSiteShield;
   globalScope.StormPrismIcons = StormPrismIcons;
   globalScope.StormSovereignIcons = StormPrismIcons;
+  globalScope.StormMonolithIcons = StormPrismIcons;
   globalScope.StormTooltip = StormTooltip;
   globalScope.StormCombobox = StormCombobox;
   globalScope.StormDialog = StormDialog;
@@ -4698,8 +5797,14 @@ const StormLivePreview = (function () {
   globalScope.StormWorkerPool = StormWorkerPool;
   globalScope.StormOfflineCache = StormOfflineCache;
   globalScope.StormEcoPerf = StormEcoPerf;
+  globalScope.StormCrashShield = StormCrashShield;
   globalScope.StormModalStack = StormModalStack;
   globalScope.StormLivePreview = StormLivePreview;
-  globalScope.StormCrashShield = StormCrashShield;
-  if (typeof globalScope.window !== 'undefined') { StormModalStack.installGlobalEscapeListener(); }
+  if (typeof globalScope.registerEscapeHandler !== "function") {
+    globalScope.registerEscapeHandler = function (id, fn) { StormModalStack.push(id, fn); };
+  }
+  if (typeof globalScope.unregisterEscapeHandler !== "function") {
+    globalScope.unregisterEscapeHandler = function (id) { StormModalStack.remove(id); };
+  }
+  try { StormModalStack.installGlobalEscapeListener(); } catch (err) { void err; }
 })(typeof window !== 'undefined' ? window : globalThis);

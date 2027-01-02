@@ -68,6 +68,7 @@ struct ActiveSession {
     ctrl_tx: mpsc::UnboundedSender<CtrlOutgoing>,
     takion_tx: mpsc::UnboundedSender<TakionCommand>,
     ds4_state: Arc<Mutex<Ds4State>>,
+    input_notify: Arc<tokio::sync::Notify>,
 }
 
 pub struct RemotePlayManager {
@@ -79,7 +80,7 @@ pub struct RemotePlayManager {
 
 impl RemotePlayManager {
     pub fn new() -> Self {
-        let (ws_tx, _) = broadcast::channel(256);
+        let (ws_tx, _) = broadcast::channel(1024);
         Self {
             ws_tx,
             active: Mutex::new(None),
@@ -127,6 +128,7 @@ impl RemotePlayManager {
                 if let Ok(mut ds4) = sess.ds4_state.lock() {
                     *ds4 = parsed;
                 }
+                sess.input_notify.notify_one();
             }
         }
     }
@@ -252,6 +254,7 @@ impl RemotePlayManager {
 
         let stop = Arc::new(AtomicBool::new(false));
         let ds4_state = Arc::new(Mutex::new(Ds4State::default()));
+        let input_notify = Arc::new(tokio::sync::Notify::new());
         let (takion_tx, takion_rx) = mpsc::unbounded_channel::<TakionCommand>();
         let ctrl_tx = hs.ctrl_tx.clone();
         let mut ctrl_ev_rx = hs.ctrl_events_rx;
@@ -263,6 +266,7 @@ impl RemotePlayManager {
                 ctrl_tx: ctrl_tx.clone(),
                 takion_tx: takion_tx.clone(),
                 ds4_state: Arc::clone(&ds4_state),
+                input_notify: Arc::clone(&input_notify),
             });
         }
 
@@ -346,6 +350,7 @@ impl RemotePlayManager {
                 hs.server_type,
                 Arc::clone(&stop_tak),
                 ds4_state,
+                input_notify,
                 takion_rx,
                 ws_tak.clone(),
                 cached_hdr,

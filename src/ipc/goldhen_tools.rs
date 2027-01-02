@@ -707,6 +707,195 @@ impl AppController {
                 }
             }
 
+
+            "tools_status" => {
+                IpcResponse::ok(json!(backport::check_toolchain_status()))
+            }
+
+
+            "pkg_list_entries" => {
+                let pkg_path = s("path");
+                let pass = s("passcode");
+                let res = tokio::task::spawn_blocking(move || pkg::list_pkg_entries(Path::new(&pkg_path), &pass)).await;
+                match res {
+                    Ok(Ok(list)) => IpcResponse::ok(json!(list)),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "pkg_extract_assets" => {
+                let pkg_path = s("path");
+                let out_dir = s("outDir");
+                let res = tokio::task::spawn_blocking(move || {
+                    let p = PathBuf::from(&pkg_path);
+                    let stem = p.file_stem().and_then(|n| n.to_str()).unwrap_or("pkg_assets");
+                    let od = if out_dir.trim().is_empty() {
+                        p.parent().unwrap_or_else(|| Path::new(".")).join(format!("{stem}_assets"))
+                    } else {
+                        PathBuf::from(&out_dir)
+                    };
+                    let files = pkg::extract_pkg_assets(&p, &od)?;
+                    Ok::<_, anyhow::Error>((od, files))
+                }).await;
+                match res {
+                    Ok(Ok((od, files))) => IpcResponse::ok(json!({ "outputDir": od.to_string_lossy(), "files": files })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "pkg_extract_full" => {
+                let pkg_path = s("path");
+                let out_dir = s("outDir");
+                let pass = s("passcode");
+                let res = tokio::task::spawn_blocking(move || {
+                    let p = PathBuf::from(&pkg_path);
+                    let od = if out_dir.trim().is_empty() {
+                        p.parent().unwrap_or_else(|| Path::new(".")).join("extracted_pkgs")
+                    } else {
+                        PathBuf::from(&out_dir)
+                    };
+                    backport::extract_pkg_full(&p, &od, &pass)
+                }).await;
+                match res {
+                    Ok(Ok((dir, count))) => IpcResponse::ok(json!({ "outputDir": dir.to_string_lossy(), "fileCount": count })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "pkg_build_from_dir" => {
+                let src_dir = s("srcDir");
+                let out_dir = s("outDir");
+                let content_id = s("contentId");
+                let pkg_type = s("pkgType");
+                let pass = s("passcode");
+                let res = tokio::task::spawn_blocking(move || {
+                    let sd = PathBuf::from(&src_dir);
+                    let od = if out_dir.trim().is_empty() {
+                        sd.parent().unwrap_or_else(|| Path::new(".")).join("built_pkgs")
+                    } else {
+                        PathBuf::from(&out_dir)
+                    };
+                    backport::build_pkg_from_dir(&sd, &od, &content_id, &pkg_type, &pass)
+                }).await;
+                match res {
+                    Ok(Ok(pkg_out)) => IpcResponse::ok(json!({ "outputPath": pkg_out.to_string_lossy() })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "pkg_replace_asset" => {
+                let pkg_path = s("pkgPath");
+                let entry_name = s("entryName");
+                let asset_path = s("assetPath");
+                let pass = s("passcode");
+                let out_dir = s("outDir");
+                let res = tokio::task::spawn_blocking(move || {
+                    let p = PathBuf::from(&pkg_path);
+                    let od = if out_dir.trim().is_empty() {
+                        p.parent().unwrap_or_else(|| Path::new(".")).join("modified_pkgs")
+                    } else {
+                        PathBuf::from(&out_dir)
+                    };
+                    pkg::replace_pkg_asset_inplace_or_rebuild(&p, &entry_name, Path::new(&asset_path), &pass, &od)
+                }).await;
+                match res {
+                    Ok(Ok(out_pkg)) => IpcResponse::ok(json!({ "outputPath": out_pkg.to_string_lossy() })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "elf_unfself" => {
+                let self_path = s("path");
+                let target_fw = s("targetFw");
+                let res = tokio::task::spawn_blocking(move || {
+                    let p = PathBuf::from(&self_path);
+                    let stem = p.file_stem().and_then(|n| n.to_str()).unwrap_or("eboot");
+                    let out_elf = p.parent().unwrap_or_else(|| Path::new(".")).join(format!("{stem}_unwrapped.elf"));
+                    let fw = if target_fw.trim().is_empty() { None } else { Some(target_fw.as_str()) };
+                    backport::unwrap_self_to_elf(&p, &out_elf, fw)
+                }).await;
+                match res {
+                    Ok(Ok((op, patches))) => IpcResponse::ok(json!({ "outputPath": op.to_string_lossy(), "elfPatches": patches })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "sfo_load_any" => {
+                let path = s("path");
+                let res = tokio::task::spawn_blocking(move || -> Result<Value> {
+                    let p = PathBuf::from(&path);
+                    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                    if ext == "sfo" {
+                        let entries = pkg::parse_sfo_file(&p)?;
+                        let rows: Vec<Value> = entries.into_iter().map(|(k, v, is_int)| json!({ "key": k, "value": v, "isInt": is_int })).collect();
+                        Ok(json!({ "kind": "sfo", "path": p.to_string_lossy(), "entries": rows }))
+                    } else {
+                        let meta = pkg::parse_pkg_metadata(&p)?;
+                        let sfo_bytes = pkg::extract_pkg_sfo_bytes(&p)?;
+                        let doc = pkg::SfoDocument::parse(&sfo_bytes)?;
+                        let rows: Vec<Value> = doc.list_entries().into_iter().map(|(k, v, is_int)| json!({ "key": k, "value": v, "isInt": is_int })).collect();
+                        Ok(json!({ "kind": "pkg", "path": p.to_string_lossy(), "meta": meta, "entries": rows }))
+                    }
+                }).await;
+                match res {
+                    Ok(Ok(val)) => IpcResponse::ok(val),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "sfo_export_file" => {
+                let pkg_path = s("path");
+                let res = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
+                    let p = PathBuf::from(&pkg_path);
+                    let raw = pkg::extract_pkg_sfo_bytes(&p)?;
+                    let stem = p.file_stem().and_then(|n| n.to_str()).unwrap_or("param");
+                    let out = p.parent().unwrap_or_else(|| Path::new(".")).join(format!("{stem}_param.sfo"));
+                    fs::write(&out, raw)?;
+                    Ok(out)
+                }).await;
+                match res {
+                    Ok(Ok(op)) => IpcResponse::ok(json!({ "outputPath": op.to_string_lossy() })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "sfo_save_file" => {
+                let path = s("path");
+                let entries_raw = payload.get("entries").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                let entries: Vec<(String, String, bool)> = entries_raw
+                    .into_iter()
+                    .filter_map(|r| {
+                        let k = r.get("key")?.as_str()?.trim().to_string();
+                        if k.is_empty() { return None; }
+                        let v = r.get("value").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                        let is_int = r.get("isInt").and_then(|x| x.as_bool()).unwrap_or(false);
+                        Some((k, v, is_int))
+                    })
+                    .collect();
+                let res = tokio::task::spawn_blocking(move || pkg::save_sfo_file(Path::new(&path), &entries)).await;
+                match res {
+                    Ok(Ok(())) => IpcResponse::ok(json!({ "saved": true })),
+                    Ok(Err(e)) => IpcResponse::err(e),
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
             // ---------- Console Power, Notify, Kill, Clear Tasks & Dump ----------
 
             "console_kill_app" => {

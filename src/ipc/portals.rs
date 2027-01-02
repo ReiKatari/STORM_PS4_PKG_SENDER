@@ -24,14 +24,91 @@ impl AppController {
                 self.inner.lock().unwrap_or_else(|e| e.into_inner()).first_catalog_loaded.store(true, Ordering::Relaxed);
                 let q = s("query");
                 let rus_only = b("rusOnly", false);
-                let limit = payload.get("limit").and_then(|v| v.as_u64()).unwrap_or(150) as usize;
+                let limit = payload.get("limit").and_then(|v| v.as_u64()).unwrap_or(5000) as usize;
                 let hits = rutracker::search_ps4_instant(&q, rus_only, limit);
                 IpcResponse::ok(json!({
                     "hits": hits,
                     "needsBrowser": false,
                     "live": false,
                     "indexTotal": rutracker::cached_offline_index_len(),
+                    "pvcTotal": rutracker::pvc_forum_total(),
                 }))
+            }
+
+
+            "rutracker_detail" => {
+                let tid = s("topicId");
+                let force_refresh = b("forceRefresh", false);
+                let (cache_dir, mirror, ck, cf, ua, proxy, use_doh) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.paths.icons_cache_dir.clone(),
+                        g.settings.rutracker_mirror.clone(),
+                        storage::unprotect_secret(&g.settings.rutracker_cookie),
+                        storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
+                        g.settings.rutracker_user_agent.clone(),
+                        g.settings.rutracker_proxy.clone(),
+                        g.settings.rutracker_use_doh,
+                    )
+                };
+                let cache_key = format!("rt:{tid}");
+                if !force_refresh {
+                    if let Some(cached) = portals::get_cached_game_detail(&cache_dir, &cache_key) {
+                        return Some(IpcResponse::ok(json!(cached)));
+                    }
+                }
+                match rutracker::fetch_rutracker_detail(&mirror, &tid, &ck, &cf, &ua, &proxy, use_doh).await {
+                    Ok(detail) => {
+                        portals::put_cached_game_detail(&cache_dir, cache_key, &detail);
+                        IpcResponse::ok(json!(detail))
+                    }
+                    Err(e) => IpcResponse::err(e),
+                }
+            }
+
+
+            "fpkgi_detail" => {
+                let title = s("title");
+                let title_id = s("titleId");
+                let version = s("version");
+                let min_fw = s("minFw");
+                let cover_url = s("coverUrl");
+                let pkg_url = s("pkgUrl");
+                let size_bytes = payload.get("sizeBytes").and_then(|v| v.as_u64()).unwrap_or(0);
+                let size_text = if size_bytes > 0 {
+                    if size_bytes >= 1_073_741_824 { format!("{:.2} GB", size_bytes as f64 / 1_073_741_824.0) }
+                    else { format!("{:.1} MB", size_bytes as f64 / 1_048_576.0) }
+                } else { String::new() };
+                let mut detail = crate::models::PortalDetail {
+                    site: "fpkgi".into(),
+                    title: title.clone(),
+                    url: pkg_url.clone(),
+                    cover_url,
+                    title_id: title_id.clone(),
+                    region: portals::extract_region(&title),
+                    firmware: min_fw,
+                    version: version.trim().trim_start_matches(|c: char| matches!(c, 'v' | 'V' | '.' | ' ' | '_' | '-')).to_string(),
+                    size_text: size_text.clone(),
+                    links: if !pkg_url.is_empty() {
+                        vec![crate::models::PortalLink {
+                            label: if !title.is_empty() { title.clone() } else { "PKG".into() },
+                            url: pkg_url,
+                            kind: "pkg".into(),
+                            provider: "FPKGi".into(),
+                            group: "FPKGi JSON".into(),
+                            part_role: "base".into(),
+                            part_index: 0,
+                            size_hint: size_text,
+                        }]
+                    } else { Vec::new() },
+                    ..Default::default()
+                };
+                let cat_up = s("category").to_ascii_uppercase();
+                let is_non_game = matches!(cat_up.as_str(), "HOMEBREW" | "TOOLS" | "EMULATOR" | "MEDIA");
+                if !is_non_game {
+                    portals::enrich_detail_with_steam(&mut detail).await;
+                }
+                IpcResponse::ok(json!(detail))
             }
 
 
@@ -61,16 +138,45 @@ impl AppController {
                     "live": live,
                     "fallbackReason": fallback_reason,
                     "indexTotal": rutracker::cached_offline_index_len(),
+                    "pvcTotal": rutracker::pvc_forum_total(),
                 }))
             }
 
 
             "rutracker_refresh_index" => {
-                let cache_dir = self.icons_cache_dir();
-                match rutracker::refresh_ps4_index_live(&cache_dir).await {
-                    Ok(total) => IpcResponse::ok(json!({ "total": total })),
-                    Err(e) => IpcResponse::err(e),
+                let (cache_dir, mirror, ck, cf, ua, proxy, use_doh) = {
+                    let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+                    (
+                        g.paths.icons_cache_dir.clone(),
+                        g.settings.rutracker_mirror.clone(),
+                        storage::unprotect_secret(&g.settings.rutracker_cookie),
+                        storage::unprotect_secret(&g.settings.rutracker_cf_clearance),
+                        g.settings.rutracker_user_agent.clone(),
+                        g.settings.rutracker_proxy.clone(),
+                        g.settings.rutracker_use_doh,
+                    )
+                };
+                let mut total = match rutracker::refresh_ps4_index_live(&cache_dir).await {
+                    Ok(t) => t,
+                    Err(e) => {
+                        if ck.is_empty() && cf.is_empty() {
+                            return Some(IpcResponse::err(e));
+                        }
+                        rutracker::cached_offline_index_len()
+                    }
+                };
+                let mut crawled = 0usize;
+                if !ck.is_empty() || !cf.is_empty() {
+                    if let Ok((added, new_tot)) = rutracker::crawl_forum_f973_all_pages(&mirror, &ck, &cf, &ua, &proxy, use_doh, &cache_dir).await {
+                        crawled = added;
+                        total = new_tot;
+                    }
                 }
+                IpcResponse::ok(json!({
+                    "total": total,
+                    "crawled": crawled,
+                    "pvcTotal": rutracker::pvc_forum_total(),
+                }))
             }
 
 
@@ -152,14 +258,8 @@ impl AppController {
                     )
                 };
                 first_flag.store(true, Ordering::Relaxed);
-                match portals::browse_portal_cached(&site, &q, page, &pshome_ck, &sub, &cache_dir, page_size).await {
-                    Ok((games, needs_auth, cached_total, updated_at, from_cache)) => IpcResponse::ok(json!({
-                        "games": games,
-                        "needsAuth": needs_auth,
-                        "cachedTotal": cached_total,
-                        "updatedAt": updated_at,
-                        "fromCache": from_cache
-                    })),
+                match portals::browse_portal_page(&site, &q, page, page_size, &pshome_ck, &sub, &cache_dir).await {
+                    Ok(res) => IpcResponse::ok(json!(res)),
                     Err(e) => IpcResponse::err(e),
                 }
             }
@@ -168,12 +268,28 @@ impl AppController {
             "portal_detail" => {
                 let site = s("site");
                 let url = s("url");
-                let (pshome_ck, dlps_ck) = {
+                let force_refresh = b("forceRefresh", false);
+                let (cache_dir, pshome_ck, dlps_ck) = {
                     let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    (storage::unprotect_secret(&g.settings.pshome_cookie), storage::unprotect_secret(&g.settings.dlps_cookie))
+                    (
+                        g.paths.icons_cache_dir.clone(),
+                        storage::unprotect_secret(&g.settings.pshome_cookie),
+                        storage::unprotect_secret(&g.settings.dlps_cookie),
+                    )
                 };
+                let cache_key = format!("portal:{site}:{url}");
+                if !force_refresh {
+                    if let Some(cached) = portals::get_cached_game_detail(&cache_dir, &cache_key) {
+                        return Some(IpcResponse::ok(json!(cached)));
+                    }
+                }
                 match portals::fetch_portal_detail(&site, &url, &pshome_ck, &dlps_ck).await {
-                    Ok(detail) => IpcResponse::ok(json!(detail)),
+                    Ok(detail) => {
+                        if !detail.needs_auth {
+                            portals::put_cached_game_detail(&cache_dir, cache_key, &detail);
+                        }
+                        IpcResponse::ok(json!(detail))
+                    }
                     Err(e) => IpcResponse::err(e),
                 }
             }
@@ -650,7 +766,9 @@ impl AppController {
 
             "fpkgi_load" => {
                 let source = s("source");
-                match ps4_tools::load_fpkgi_feed(&source).await {
+                let force_refresh = b("forceRefresh", false);
+                let cache_dir = self.inner.lock().unwrap_or_else(|e| e.into_inner()).paths.icons_cache_dir.clone();
+                match ps4_tools::load_fpkgi_feed_cached(&source, &cache_dir, force_refresh).await {
                     Ok(items) => IpcResponse::ok(json!(items)),
                     Err(e) => IpcResponse::err(e),
                 }
